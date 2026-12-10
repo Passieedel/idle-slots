@@ -128,6 +128,7 @@ const CHIP_SHOP = [
   { id: 'joker',    name: 'Jokers in het deck', desc: 'Jokerkans +0,5% per rol per niveau',             cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'lot',      name: 'Loterijbriefjes', desc: 'Kans op een gratis lot +0,5% per rol per niveau',   cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'bonus',    name: 'Bonusronde',     desc: 'Free spins betalen +0,5× extra per niveau',          cost: (l) => 6 * Math.pow(3, l) },
+  { id: 'talisman', name: 'Gelukstalisman', desc: '1 pechkaart minder per ronde door het deck',         cost: (l) => 8 * Math.pow(6, l), max: 2 },
 ];
 
 // Kluis (goudstaven, blijft altijd)
@@ -326,6 +327,8 @@ function freshRun(s) {
     drawsRun: 0,         // trekkingen deze run (bepaalt hoe duur de volgende is)
     pendingDraws: 0,
     offer: null,
+    burned: [],          // weggegooide pechkaarten, tot het deck rond is
+    burnCount: 0,        // zoveel pechkaarten weggegooid deze run (maakt de volgende duurder)
     extraChoice: 0,      // Gulle deler: zoveel trekkingen met 1 keuze extra
     pitSec: 0,           // Pitboss: seconden in je hand
     meter: 0,
@@ -427,8 +430,24 @@ const cardLabel = (c) => (isPech(c) ? '☠️ Pech' : isSpec(c) ? `${specOf(c).i
 const handCards = () => state.cards.filter(isNormal);
 const pechInHand = () => state.cards.filter(isPech).length;
 const inHand = (id) => state.cards.includes(SPEC + SPECIALS.findIndex((x) => x.id === id));
-// Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij
-const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * 2;
+// Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij (minder met de talisman)
+const pechPerRound = () => Math.max(0, 2 - lvl(state.fshop, 'talisman'));
+const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * pechPerRound();
+// Weggegooide pechkaarten zijn tot het einde van de ronde uit het deck
+const burned = () => state.burned || [];
+const pechLeft = () => deckLeft().filter(isPech).length;
+const burnCost = () => 25 * Math.pow(2, state.burnCount || 0);
+function burnPech() {
+  const c = state.cards.find(isPech);
+  if (c === undefined || state.jetons < burnCost()) return;
+  state.jetons -= burnCost();
+  state.burnCount = (state.burnCount || 0) + 1;
+  state.cards.splice(state.cards.indexOf(c), 1);
+  state.burned = burned().concat(c);
+  flash('☠️ Pechkaart weggegooid: hij komt deze ronde niet meer terug');
+  renderCards();
+  save();
+}
 const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
 const specsInDeck = () => SPECIALS.map((sp, i) => SPEC + i).filter((c) => specUnlocked(specOf(c)) && !(state.specOff || {})[specOf(c).id]);
 function deckIds() {
@@ -757,7 +776,7 @@ function addMeterRaw(pts) {
 }
 
 function deckLeft() {
-  const held = new Set(state.cards);
+  const held = new Set(state.cards.concat(burned()));
   return deckIds().filter((c) => !held.has(c));
 }
 // Hoe graag de kaartlezer een kaart kiest: casinokaarten eerst, dan de hoogste gewone kaart, pech nooit
@@ -789,7 +808,7 @@ function takeCard(c) {
   const before = bestHand(handCards());
   state.cards.push(c);
   let msg;
-  if (isPech(c)) msg = 'Pechkaart getrokken: inkomen ×0,8 tot het deck rond is';
+  if (isPech(c)) msg = 'Pechkaart getrokken: inkomen ×0,8 tot het deck rond is (weggooien kan bij Kaarten)';
   else if (isSpec(c)) msg = `${cardLabel(c)}: ${onSpecialDraw(specOf(c).id)}`;
   else {
     const isNew = !state.album.includes(c);
@@ -804,6 +823,7 @@ function takeCard(c) {
     const key = inHand('sleutel');
     state.rounds = (state.rounds || 0) + 1;
     state.cards = [];
+    state.burned = [];
     state.pitSec = 0;
     if (key) state.bars += 1;
     msg = `🃏 Deck rond (ronde ${state.rounds})! Kleureffecten stapelen op, inkomen +25%. Bij je cash-out mag je een kaart inlijsten.`
@@ -1484,7 +1504,8 @@ function renderCards() {
   const album = new Set(state.album);
   let html = `<div class="hand-box"><div>Beste pokerhand in je hand</div>
     <div class="hand-name">${hand.name} <span>×${hand.mult} inkomen</span></div>
-    <div class="desc">Ronde ${(state.rounds || 0) + 1} door het deck · ${deckLeft().length} kaarten over${pechInDeck() ? ` (waarvan ${pechInDeck() - pechInHand()} pech)` : ''}${state.rounds ? ` · rondebonus ×${(1 + 0.25 * state.rounds).toFixed(2)}` : ''}${pechInHand() ? ` · ${pechInHand()} pechkaart${pechInHand() > 1 ? 'en' : ''} in je hand` : ''}</div></div>`;
+    <div class="desc">Ronde ${(state.rounds || 0) + 1} door het deck · ${deckLeft().length} kaarten over${pechLeft() ? ` (waarvan ${pechLeft()} pech)` : ''}${state.rounds ? ` · rondebonus ×${(1 + 0.25 * state.rounds).toFixed(2)}` : ''}${pechInHand() ? ` · ${pechInHand()} pechkaart${pechInHand() > 1 ? 'en' : ''} in je hand` : ''}</div>
+    ${pechInHand() ? `<button id="burn-pech" ${state.jetons < burnCost() ? 'disabled' : ''}>☠️ Gooi een pechkaart weg · ${fmt(burnCost())} 🎟️</button>` : ''}</div>`;
   if (state.frames > 0) html += `<p class="hint frame-hint">🖼️ Je hebt ${state.frames} lijst${state.frames > 1 ? 'en' : ''}. Klik een kaart uit je album om hem in te lijsten: zijn kleureffect geldt dan altijd.</p>`;
   html += '<h3>Casinokaarten</h3><p class="hint">Speciale kaarten die in je deck komen zodra je ze vrijspeelt. Klik op een vrijgespeelde kaart om hem uit je deck te halen of terug te zetten.</p><div class="tgrid spec-grid">';
   SPECIALS.forEach((sp, i) => {
@@ -1507,11 +1528,13 @@ function renderCards() {
   });
   html += `</div><p class="hint">Elke keer dat je een rol verguldt, vult de kaartmeter. Een volle meter geeft een trekking${choiceCount() > 1 ? `: je kiest uit ${choiceCount()} kaarten` : ''}.
     Een volle kleur in je hand verdubbelt het effect van die kleur. Heb je het hele deck getrokken, dan gaan de kaarten terug en stapelen hun effecten op
-    (+25% inkomen per ronde). Vanaf de derde ronde komen er pechkaarten in het deck. Bij je cash-out krijg je per ronde een lijst:
+    (+25% inkomen per ronde). Vanaf de derde ronde komen er pechkaarten in het deck (${pechPerRound()} per ronde);
+    een pechkaart in je hand kun je voor jetons weggooien, en de Gelukstalisman in de chip-winkel haalt ze weg. Bij je cash-out krijg je per ronde een lijst:
     een ingelijste kaart werkt altijd. Elke kaart die je ooit trok staat in je album en geeft blijvend +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% inkomen.
     Album: ${state.album.length}/52 · ingelijst: ${framedCount()}.</p>
     <table class="paytable">${HANDS.slice().reverse().map((h) => `<tr><td>${h.name}</td><td>×${h.mult}</td></tr>`).join('')}</table>`;
   $('cards').innerHTML = html;
+  if ($('burn-pech')) $('burn-pech').addEventListener('click', burnPech);
   $('cards').querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => frameCard(+el.dataset.frame)));
   $('cards').querySelectorAll('[data-spec]').forEach((el) => el.addEventListener('click', () => toggleSpec(el.dataset.spec)));
 }
