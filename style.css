@@ -252,3 +252,13 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .log-bar { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #d4a01788, #ffd34d55); }
 .log-txt { position: relative; font-size: 12px; padding-left: 6px; line-height: 20px; white-space: nowrap; }
 .log-txt i { color: #ffd34d; font-style: normal; }
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.settings label { display: block; margin: 8px 0; }
+.settings input[type="range"] { vertical-align: middle; width: 160px; }
+.settings textarea { width: 100%; box-sizing: border-box; background: #0006; color: #f5e9c8; border: 1px solid #d4a01766; border-radius: 6px; padding: 8px; font-family: monospace; font-size: 11px; }
+.tutorial { display: none; position: fixed; inset: 0; background: #0008; z-index: 50; align-items: center; justify-content: center; }
+.tutorial.show { display: flex; }
+.tut-card { background: linear-gradient(#3a0d14, #24070c); border: 2px solid #d4a017; border-radius: 14px; padding: 22px 26px; max-width: 420px; box-shadow: 0 10px 40px #000a; }
+.tut-card h3 { margin: 4px 0 8px; color: #ffd34d; }
+.tut-card small { color: #d4a017; }
+.tut-card .forge-actions { justify-content: flex-end; margin-top: 14px; }
