@@ -8,9 +8,9 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
 1. **Slots**: tot 5 winlijnen met elk tot 5 rollen, 25 rollen in totaal. Je koopt ze op volgorde; elke rol is een eigen eenheid met
    eigen niveaus en een hogere waarde per niveau dan de vorige. Een winlijn betaalt de som van (symboolwaarde × kracht van de rol) × combo:
    paar ×2, twee paar ×4, drie gelijk ×6, kleine straat ×8, grote straat ×20, full house ×30, carré ×77,
-   jackpot ×777 en mega jackpot (vijf keer 7️⃣) ×7777. Niveaus kosten 12% meer per stuk; elke 50 niveaus verdubbelt een rol.
+   jackpot ×777 en mega jackpot (vijf keer 7️⃣) ×7777. Niveaus kosten 12% meer per stuk. Een rol heeft een plafond (75, 150, 225 ...); daar verguld je hem zelf voor ×2 en kaartpunten.
    Je begint met zelf aan de hendel trekken; de eerste snelheidsupgrade zet de automaat aan.
-2. **Kaarten**: combo's vullen de kaartmeter. Een volle meter trekt een kaart uit een deck van 52.
+2. **Kaarten**: vergulden vult de kaartmeter. Een volle meter trekt een kaart uit een deck van 52.
    Elke kleur geeft een eigen bonus, en de beste pokerhand van al je getrokken kaarten vermenigvuldigt je inkomen
    (tot ×50 voor een royal flush). Elke kaart die je ooit trok, staat in je album en geeft blijvend inkomen.
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
