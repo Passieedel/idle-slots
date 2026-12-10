@@ -67,10 +67,10 @@ const CONFIG = {
   luckDecay: 0.96, // geluk = 1 + 2 × (1 − 0,96^punten)
 
   // Cash-out (prestige) naar chips
-  cashoutMinLevels: 250,
-  chipsFor: (levels) => Math.floor(Math.pow(levels / 20, 1.5)),
+  cashoutMinLevels: 200,
+  chipsFor: (levels) => Math.floor(levels / 5), // lineair: elk niveau telt even zwaar
 
-  // VIP-lounge (tweede reset) naar goudstaven
+  // Smeltoven (derde reset) naar een edelsteen en goudstaven
   vipMinChips: 5000,
   barsFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
 
@@ -87,7 +87,7 @@ const CONFIG = {
   newTableNeed: 15,        // zoveel jeton-upgrades nodig voor een nieuwe tafel
 
   // Offline
-  offlineBaseHours: 4,
+  offlineBaseHours: 6,
   spinAnimMs: 350,
 };
 
@@ -97,7 +97,26 @@ for (const key of ['cellPrice', 'levelBase', 'speedCost', 'luckCost']) {
   CONFIG[key] = (...a) => base(...a) * (inT('kas') ? 10 : 1) * (key === 'levelBase' && hasT('kas') ? 0.8 : 1);
 }
 
-// Chip-winkel (blijft bij cash-out, reset bij VIP)
+// Chip-ladder: eenmalige upgrades die je op volgorde koopt; elke trede opent een nieuw systeem. Reset bij omsmelten.
+const LADDER = [
+  { id: 'keuze2',   name: 'Kiesbare kaarten',   desc: 'Kies bij elke trekking uit 2 kaarten',                       cost: 10 },
+  { id: 'autogoud', name: 'Goudsmid',           desc: 'Rollen die hun plafond halen, worden vanzelf verguld',        cost: 80 },
+  { id: 'keuze3',   name: 'Ruime keuze',        desc: 'Kies bij elke trekking uit 3 kaarten',                       cost: 640 },
+  { id: 'autoniv',  name: 'Monteur',            desc: 'Koopt elke seconde vanzelf het goedkoopste niveau',          cost: 5000 },
+  { id: 'lijst',    name: 'Lijstenmaker',       desc: '+1 lijst bij elke cash-out waarin je het deck rond bent geweest', cost: 40000 },
+  { id: 'autokies', name: 'Kaartlezer',         desc: 'Kiest meteen de hoogste kaart uit het aanbod',              cost: 320000 },
+];
+const hasRung = (id) => LADDER.findIndex((x) => x.id === id) < (state.ladder || 0);
+function buyRung() {
+  const it = LADDER[state.ladder || 0];
+  if (!it || state.chips < it.cost) return;
+  state.chips -= it.cost;
+  state.ladder = (state.ladder || 0) + 1;
+  save(); render();
+  flash(`Chip-ladder: ${it.name} geopend`);
+}
+
+// Chip-winkel (blijft bij cash-out, reset bij omsmelten)
 const CHIP_SHOP = [
   { id: 'huis',     name: 'Huisvoordeel',   desc: 'Al je inkomen ×1,5 per niveau',                 cost: (l) => 2 * Math.pow(3, l) },
   { id: 'kapitaal', name: 'Startkapitaal',  desc: 'Begin na een cash-out met 100 × 10^niveau munten', cost: (l) => 2 * Math.pow(4, l) },
@@ -105,7 +124,6 @@ const CHIP_SHOP = [
   { id: 'schudder', name: 'Kaartenschudder',desc: 'Kaartmeter vult ×1,25 sneller per niveau',          cost: (l) => 5 * Math.pow(3, l) },
   { id: 'tafel',    name: 'Roulettetafel',  desc: 'Roulettespins komen 10% sneller per niveau',        cost: (l) => 5 * Math.pow(3, l) },
   { id: 'nacht',    name: 'Nachtdienst',    desc: '+2 uur maximale offline-tijd per niveau',           cost: (l) => 4 * Math.pow(2, l) },
-  { id: 'keuze',    name: 'Kiesbare kaarten', desc: 'Kies bij elke trekking uit 1 kaart meer per niveau', cost: (l) => 8 * Math.pow(4, l), max: 2 },
   { id: 'pers',     name: 'Chipspers',      desc: 'Chips bij cash-out ×1,2 per niveau',               cost: (l) => 10 * Math.pow(5, l) },
   { id: 'joker',    name: 'Jokers in het deck', desc: 'Jokerkans +0,5% per rol per niveau',             cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'lot',      name: 'Loterijbriefjes', desc: 'Kans op een gratis lot +0,5% per rol per niveau',   cost: (l) => 4 * Math.pow(3, l), max: 6 },
@@ -153,28 +171,28 @@ const TRAITS = {
 };
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 
-// Toernooien: een run met een handicap. Je score is het hoogste totaal aan niveaus in dat toernooi.
+// Toernooien: een run met een handicap. Je score is het aantal kaarttrekkingen in die run.
 // Haal je het doel, dan krijg je eenmalig een blijvende beloning. Je beste score geeft daarnaast blijvend meer chips.
 const TOURNEYS = [
-  { id: 'kaal',    name: 'Kale kast',         rule: 'Combo\'s betalen niets extra uit',                 unlock: { cashouts: 1 }, goal: 150,
+  { id: 'kaal',    name: 'Kale kast',         rule: 'Combo\'s betalen niets extra uit',                 unlock: { cashouts: 1 }, goal: 12,
     reward: 'Alle combo-multipliers blijvend ×1,5' },
-  { id: 'dicht',   name: 'Gesloten wiel',     rule: 'Het roulettewiel staat stil',                     unlock: { cashouts: 2 }, goal: 250,
+  { id: 'dicht',   name: 'Gesloten wiel',     rule: 'Het roulettewiel staat stil',                     unlock: { cashouts: 2 }, goal: 20,
     reward: 'Alle wielbeloningen blijvend ×2' },
-  { id: 'bandiet', name: 'Eenarmige bandiet', rule: 'Je hebt maar één winlijn',                        unlock: { cashouts: 3 }, goal: 120,
+  { id: 'bandiet', name: 'Eenarmige bandiet', rule: 'Je hebt maar één winlijn',                        unlock: { cashouts: 3 }, goal: 10,
     reward: 'Winlijn 1 verdient blijvend ×10' },
-  { id: 'mouw',    name: 'Niets in de mouw',  rule: 'Je trekt geen kaarten',                           unlock: { cashouts: 5 }, goal: 250,
+  { id: 'mouw',    name: 'Niets in de mouw',  rule: 'Je kaarten doen niets: geen kleureffecten en geen pokerhand',                           unlock: { cashouts: 5 }, goal: 20,
     reward: 'Elke run begint met 5 willekeurige kaarten' },
-  { id: 'kas',     name: 'Krappe kas',        rule: 'Alles in de automaat kost ×10',                   unlock: { cashouts: 8 }, goal: 250,
+  { id: 'kas',     name: 'Krappe kas',        rule: 'Alles in de automaat kost ×10',                   unlock: { cashouts: 8 }, goal: 15,
     reward: 'Niveaus kosten blijvend 20% minder' },
-  { id: 'hendel',  name: 'Aan de hendel',     rule: 'Geen automatische spins: trek zelf aan de hendel', unlock: { cashouts: 12 }, goal: 200,
+  { id: 'hendel',  name: 'Aan de hendel',     rule: 'Geen automatische spins: trek zelf aan de hendel', unlock: { cashouts: 12 }, goal: 15,
     reward: 'Spins met de hendel verdienen blijvend ×3' },
-  { id: 'huis',    name: 'Het huis wint',     rule: 'Al je inkomen ×0,01',                             unlock: { vips: 1 }, goal: 300,
+  { id: 'huis',    name: 'Het huis wint',     rule: 'Al je inkomen ×0,01',                             unlock: { vips: 1 }, goal: 20,
     reward: 'Elke cash-out geeft 1 juweel' },
-  { id: 'pech',    name: 'Pechavond',         rule: 'Zeldzame symbolen vallen veel minder vaak',       unlock: { vips: 2 }, goal: 300,
+  { id: 'pech',    name: 'Pechavond',         rule: 'Zeldzame symbolen vallen veel minder vaak',       unlock: { vips: 2 }, goal: 20,
     reward: '+10 gelukspunten op alle winlijnen' },
-  { id: 'slak',    name: 'Slakkengang',       rule: 'De automaat draait 4× zo traag',                  unlock: { cashouts: 20 }, goal: 250,
+  { id: 'slak',    name: 'Slakkengang',       rule: 'De automaat draait 4× zo traag',                  unlock: { cashouts: 20 }, goal: 15,
     reward: 'De automaat draait blijvend 15% sneller' },
-  { id: 'kaal2',   name: 'Zonder sieraden',   rule: 'Je juwelen werken niet',                          unlock: { vips: 3 }, goal: 300,
+  { id: 'kaal2',   name: 'Zonder sieraden',   rule: 'Je juwelen werken niet',                          unlock: { vips: 3 }, goal: 20,
     reward: 'Alle juweeleffecten blijvend ×1,5' },
 ];
 // Erelijst: mijlpalen in treden. Elke behaalde trede geeft een kleine blijvende bonus.
@@ -195,7 +213,7 @@ const ACHIEVEMENTS = [
   { id: 'wiel',    name: 'Vaste gast',       what: 'roulettespins',             val: () => state.stats.wheelSpins || 0,   tiers: [10, 100, 1000, 1e4], boost: 'wiel', per: 0.05 },
   { id: 'free',    name: 'Bonusjager',       what: 'free-spinrondes',           val: () => state.stats.freeRounds || 0,   tiers: [1, 10, 100, 500], boost: 'free', per: 0.25 },
   { id: 'cashout', name: 'Uitbetaler',       what: 'cash-outs',                 val: () => state.stats.cashouts,          tiers: [1, 5, 25, 100, 500], boost: 'chips', per: 0.03 },
-  { id: 'vip',     name: 'Stamgast',         what: 'VIP-bezoeken',              val: () => state.stats.vips,              tiers: [1, 3, 10, 25], boost: 'chips', per: 0.05 },
+  { id: 'vip',     name: 'Stamgast',         what: 'keer omgesmolten',              val: () => state.stats.vips,              tiers: [1, 3, 10, 25], boost: 'chips', per: 0.05 },
   { id: 'smid',    name: 'Meestersmid',      what: 'als beste slijpvorm (1 = Geslepen … 4 = Legendarisch)', val: () => bestGemTier(), tiers: [1, 2, 3, 4], boost: 'inkomen', per: 0.03 },
   { id: 'toernooi',name: 'Toernooispeler',   what: 'toernooien gehaald',        val: () => Object.values(state.tourneys).filter((t) => t.done).length, tiers: [1, 3, 6, 10], boost: 'chips', per: 0.04 },
 ];
@@ -224,7 +242,7 @@ const EVENTS = [
 ];
 const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casinoweekend', desc: 'Alle wielbeloningen ×2 en chips bij cash-out +20%' };
 
-const TOURNEY_BONUS_PER_LEVEL = 0.001; // +0,1% chips per niveau boven de 100 van je beste toernooiscore
+const TOURNEY_BONUS_PER_DRAW = 0.01; // +1% chips per trekking boven de 5 van je beste toernooiscore
 
 const SUITS = [
   { icon: '♥', name: 'Harten',   red: true,  desc: 'inkomen +4% per kaartwaarde' },
@@ -334,7 +352,7 @@ function startingCards() {
 
 function newState() {
   const s = {
-    chips: 0, chipsThisVip: 0, fshop: {},
+    chips: 0, chipsThisVip: 0, fshop: {}, ladder: 0,
     bars: 0, vault: {},
     jewels: 0, sockets: [null, null, null, null, null],
     gems: [], gemSeq: 0,  // juwelenkist van de smederij
@@ -387,7 +405,7 @@ const pechInHand = () => state.cards.filter((c) => c >= PECH).length;
 // Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij
 const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * 2;
 const deckSize = () => 52 + pechInDeck();
-const choiceCount = () => 1 + lvl(state.fshop, 'keuze');
+const choiceCount = () => 1 + (hasRung('keuze2') ? 1 : 0) + (hasRung('keuze3') ? 1 : 0);
 const framedCount = () => Object.values(state.framed || {}).reduce((a, n) => a + n, 0);
 
 // Kleureffect: je hand van deze ronde (volle kleur ×2), plus wat eerdere rondes in deze run opstapelden,
@@ -398,6 +416,7 @@ function handSuitSum(suit) {
   return n === 13 ? sum * 2 : sum;
 }
 function suitSum(suit) {
+  if (inT('mouw')) return 0; // toernooi Niets in de mouw: kaarten doen niets
   let framed = 0;
   for (const [c, n] of Object.entries(state.framed || {})) if (cardSuit(+c) === suit) framed += cardRank(+c) * n;
   return handSuitSum(suit) + ((state.suitStack && state.suitStack[suit]) || 0) + framed;
@@ -449,7 +468,7 @@ function globalMult() {
   return Math.pow(1.5, lvl(state.fshop, 'huis'))
     * Math.pow(3, lvl(state.vault, 'gouden'))
     * (1 + 0.04 * suitSum(0))
-    * bestHand(handCards()).mult
+    * (inT('mouw') ? 1 : bestHand(handCards()).mult)
     * (1 + 0.25 * (state.rounds || 0))           // elke volle ronde door het deck in deze run
     * Math.pow(0.8, pechInHand())                 // pechkaarten in je hand
     * (1 + albumPer * state.album.length)
@@ -516,7 +535,7 @@ function tourneyChipMult() {
   let bonus = 0;
   for (const t of TOURNEYS) {
     const r = state.tourneys[t.id];
-    if (r) bonus += Math.max(0, r.best - 100) * TOURNEY_BONUS_PER_LEVEL;
+    if (r) bonus += Math.max(0, r.best - 5) * TOURNEY_BONUS_PER_DRAW;
   }
   return 1 + bonus;
 }
@@ -689,11 +708,10 @@ const incomePerSec = () => (autoOn() ? medianRoll() / (spinInterval() / 1000) : 
 // Kaarten
 // ===========================================================================
 function addMeter(pts) {
-  if (!pts || inT('mouw')) return;
+  if (!pts) return;
   addMeterRaw(pts * meterMult());
 }
 function addMeterRaw(pts) {
-  if (inT('mouw')) return;
   state.meter += pts;
   let guard = 0;
   while (state.meter >= CONFIG.cardNeed(state.drawsRun || 0) && guard++ < 60) {
@@ -720,6 +738,7 @@ function processDraws() {
     while (pick.length < k) { const c = left.splice(Math.floor(Math.random() * left.length), 1)[0]; pick.push(c); }
     state.pendingDraws--;
     if (k === 1 || pick.every((c) => c >= PECH)) takeCard(pick[0]);
+    else if (hasRung('autokies')) takeCard(pick.reduce((a, c) => (c >= PECH ? a : a >= PECH || cardRank(c) > cardRank(a) ? c : a)));
     else { state.offer = pick; state.offerAt = Date.now(); renderOffer(); }
   }
 }
@@ -972,7 +991,7 @@ function cashout() {
   state.chipsThisVip += f;
   state.stats.cashouts++;
   let extra = '';
-  if (state.rounds > 0) { state.frames = (state.frames || 0) + state.rounds; extra += ` en ${state.rounds} lijst${state.rounds > 1 ? 'en' : ''} om een kaart in te lijsten`; }
+  if (state.rounds > 0) { state.frames = (state.frames || 0) + state.rounds + (hasRung('lijst') ? 1 : 0); extra += ` en ${state.rounds} lijst${state.rounds > 1 ? 'en' : ''} om een kaart in te lijsten`; }
   if (hasT('huis')) { state.jewels += 1; extra += ' en 1 juweel'; }
   state.tourney = null;
   newRun();
@@ -1118,7 +1137,7 @@ function trackTourney() {
   if (!state.tourney) return;
   const t = TOURNEYS.find((x) => x.id === state.tourney);
   const rec = state.tourneys[t.id];
-  const L = totalLevels();
+  const L = state.drawsRun || 0; // score = aantal kaarttrekkingen in deze run
   if (L > rec.best) rec.best = L;
   if (!rec.done && L >= t.goal) {
     rec.done = true;
@@ -1128,18 +1147,25 @@ function trackTourney() {
   }
 }
 
+// Omsmelten: de derde reset. Chips, chip-winkel en -ladder, ingelijste kaarten en toernooien gaan weg.
+// Je krijgt een gesmede edelsteen (hoe meer chips, hoe hoger de vorm) en goudstaven voor de kluis.
+const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisVip / CONFIG.vipMinChips)) / Math.log(8))));
+const canSmelt = () => state.chipsThisVip >= CONFIG.vipMinChips && CONFIG.barsFor(state.chipsThisVip) > 0 && state.gems.length < chestSize();
 function goVip() {
-  const b = CONFIG.barsFor(state.chipsThisVip);
-  if (state.chipsThisVip < CONFIG.vipMinChips || b <= 0) return;
-  if (!confirm(`VIP-lounge: je chips, de chip-winkel en je huidige run gaan weg.\nJe krijgt ${b} goudstaven en 3 juwelen. Album, kluis en juwelen blijven. Doorgaan?`)) return;
+  if (!canSmelt()) return;
+  const b = CONFIG.barsFor(state.chipsThisVip), tier = smeltTier();
+  if (!confirm(`Omsmelten: je chips, chip-winkel, chip-ladder, ingelijste kaarten, toernooien en je huidige run gaan weg.\nJe krijgt een ${FORGE.tiers[tier].name.toLowerCase()} edelsteen en ${b} goudstaven. Album, kluis, edelstenen, erelijst en wiel blijven. Doorgaan?`)) return;
+  const types = Object.keys(JEWELS);
+  const g = newGem(types[Math.floor(Math.random() * types.length)], tier);
+  state.gems.push(g);
   state.bars += b;
-  state.jewels += 3;
-  state.chips = 0; state.chipsThisVip = 0; state.fshop = {};
+  state.chips = 0; state.chipsThisVip = 0; state.fshop = {}; state.ladder = 0;
+  state.framed = {}; state.frames = 0;
+  state.tourneys = {}; state.tourney = null;
   state.stats.vips++;
-  state.tourney = null;
   newRun();
   save(); render(); scheduleSpin();
-  flash(`Welkom in de VIP-lounge: +${b} goudstaven`);
+  flash(`🔥 Omgesmolten: ${gemName(g)} en +${b} goudstaven`);
 }
 
 // ===========================================================================
@@ -1485,28 +1511,33 @@ function wireShop(root, items) {
   root.querySelectorAll('button[data-shop]').forEach((b) => b.addEventListener('click', () => buyShop(b.dataset.shop, items, b.dataset.cur, b.dataset.id)));
 }
 
+function ladderHtml() {
+  const n = state.ladder || 0;
+  return '<div class="ladder">' + LADDER.map((it, i) => {
+    const st = i < n ? 'done' : i === n ? 'next' : 'locked';
+    const btn = i === n ? `<button id="buy-rung" ${state.chips < it.cost ? 'disabled' : ''}>${fmt(it.cost)} chips</button>` : i < n ? '<span>✓</span>' : `<span>${fmt(it.cost)}</span>`;
+    return `<div class="rung ${st}"><div><b>${i + 1}. ${it.name}</b><div class="desc">${it.desc}</div></div>${btn}</div>`;
+  }).join('') + '</div>';
+}
+
 function renderChips() {
   const L = totalLevels(), f = chipsOnCashout();
   $('chips-panel').innerHTML = `
     <div class="reset-box"><h3>Cash-out</h3>
-      <p>Wissel je run in voor chips. Je krijgt chips op basis van het totaal aantal niveaus van je winlijnen (nu ${L}, minimaal ${CONFIG.cashoutMinLevels})${state.chipBonus > 0 ? `, plus +${Math.round(state.chipBonus * 100)}% chipbonus van het wiel` : ''}.</p>
+      <p>Wissel je run in voor chips: 1 chip per 5 niveaus van al je rollen samen (nu ${L}, minimaal ${CONFIG.cashoutMinLevels})${state.chipBonus > 0 ? `, plus +${Math.round(state.chipBonus * 100)}% chipbonus van het wiel` : ''}.</p>
       <button id="cashout" class="big-btn" ${f > 0 ? '' : 'disabled'}>${f > 0 ? `Cash-out voor ${fmt(f)} chips` : `Nog ${CONFIG.cashoutMinLevels - L} niveaus nodig`}</button></div>
+    <h3>Chip-ladder <small>(op volgorde, elke trede opent iets nieuws)</small></h3>${ladderHtml()}
     <h3>Chip-winkel <small>(je hebt ${fmt(state.chips)} chips)</small></h3>${shopHtml(CHIP_SHOP, 'fshop', 'chips', 'chips')}`;
   const b = $('cashout'); if (b) b.addEventListener('click', cashout);
+  const rb = $('buy-rung'); if (rb) rb.addEventListener('click', buyRung);
   wireShop($('chips-panel'), CHIP_SHOP);
 }
 
 function renderVip() {
-  const bars = CONFIG.barsFor(state.chipsThisVip);
-  const can = state.chipsThisVip >= CONFIG.vipMinChips && bars > 0;
   $('vip-panel').innerHTML = `
-    <div class="reset-box vip"><h3>VIP-lounge</h3>
-      <p>Verdien sinds je laatste VIP-bezoek minstens ${fmt(CONFIG.vipMinChips)} chips (nu ${fmt(state.chipsThisVip)}).
-      Dan ruil je chips en chip-winkel in voor goudstaven. Album, kluis en juwelen blijven.</p>
-      <button id="vip" class="big-btn" ${can ? '' : 'disabled'}>${can ? `Naar de VIP-lounge voor ${bars} goudstaven` : 'Nog niet genoeg chips'}</button></div>
+    <p class="hint">Goudstaven krijg je bij het omsmelten in de ⚒️ Smederij. De kluis blijft altijd.</p>
     <h3>De kluis <small>(je hebt ${fmt(state.bars)} goudstaven)</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'bars', '🪙')}
     <p class="hint">Je juwelen slijp en zet je in de ⚒️ Smederij.</p>`;
-  const b = $('vip'); if (b) b.addEventListener('click', goVip);
   wireShop($('vip-panel'), VAULT_SHOP);
 }
 
@@ -1520,10 +1551,15 @@ function gemHtml(g, extra = '') {
 
 function renderForge() {
   const full = state.gems.length >= chestSize();
-  let html = `<p class="hint">Slijp losse juwelen (💠) tot edelstenen. Elke steen heeft een hoofdeffect op zijn winlijn en een willekeurig bijeffect
+  const sb = CONFIG.barsFor(state.chipsThisVip), st = smeltTier();
+  let html = `<div class="reset-box vip"><h3>🔥 Smeltoven</h3>
+    <p>Verdien sinds je laatste keer omsmelten minstens ${fmt(CONFIG.vipMinChips)} chips (nu ${fmt(state.chipsThisVip)}). Dan smelt je alles om:
+    chips, chip-winkel, chip-ladder, ingelijste kaarten en toernooien gaan weg. Je krijgt een gesmede edelsteen (meer chips = betere vorm) en goudstaven voor de kluis.</p>
+    <button id="smelt" class="big-btn" ${canSmelt() ? '' : 'disabled'}>${canSmelt() ? `Omsmelten: ${FORGE.tiers[st].name.toLowerCase()} edelsteen en ${sb} goudstaven` : full && state.chipsThisVip >= CONFIG.vipMinChips ? 'Je juwelenkist is vol' : 'Nog niet genoeg chips'}</button></div>
+    <p class="hint">Slijp losse juwelen (💠) tot edelstenen. Elke steen heeft een hoofdeffect op zijn winlijn en een willekeurig bijeffect
     dat geldt voor je hele automaat zolang de steen in een socket zit. Smelt ${FORGE.mergeCount} stenen van dezelfde soort en vorm samen tot één steen
     van de volgende vorm (${FORGE.tiers.map((t) => t.name).join(' → ')}); het beste bijeffect gaat mee.
-    Juwelen vind je bij jackpots, op de nul van het roulettewiel en bij elk VIP-bezoek.</p>
+    Losse juwelen vind je bij jackpots en op de nul van het roulettewiel.</p>
     <div class="forge-actions">`;
   for (const [type, j] of Object.entries(JEWELS)) {
     html += `<button data-cut="${type}" ${state.jewels < FORGE.cutCost || full ? 'disabled' : ''}>${j.icon} ${j.name} slijpen (${FORGE.cutCost} 💠)</button>`;
@@ -1559,29 +1595,46 @@ function renderForge() {
     renderForge();
   }));
   $('auto-merge').addEventListener('click', autoMerge);
+  $('smelt').addEventListener('click', goVip);
   $('merge-sel').addEventListener('click', () => mergeGems(forgeSel));
   $('break-sel').addEventListener('click', () => breakGem(forgeSel[0]));
 }
 
+// Ladder-automaten: vanzelf vergulden en (elke seconde) het goedkoopste niveau kopen
+let autoLast = 0;
+function autoTick() {
+  if (hasRung('autogoud')) state.rows.forEach((row, r) => row.cells.forEach((_, c) => { if (canGild(r, c)) gild(r, c, true); }));
+  if (hasRung('autoniv') && Date.now() - autoLast > 1000) {
+    autoLast = Date.now();
+    let best = null;
+    state.rows.forEach((row, r) => row.cells.forEach((l, c) => {
+      if (l >= cellCap(r, c)) return;
+      const cost = levelCostFor(gIndex(r, c), l, 1);
+      if (!best || cost < best.cost) best = { r, c, cost };
+    }));
+    if (best && state.money >= best.cost) { state.money -= best.cost; state.rows[best.r].cells[best.c]++; }
+  }
+}
+
 function renderTourneys() {
   const cur = state.tourney ? TOURNEYS.find((x) => x.id === state.tourney) : null;
-  let html = `<p class="hint">Een toernooi is een run met een handicap. Je score is het hoogste totaal aan niveaus dat je haalt.
-    Haal je het doel, dan krijg je een blijvende beloning. Elk niveau boven de 100 in je beste score geeft daarnaast blijvend +0,1% chips
+  let html = `<p class="hint">Een toernooi is een run met een handicap. Je score is het aantal kaarten dat je in die run trekt.
+    Haal je het doel, dan krijg je een blijvende beloning. Elke trekking boven de 5 in je beste score geeft daarnaast blijvend +1% chips
     (nu in totaal ×${tourneyChipMult().toFixed(2)}). Een cash-out beëindigt het toernooi.</p>`;
   if (cur) {
     const rec = state.tourneys[cur.id];
-    html += `<div class="reset-box vip"><h3>Bezig: ${cur.name}</h3><p>${cur.rule}. Score nu ${totalLevels()} · beste ${rec.best} · doel ${cur.goal}${rec.done ? ' (gehaald)' : ''}.</p>
+    html += `<div class="reset-box vip"><h3>Bezig: ${cur.name}</h3><p>${cur.rule}. Score nu ${state.drawsRun || 0} · beste ${rec.best} · doel ${cur.goal}${rec.done ? ' (gehaald)' : ''}.</p>
       <button id="quit-tourney" class="danger">Toernooi stoppen</button></div>`;
   }
   html += '<div class="tgrid">';
   for (const t of TOURNEYS) {
     const rec = state.tourneys[t.id];
     const open = tourneyUnlocked(t);
-    const need = t.unlock.vips ? `${t.unlock.vips} VIP-bezoek${t.unlock.vips > 1 ? 'en' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
+    const need = t.unlock.vips ? `${t.unlock.vips}× omsmelten` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
     html += `<div class="tcard ${rec && rec.done ? 'done' : ''} ${open ? '' : 'locked'} ${state.tourney === t.id ? 'active' : ''}">
       <h4>${rec && rec.done ? '🏆 ' : ''}${t.name}</h4>
       <div class="rule">${open ? t.rule : '🔒 Opent na ' + need}</div>
-      <div class="desc">Doel: ${t.goal} niveaus · beste: ${rec ? rec.best : 0}</div>
+      <div class="desc">Doel: ${t.goal} trekkingen · beste: ${rec ? rec.best : 0}</div>
       <div class="desc">Beloning: ${t.reward}</div>
       ${open && !state.tourney ? `<button data-tourney="${t.id}">Start toernooi</button>` : ''}</div>`;
   }
@@ -1680,11 +1733,11 @@ function updateUI() {
   $('tab-dagelijks').classList.toggle('glow', dailyReady());
   $('free-badge').textContent = state.freeSpins > 0 ? `🎟️ Free spins: nog ${state.freeSpins} · winst ×${state.freeMult}` : '';
   const tt = state.tourney ? TOURNEYS.find((x) => x.id === state.tourney) : null;
-  $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${totalLevels()}/${tt.goal}` : '';
+  $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${state.drawsRun || 0}/${tt.goal}` : '';
   $('hendel').classList.toggle('pulse', !autoOn() && state.stats.spins < 30);
   $('hendel').disabled = spinning;
   $('tab-toernooien').classList.toggle('locked', !TOURNEYS.some(tourneyUnlocked));
-  $('tab-smederij').classList.toggle('locked', state.jewels < 1 && !state.gems.length && !state.sockets.some(Boolean));
+  $('tab-smederij').classList.toggle('locked', state.jewels < 1 && !state.gems.length && !state.sockets.some(Boolean) && state.chipsThisVip < CONFIG.vipMinChips);
   $('chipbonus').textContent = state.chipBonus > 0 ? `🟡 Chipbonus +${Math.round(state.chipBonus * 100)}%` : '';
   document.querySelectorAll('.buymode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
 }
@@ -1771,6 +1824,7 @@ setInterval(() => {
   lastTick = now;
   trackTourney();
   checkAchievements();
+  autoTick();
   if (++ticks % 4 === 0) { if (tab === 'toernooien') renderTourneys(); if (tab === 'erelijst') renderAch(); if (tab === 'chips') renderChips(); if (tab === 'vip') renderVip(); if (tab === 'roulette') renderJetons(); }
   if (ticks % 8 === 0) autoWheel();
   updateUI();
