@@ -53,7 +53,10 @@ const CONFIG = {
   cellValue: (g) => Math.pow(2.5, g),                    // winst per niveau van deze rol
   levelBase: (g) => 30 * Math.pow(10, g),                // prijs van niveau 2 van deze rol
   levelGrowth: 1.12,                                     // elk niveau 12% duurder
-  levelMult: (lvl) => lvl * Math.pow(2, Math.floor(lvl / 50)), // elke 50 niveaus: gouden rol x2
+  // Vergulden: een rol die zijn plafond haalt, verguld je zelf. Dat geeft ×2 en kaartpunten, en het plafond gaat omhoog.
+  goldCap: (n) => 75 * (n + 1),       // maximaal niveau na n keer vergulden: 75, 150, 225 ...
+  goldMult: 2,                        // kracht per keer vergulden
+  goldPts: 10,                        // kaartpunten per keer vergulden
 
   // Snelheid: niveau 0 = alleen zelf aan de hendel trekken; niveau 1 zet de automaat aan.
   speedCost: (lvl) => (lvl === 0 ? 30 : 100 * Math.pow(3, lvl - 1)),
@@ -72,7 +75,7 @@ const CONFIG = {
   barsFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
 
   // Kaarten
-  cardNeed: (drawn) => 15 * Math.pow(1.18, drawn),
+  cardNeed: (drawn) => 8 * Math.pow(1.04, drawn),
   albumBonus: 0.005, // +0,5% inkomen per kaart die je ooit hebt getrokken
 
   // Roulette (beloningswiel)
@@ -278,7 +281,7 @@ function freshRun(s) {
   const extra = s ? (s.vault.start || 0) : 0;
   return {
     money: s ? 100 * Math.pow(10, s.fshop.kapitaal || 0) * ((s.fshop.kapitaal || 0) > 0 ? 1 : 0) : 0,
-    rows: [{ cells: Array(1 + extra).fill(1) }], // per rol het niveau
+    rows: [{ cells: Array(1 + extra).fill(1), gold: Array(1 + extra).fill(0) }], // per rol het niveau en hoe vaak verguld
     speedLvl: s ? 1 : 0, // de allereerste run begin je met de hendel; na een cash-out staat de automaat aan
     luckLvl: 0,
     cards: [],           // getrokken kaarten deze run: index 0..51
@@ -292,7 +295,29 @@ const gIndex = (r, c) => r * CONFIG.maxCells + c;
 const cellCount = () => state.rows.reduce((a, row) => a + row.cells.length, 0);
 const autoOn = () => state.speedLvl > 0 && !inT('hendel');
 // Kracht van een rol: waarde per niveau × niveau × gouden rollen
-const cellPower = (r, c) => CONFIG.cellValue(gIndex(r, c)) * CONFIG.levelMult(state.rows[r].cells[c]);
+const cellGold = (r, c) => (state.rows[r].gold && state.rows[r].gold[c]) || 0;
+const cellCap = (r, c) => CONFIG.goldCap(cellGold(r, c));
+const canGild = (r, c) => state.rows[r].cells[c] >= cellCap(r, c);
+const cellPower = (r, c) => CONFIG.cellValue(gIndex(r, c)) * state.rows[r].cells[c] * Math.pow(CONFIG.goldMult, cellGold(r, c));
+
+// Vergulden: ×2 voor deze rol, kaartpunten, en het plafond gaat 75 niveaus omhoog
+function gild(r, c, quiet = false) {
+  if (!canGild(r, c)) return false;
+  const row = state.rows[r];
+  if (!row.gold) row.gold = row.cells.map(() => 0);
+  while (row.gold.length < row.cells.length) row.gold.push(0);
+  row.gold[c]++;
+  state.stats.gilds = (state.stats.gilds || 0) + 1;
+  addMeter(CONFIG.goldPts * jewelMult(r, 'smaragd'));
+  if (!quiet) { save(); render(); flash(`✨ Rol ${gIndex(r, c) + 1} verguld: ×${CONFIG.goldMult}`); }
+  return true;
+}
+function gildAll() {
+  let n = 0;
+  state.rows.forEach((row, r) => row.cells.forEach((_, c) => { if (gild(r, c, true)) n++; }));
+  if (n) { save(); render(); flash(`✨ ${n} ${n === 1 ? 'rol' : 'rollen'} verguld`); }
+}
+const gildReady = () => state.rows.reduce((a, row, r) => a + row.cells.filter((_, c) => canGild(r, c)).length, 0);
 
 function startingCards() {
   if (!hasT('mouw') || inT('mouw')) return [];
@@ -592,7 +617,6 @@ function resolveSpin(show, manual = false) {
     const win = base * comboMult * jewelMult(r, 'robijn') * gm
       * (r === 0 && hasT('bandiet') ? 10 : 1) * (manual && hasT('hendel') ? 3 : 1);
     total += win;
-    addMeter(def.pts * jewelMult(r, 'smaragd'));
     if (combo.key === 'jackpot' || combo.key === 'mega') {
       const j = (combo.key === 'mega' ? 5 : 1) * (eventOn('juweel') ? 2 : 1);
       state.jewels += j;
@@ -685,14 +709,18 @@ function levelCostFor(g, level, k) {
   return c0 * (Math.pow(gr, k) - 1) / (gr - 1);
 }
 function levelsToBuy(r, c) {
-  if (buyMode !== 'max') return buyMode;
+  const room = cellCap(r, c) - state.rows[r].cells[c]; // tot het plafond; daarna eerst vergulden
+  if (room <= 0) return 0;
+  if (buyMode !== 'max') return Math.min(buyMode, room);
   const gr = CONFIG.levelGrowth;
   const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].cells[c] - 1);
-  return Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr)));
+  return Math.min(room, Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr))));
 }
 
 function buyLevel(r, c) {
+  if (canGild(r, c)) { gild(r, c); return; }
   const k = levelsToBuy(r, c);
+  if (!k) return;
   spend(levelCostFor(gIndex(r, c), state.rows[r].cells[c], k), () => { state.rows[r].cells[c] += k; });
 }
 const maxRows = () => (inT('bandiet') ? 1 : CONFIG.maxRows);
@@ -707,7 +735,8 @@ function buyCell() {
   const nc = nextCell();
   if (!nc) return;
   spend(CONFIG.cellPrice(gIndex(nc.r, nc.c)), () => {
-    if (nc.c === 0) state.rows.push({ cells: [1] }); else state.rows[nc.r].cells.push(1);
+    if (nc.c === 0) state.rows.push({ cells: [1], gold: [0] });
+    else { const row = state.rows[nc.r]; row.cells.push(1); if (row.gold) row.gold.push(0); }
   });
 }
 const buyRow = buyCell;
@@ -816,6 +845,11 @@ function unsocket(r) {
   save(); render();
 }
 
+// Oude saves zonder vergulding: elke 75 niveaus telt als één keer verguld
+function migrateGold(s) {
+  for (const row of s.rows || []) if (!row.gold) row.gold = row.cells.map((l) => Math.floor(l / 75));
+}
+
 // Oude saves: niveaus per winlijn worden verdeeld over de rollen van die lijn; de automaat blijft aan
 function migrateRows(s) {
   if (!s.rows || !s.rows.length || Array.isArray(s.rows[0].cells)) return;
@@ -823,6 +857,7 @@ function migrateRows(s) {
     const n = row.cells, per = Math.max(1, Math.floor(row.level / n));
     return { cells: Array.from({ length: n }, (_, i) => per + (i < row.level - per * n ? 1 : 0)) };
   });
+  migrateGold(s);
   s.speedLvl = (s.speedLvl || 0) + 1;
 }
 
@@ -1291,7 +1326,7 @@ function renderCards() {
     }
     html += '</div></div>';
   });
-  html += `</div><p class="hint">Combo's vullen de kaartmeter. Elke volle meter trekt een kaart uit het deck van 52.
+  html += `</div><p class="hint">Elke keer dat je een rol verguldt, vult de kaartmeter. Elke volle meter trekt een kaart uit het deck van 52.
     Een volle kleur verdubbelt het effect van die kleur. Kaarten gaan weg bij een cash-out, maar elke kaart die je ooit trok
     staat in je album (dof) en geeft blijvend +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% inkomen.
     Album: ${state.album.length}/52.</p>
@@ -1492,10 +1527,14 @@ function updateUI() {
   document.querySelectorAll('.cell-lvl').forEach((btn) => {
     const r = +btn.dataset.row, c = +btn.dataset.col;
     const l = state.rows[r].cells[c];
+    const gold = cellGold(r, c);
+    btn.classList.toggle('gold', gold > 0);
+    btn.classList.toggle('ready', canGild(r, c));
+    btn.title = `Rol ${gIndex(r, c) + 1}: ×${fmt(cellPower(r, c))} per symboolpunt, ${gold}× verguld, plafond ${cellCap(r, c)}`;
+    if (canGild(r, c)) { btn.innerHTML = `niv ${l}<br>✨ Vergulden`; btn.disabled = false; return; }
     const k = levelsToBuy(r, c);
     const cost = levelCostFor(gIndex(r, c), l, k);
-    btn.innerHTML = `niv ${l}<br>${k > 1 ? `+${k}: ` : "↑ "}${fmt(cost)}`;
-    btn.title = `Rol ${gIndex(r, c) + 1}: ×${fmt(cellPower(r, c))} per symboolpunt`;
+    btn.innerHTML = `niv ${l}/${cellCap(r, c)}<br>${k > 1 ? `+${k}: ` : "↑ "}${fmt(cost)}`;
     btn.disabled = state.money < cost;
   });
   document.querySelectorAll('.row').forEach((rowEl) => {
@@ -1503,6 +1542,9 @@ function updateUI() {
     const el = rowEl.querySelector('.row-lv');
     if (row && el) { const n = row.cells.reduce((a, l) => a + l, 0); el.textContent = `${n} ${n === 1 ? "niveau" : "niveaus"}`; }
   });
+  const gr = gildReady();
+  $('gild-all').classList.toggle('hidden', gr < 2);
+  $('gild-all').textContent = `✨ Alles vergulden (${gr})`;
   const rb = $('buy-row');
   if (inT('bandiet') && state.rows[0].cells.length >= CONFIG.maxCells) { rb.textContent = 'Eenarmige bandiet: maar één winlijn'; rb.disabled = true; }
   else if (!nc) { rb.textContent = 'Alle 25 rollen open'; rb.disabled = true; }
@@ -1571,6 +1613,7 @@ function load() {
     s.stats = Object.assign(newState().stats, s.stats);
     migrateSockets(s);
     migrateRows(s);
+    migrateGold(s);
     return s;
   } catch (e) { return null; }
 }
@@ -1613,6 +1656,7 @@ document.querySelectorAll('.buymode').forEach((b) => b.addEventListener('click',
 $('buy-row').addEventListener('click', buyRow);
 $('spin-roulette').addEventListener('click', spinRoulette);
 $('hendel').addEventListener('click', () => spin(true));
+$('gild-all').addEventListener('click', gildAll);
 $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; updateUI(); });
 $('reset').addEventListener('click', () => {
   if (!confirm('Alles wissen en opnieuw beginnen? Ook chips, goudstaven, juwelen en album gaan weg.')) return;

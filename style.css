@@ -219,3 +219,7 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .cell-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .cell-lvl { width: 100%; font-size: 10px; line-height: 1.15; padding: 2px 0; min-width: 0; }
 .hendel.pulse { animation: glow 1s infinite alternate; }
+
+.cell-lvl.gold { background: linear-gradient(#ffe27a, #d4a017); color: #2a0a0f; }
+.cell-lvl.ready { background: #ffd34d; color: #2a0a0f; font-weight: 700; animation: glow 1s infinite alternate; }
+.gild-all { margin-top: 8px; width: 100%; padding: 10px; background: linear-gradient(#ffe27a, #d4a017); color: #2a0a0f; font-weight: 700; }
