@@ -170,6 +170,29 @@ const TOURNEYS = [
   { id: 'kaal2',   name: 'Zonder sieraden',   rule: 'Je juwelen werken niet',                          unlock: { vips: 3 }, goal: 300,
     reward: 'Alle juweeleffecten blijvend ×1,5' },
 ];
+// Erelijst: mijlpalen in treden. Elke behaalde trede geeft een kleine blijvende bonus.
+const ACH_BOOSTS = {
+  inkomen: (v) => `inkomen +${Math.round(v * 100)}%`,
+  chips:   (v) => `chips +${Math.round(v * 100)}%`,
+  kaart:   (v) => `kaartpunten +${Math.round(v * 100)}%`,
+  wiel:    (v) => `wielbeloningen +${Math.round(v * 100)}%`,
+  geluk:   (v) => `+${v} gelukspunten`,
+  free:    (v) => `free spins +${v}× winst`,
+};
+const ACHIEVEMENTS = [
+  { id: 'spins',   name: 'Draaier',          what: 'spins gedraaid',            val: () => state.stats.spins,             tiers: [100, 1e3, 1e4, 1e5, 1e6], boost: 'inkomen', per: 0.02 },
+  { id: 'geld',    name: 'Miljonair',        what: 'munten tegelijk',           val: () => state.stats.bestMoney || 0,    tiers: [1e6, 1e12, 1e18, 1e24, 1e30], boost: 'inkomen', per: 0.02 },
+  { id: 'niveaus', name: 'Klimmer',          what: 'niveaus in één run',        val: () => state.stats.bestLevels || 0,   tiers: [100, 250, 500, 1000, 2500], boost: 'inkomen', per: 0.03 },
+  { id: 'jackpot', name: 'Geluksvogel',      what: 'jackpots',                  val: () => state.stats.jackpots,          tiers: [1, 10, 50, 250, 1000], boost: 'geluk', per: 1 },
+  { id: 'album',   name: 'Verzamelaar',      what: 'kaarten in je album',       val: () => state.album.length,            tiers: [13, 26, 39, 52], boost: 'kaart', per: 0.05 },
+  { id: 'wiel',    name: 'Vaste gast',       what: 'roulettespins',             val: () => state.stats.wheelSpins || 0,   tiers: [10, 100, 1000, 1e4], boost: 'wiel', per: 0.05 },
+  { id: 'free',    name: 'Bonusjager',       what: 'free-spinrondes',           val: () => state.stats.freeRounds || 0,   tiers: [1, 10, 100, 500], boost: 'free', per: 0.25 },
+  { id: 'cashout', name: 'Uitbetaler',       what: 'cash-outs',                 val: () => state.stats.cashouts,          tiers: [1, 5, 25, 100, 500], boost: 'chips', per: 0.03 },
+  { id: 'vip',     name: 'Stamgast',         what: 'VIP-bezoeken',              val: () => state.stats.vips,              tiers: [1, 3, 10, 25], boost: 'chips', per: 0.05 },
+  { id: 'smid',    name: 'Meestersmid',      what: 'als beste slijpvorm (1 = Geslepen … 4 = Legendarisch)', val: () => bestGemTier(), tiers: [1, 2, 3, 4], boost: 'inkomen', per: 0.03 },
+  { id: 'toernooi',name: 'Toernooispeler',   what: 'toernooien gehaald',        val: () => Object.values(state.tourneys).filter((t) => t.done).length, tiers: [1, 3, 6, 10], boost: 'chips', per: 0.04 },
+];
+
 const TOURNEY_BONUS_PER_LEVEL = 0.001; // +0,1% chips per niveau boven de 100 van je beste toernooiscore
 
 const SUITS = [
@@ -256,7 +279,8 @@ function newState() {
     turboUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
     tourney: null, tourneys: {}, // actief toernooi en per toernooi { best, done }
-    stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0 },
+    stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, bestMoney: 0, bestLevels: 0 },
+    ach: {},              // erelijst: per mijlpaal het aantal behaalde treden
     lastRolls: [],
     lastSeen: Date.now(),
   };
@@ -347,7 +371,8 @@ function globalMult() {
     * (1 + albumPer * state.album.length)
     * (Date.now() < state.turboUntil ? turboMult() : 1)
     * (inT('huis') ? 0.01 : 1)
-    * (1 + traitSum('munt'));
+    * (1 + traitSum('munt'))
+    * (1 + achBoost('inkomen'));
 }
 
 function spinInterval() {
@@ -359,7 +384,7 @@ function spinInterval() {
 function rowWeights(r) {
   const sock = activeSocket(r);
   // Gelukspunten met afnemende meeropbrengst: geluk loopt van 1 naar maximaal 3.
-  const pts = state.luckLvl + 0.1 * suitSum(1) + (sock && sock.type === 'saffier' ? 3 * sock.lvl : 0) + (hasT('pech') ? 10 : 0);
+  const pts = state.luckLvl + 0.1 * suitSum(1) + (sock && sock.type === 'saffier' ? 3 * sock.lvl : 0) + (hasT('pech') ? 10 : 0) + achBoost('geluk');
   const luck = 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
   const curse = inT('pech') ? 0.55 : 1; // pechavond: elk zeldzamer symbool nog eens ×0,55
   return CONFIG.symbols.map((s, i) => s.weight * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
@@ -388,7 +413,7 @@ function jewelMult(r, type) {
 }
 
 function meterMult() {
-  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('kaart'));
+  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('kaart')) * (1 + achBoost('kaart'));
 }
 
 function totalLevels() {
@@ -399,7 +424,7 @@ function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet'))
-    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')));
+    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')) * (1 + achBoost('chips')));
 }
 
 function tourneyChipMult() {
@@ -540,7 +565,7 @@ function resolveSpin(show, manual = false) {
   if (lots) addMeter(lots * CONFIG.freeSpinPts);
   if (lots >= 3) {
     const n = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (lots - 3);
-    if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus'));
+    if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus')) + achBoost('free');
     state.freeSpins += n;
     state.stats.freeRounds = (state.stats.freeRounds || 0) + 1;
     if (show) flash(`🎟️ ${lots} loten! ${n} free spins met winst ×${state.freeMult}`);
@@ -783,6 +808,58 @@ function cashout() {
 // ===========================================================================
 // Toernooien
 // ===========================================================================
+// ===========================================================================
+// Erelijst
+// ===========================================================================
+function bestGemTier() {
+  let t = 0;
+  for (const g of state.gems.concat(state.sockets)) if (g && g.tier > t) t = g.tier;
+  return Math.max(t, state.stats.bestGemTier || 0);
+}
+function achBoost(type) {
+  let v = 0;
+  for (const a of ACHIEVEMENTS) if (a.boost === type) v += (state.ach[a.id] || 0) * a.per;
+  return v;
+}
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+function checkAchievements() {
+  const st = state.stats;
+  if (state.money > (st.bestMoney || 0)) st.bestMoney = state.money;
+  const L = totalLevels(); if (L > (st.bestLevels || 0)) st.bestLevels = L;
+  st.bestGemTier = bestGemTier();
+  for (const a of ACHIEVEMENTS) {
+    const have = state.ach[a.id] || 0;
+    let n = have;
+    while (n < a.tiers.length && a.val() >= a.tiers[n]) n++;
+    if (n > have) {
+      state.ach[a.id] = n;
+      toast(`🎖️ ${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Blijvend ${ACH_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`);
+      save();
+    }
+  }
+}
+const achTotal = () => ACHIEVEMENTS.reduce((s, a) => s + (state.ach[a.id] || 0), 0);
+const achMax = () => ACHIEVEMENTS.reduce((s, a) => s + a.tiers.length, 0);
+
+function renderAch() {
+  const types = Object.keys(ACH_BOOSTS).filter((k) => achBoost(k) > 0).map((k) => ACH_BOOSTS[k](+achBoost(k).toFixed(2)));
+  let html = `<p class="hint">Mijlpalen met treden. Elke trede die je haalt geeft een kleine bonus die altijd blijft, ook na cash-out en VIP.
+    Je hebt ${achTotal()} van de ${achMax()} treden.${types.length ? ` Samen: ${types.join(', ')}.` : ''}</p><div class="tgrid">`;
+  for (const a of ACHIEVEMENTS) {
+    const n = state.ach[a.id] || 0;
+    const next = a.tiers[n];
+    const cur = a.val();
+    const prog = next ? Math.min(1, cur / next) : 1;
+    html += `<div class="tcard ${n === a.tiers.length ? 'done' : ''}">
+      <h4>${n ? '🎖️ ' : ''}${a.name} ${n ? ROMAN[n - 1] : ''}</h4>
+      <div class="pips">${a.tiers.map((t, i) => `<span class="pip ${i < n ? 'on' : ''}" title="${fmt(t)}"></span>`).join('')}</div>
+      <div class="desc">${next ? `Volgende: ${fmt(next)} ${a.what} (nu ${fmt(cur)})` : 'Alle treden gehaald'}</div>
+      <div class="bar"><div style="width:${(prog * 100).toFixed(1)}%"></div></div>
+      <div class="desc">Per trede: ${ACH_BOOSTS[a.boost](a.per)}</div></div>`;
+  }
+  $('ach-panel').innerHTML = html + '</div>';
+}
+
 function tourneyUnlocked(t) {
   return (state.stats.cashouts >= (t.unlock.cashouts || 0)) && (state.stats.vips >= (t.unlock.vips || 0));
 }
@@ -881,7 +958,7 @@ function buildPocketMap() {
   pocketMap = [null, ...list]; // index 0 = de nul
 }
 
-const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1) * (1 + traitSum('wiel'));
+const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1) * (1 + traitSum('wiel')) * (1 + achBoost('wiel'));
 const rewardStrength = (id) => Math.pow(1.5, lvl(state.jshop, 'kracht_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.jshop, 'kracht_turbo');
 const spinsPerDraw = () => 1 + lvl(state.jshop, 'multi');
@@ -925,6 +1002,7 @@ function spinRoulette() {
   rouletteBusy = true;
   const n = Math.min(spinsPerDraw(), state.rouletteSpins);
   state.rouletteSpins -= n;
+  state.stats.wheelSpins = (state.stats.wheelSpins || 0) + n;
   const idx = Math.floor(Math.random() * WHEEL.length);
   const num = WHEEL[idx];
   const seg = 360 / WHEEL.length;
@@ -995,6 +1073,7 @@ function render() {
   if (tab === 'vip') renderVip();
   if (tab === 'toernooien') renderTourneys();
   if (tab === 'smederij') renderForge();
+  if (tab === 'erelijst') renderAch();
   updateUI();
 }
 
@@ -1427,7 +1506,8 @@ setInterval(() => {
   tickRoulette((now - lastTick) / 1000);
   lastTick = now;
   trackTourney();
-  if (++ticks % 4 === 0) { if (tab === 'toernooien') renderTourneys(); if (tab === 'chips') renderChips(); if (tab === 'vip') renderVip(); if (tab === 'roulette') renderJetons(); }
+  checkAchievements();
+  if (++ticks % 4 === 0) { if (tab === 'toernooien') renderTourneys(); if (tab === 'erelijst') renderAch(); if (tab === 'chips') renderChips(); if (tab === 'vip') renderVip(); if (tab === 'roulette') renderJetons(); }
   if (ticks % 8 === 0) autoWheel();
   updateUI();
 }, 250);
