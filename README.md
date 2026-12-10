@@ -15,6 +15,9 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    vermenigvuldigt je inkomen (tot ×50 voor een royal flush). Is het hele deck getrokken, dan gaan de kaarten terug, stapelen de
    kleureffecten op en krijg je +25% inkomen per ronde; vanaf de derde ronde komen er pechkaarten (inkomen ×0,8) in het deck.
    Bij je cash-out krijg je per ronde een lijst: een ingelijste kaart werkt altijd. Elke kaart die je ooit trok staat in je album.
+   **Casinokaarten** (12 stuks) komen in je deck zodra je ze vrijspeelt (cash-outs, jackpots, vergulden, free spins, omsmelten).
+   Ze werken bij trekken (roulettespins, munten, free spins, extra keuze), zolang ze in je hand zitten (7️⃣ ×3, meer jokers of loten,
+   meer chips, dubbele kaartpunten bij vergulden), per minuut (Pitboss) of bij een full house of beter. Je kunt ze uit je deck halen.
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
@@ -49,4 +52,4 @@ dubbele jokers of loten, snellere roulette, kaartpunten ×2, dubbele juwelen of 
 
 Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 6 uur. Daarvoor moet de automaat aan staan.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `LADDER`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `LADDER`, `SPECIALS`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.
