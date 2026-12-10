@@ -246,3 +246,9 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .tcard.spec.off { opacity: .55; border-style: dashed; }
 .hand-box button { margin-top: 8px; }
 .pcard.cut { opacity: .25; text-decoration: line-through; }
+.row-luck { font-size: 11px; padding: 2px 6px; margin-top: 4px; }
+.spin-log h2 { margin-top: 16px; }
+.log-row { position: relative; height: 20px; margin: 3px 0; background: #0003; border-radius: 4px; overflow: hidden; }
+.log-bar { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #d4a01788, #ffd34d55); }
+.log-txt { position: relative; font-size: 12px; padding-left: 6px; line-height: 20px; white-space: nowrap; }
+.log-txt i { color: #ffd34d; font-style: normal; }

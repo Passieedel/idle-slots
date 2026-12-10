@@ -128,6 +128,7 @@ const CHIP_SHOP = [
   { id: 'joker',    name: 'Jokers in het deck', desc: 'Jokerkans +0,5% per rol per niveau',             cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'lot',      name: 'Loterijbriefjes', desc: 'Kans op een gratis lot +0,5% per rol per niveau',   cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'bonus',    name: 'Bonusronde',     desc: 'Free spins betalen +0,5× extra per niveau',          cost: (l) => 6 * Math.pow(3, l) },
+  { id: 'rente',    name: 'Spaarrekening',  desc: 'Rente op je munten: +2% per uur per niveau, minder naarmate je meer spaart', cost: (l) => 6 * Math.pow(4, l), max: 5 },
   { id: 'talisman', name: 'Gelukstalisman', desc: '1 pechkaart minder per ronde door het deck',         cost: (l) => 8 * Math.pow(6, l), max: 2 },
 ];
 
@@ -330,6 +331,7 @@ function freshRun(s) {
     rows: [{ cells: Array(1 + extra).fill(1), gold: Array(1 + extra).fill(0) }], // per rol het niveau en hoe vaak verguld
     speedLvl: s ? 1 : 0, // de allereerste run begin je met de hendel; na een cash-out staat de automaat aan
     luckLvl: 0,
+    rowLuck: [],         // extra geluk per winlijn (deze run)
     cards: [],           // je hand in deze ronde door het deck: 0..51, vanaf 52 pechkaarten
     rounds: 0,           // hoe vaak je deze run het hele deck rond bent
     suitStack: [0, 0, 0, 0], // opgestapelde kleureffecten van eerdere rondes
@@ -565,7 +567,7 @@ function spinInterval() {
 function rowWeights(r) {
   const sock = activeSocket(r);
   // Gelukspunten met afnemende meeropbrengst: geluk loopt van 1 naar maximaal 3.
-  const pts = state.luckLvl + 0.1 * suitSum(1) + (sock && sock.type === 'saffier' ? 3 * sock.lvl : 0) + (hasT('pech') ? 10 : 0) + achBoost('geluk');
+  const pts = state.luckLvl + ((state.rowLuck || [])[r] || 0) + 0.1 * suitSum(1) + (sock && sock.type === 'saffier' ? 3 * sock.lvl : 0) + (hasT('pech') ? 10 : 0) + achBoost('geluk');
   const luck = 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
   const curse = inT('pech') ? 0.55 : 1; // pechavond: elk zeldzamer symbool nog eens ×0,55
   return CONFIG.symbols.map((s, i) => s.weight * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
@@ -697,7 +699,7 @@ function evalRow(syms) {
 // ===========================================================================
 // Spin
 // ===========================================================================
-function spin(manual = false) {
+function spin(manual = false, k = 1) {
   if (spinning) return;
   spinning = true;
   document.querySelectorAll('.cell.filled').forEach((el) => { el.classList.add('spinning'); el.classList.remove('match'); });
@@ -708,7 +710,7 @@ function spin(manual = false) {
   }, 60);
   setTimeout(() => {
     clearInterval(flicker);
-    resolveSpin(true, manual && !state.freeSpins);
+    resolveSpin(true, manual && !state.freeSpins, k);
     spinning = false;
     // gratis extra spin?
     const p = 1 - Math.pow(0.97, lvl(state.fshop, 'respin'));
@@ -716,10 +718,10 @@ function spin(manual = false) {
   }, CONFIG.spinAnimMs);
 }
 
-function resolveSpin(show, manual = false) {
+function resolveSpin(show, manual = false, k = 1) {
   const free = state.freeSpins > 0;
-  if (free) state.freeSpins--;
-  const gm = globalMult() * (free ? state.freeMult : 1);
+  if (free) { state.freeSpins--; k = 1; }
+  const gm = globalMult() * (free ? state.freeMult : 1) * k;
   let total = 0, lots = 0;
   results = state.rows.map((row, r) => {
     const syms = Array.from({ length: row.cells.length }, () => rollCell(rowWeights(r)));
@@ -750,7 +752,8 @@ function resolveSpin(show, manual = false) {
   });
   state.money += total;
   state.stats.spins++;
-  if (lots) addMeter(lots * CONFIG.freeSpinPts);
+  if (lots) addMeter(lots * CONFIG.freeSpinPts * k);
+  logSpin(total, results, free, k);
   if (lots >= 3) {
     const n = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (lots - 3);
     if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus')) + achBoost('free');
@@ -766,12 +769,15 @@ function resolveSpin(show, manual = false) {
   return total;
 }
 
+// Multi-spin: sneller dan 2 spins per seconde draait de automaat trager, maar elke spin telt meervoudig
+const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
+const spinDelay = () => spinInterval() * multiK();
 let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
   if (state.freeSpins > 0) { spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
   if (!autoOn()) return; // zonder automaat (of in het hendel-toernooi) trek je zelf aan de hendel; free spins lopen wel
-  spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, spinInterval());
+  spinTimer = setTimeout(() => { spin(false, multiK()); scheduleSpin(); }, spinDelay());
 }
 
 function medianRoll() {
@@ -780,7 +786,33 @@ function medianRoll() {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-const incomePerSec = () => (autoOn() ? medianRoll() / (spinInterval() / 1000) : 0);
+const incomePerSec = () => (autoOn() ? medianRoll() / (spinDelay() / 1000) : 0);
+
+// Overzicht van de laatste 10 spins (alleen voor deze sessie)
+let spinLog = [];
+function logSpin(total, res, free, k) {
+  const best = res.map((s) => scoreRow(s).key).sort((a, b) => CONFIG.combos[b].mult - CONFIG.combos[a].mult)[0] || 'niets';
+  spinLog.unshift({ total, best, free, k });
+  if (spinLog.length > 10) spinLog.length = 10;
+  renderSpinLog();
+}
+function renderSpinLog() {
+  const el = $('spin-log');
+  if (!el) return;
+  if (!spinLog.length) { el.innerHTML = ''; return; }
+  const max = Math.max(...spinLog.map((x) => x.total), 1);
+  el.innerHTML = '<h2>Laatste 10 spins</h2>' + spinLog.map((x) => `<div class="log-row"><span class="log-bar" style="width:${Math.max(2, 100 * x.total / max)}%"></span>
+    <span class="log-txt">${fmt(x.total)}${x.k > 1 ? ` <i>×${x.k}</i>` : ''}${x.free ? ' 🎟️' : ''} · ${CONFIG.combos[x.best].name}</span></div>`).join('');
+}
+
+// Rente: afnemend; boven een uur inkomen aan munten groeit de rente bijna niet meer
+const interestRate = () => 0.02 * lvl(state.fshop, 'rente'); // per uur
+function interestPerSec() {
+  const rate = interestRate();
+  if (!rate || state.money <= 0) return 0;
+  const cap = Math.max(1, 3600 * incomePerSec());
+  return (rate / 3600) * state.money / (1 + state.money / cap);
+}
 
 // ===========================================================================
 // Kaarten
@@ -950,6 +982,12 @@ function buySpeed() {
   if (spend(CONFIG.speedCost(state.speedLvl), () => state.speedLvl++)) scheduleSpin();
 }
 function buyLuck() { spend(CONFIG.luckCost(state.luckLvl), () => state.luckLvl++); }
+// Geluk voor één winlijn: goedkoper dan algemeen geluk, maar telt alleen op die lijn
+const rowLuckCost = (r) => CONFIG.luckCost((state.rowLuck || [])[r] || 0) * 0.4 * Math.pow(10, r);
+function buyRowLuck(r) {
+  if (!state.rows[r]) return;
+  spend(rowLuckCost(r), () => { state.rowLuck = state.rowLuck || []; state.rowLuck[r] = (state.rowLuck[r] || 0) + 1; });
+}
 
 function buyShop(shop, items, currency, id) {
   const it = items.find((i) => i.id === id);
@@ -1488,7 +1526,8 @@ function renderGrid() {
     const info = document.createElement('div');
     info.className = 'row-info';
     if (row) {
-      info.innerHTML = '<div class="win"></div><div class="combo"></div><div class="row-lv desc"></div>';
+      info.innerHTML = `<div class="win"></div><div class="combo"></div><div class="row-lv desc"></div><button class="row-luck" data-rl="${r}"></button>`;
+      info.querySelector('.row-luck').addEventListener('click', () => buyRowLuck(r));
     } else {
       info.innerHTML = `<div class="combo">Winlijn ${r + 1}, vergrendeld</div>`;
     }
@@ -1788,7 +1827,7 @@ function updateUI() {
   if (inHand('pitboss')) state.pitSec = (state.pitSec || 0) + Math.min(5, (now - lastUI) / 1000);
   lastUI = now;
   $('money').textContent = fmt(state.money);
-  $('rate').textContent = fmt(incomePerSec());
+  $('rate').textContent = fmt(incomePerSec()) + (interestPerSec() > 0 ? ` (+${fmt(interestPerSec())} rente)` : '');
   $('h-chips').textContent = fmt(state.chips);
   $('h-bars').textContent = fmt(state.bars);
   $('h-jewels').textContent = state.jewels;
@@ -1817,6 +1856,13 @@ function updateUI() {
     const row = state.rows[+rowEl.dataset.row];
     const el = rowEl.querySelector('.row-lv');
     if (row && el) { const n = row.cells.reduce((a, l) => a + l, 0); el.textContent = `${n} ${n === 1 ? "niveau" : "niveaus"}`; }
+    const lb = rowEl.querySelector('.row-luck');
+    if (row && lb) {
+      const r = +rowEl.dataset.row, c = rowLuckCost(r);
+      lb.textContent = `🍀 ${(state.rowLuck || [])[r] || 0} · ${fmt(c)}`;
+      lb.title = 'Geluk voor alleen deze winlijn';
+      lb.disabled = state.money < c;
+    }
   });
   const gr = gildReady();
   $('gild-all').classList.toggle('hidden', gr < 2);
@@ -1829,7 +1875,7 @@ function updateUI() {
 
   const sMax = state.speedLvl >= CONFIG.speedMaxLevel;
   $('speed-lvl').textContent = `niv ${state.speedLvl}`;
-  $('speed-desc').textContent = inT('hendel') ? 'Uit in dit toernooi' : state.speedLvl === 0 ? 'Zet de automaat aan: hij draait dan zelf' : `Spin elke ${(spinInterval() / 1000).toFixed(2)}s`;
+  $('speed-desc').textContent = inT('hendel') ? 'Uit in dit toernooi' : state.speedLvl === 0 ? 'Zet de automaat aan: hij draait dan zelf' : multiK() > 1 ? `Multi-spin: elke ${(spinDelay() / 1000).toFixed(2)}s een spin die ×${multiK()} telt` : `Spin elke ${(spinInterval() / 1000).toFixed(2)}s`;
   $('speed-btn').textContent = sMax ? 'MAX' : fmt(CONFIG.speedCost(state.speedLvl));
   $('speed-btn').disabled = sMax || inT('hendel') || state.money < CONFIG.speedCost(state.speedLvl);
   $('luck-lvl').textContent = `niv ${state.luckLvl}`;
@@ -1902,7 +1948,7 @@ function applyOffline() {
   const maxSecs = (CONFIG.offlineBaseHours + 2 * lvl(state.fshop, 'nacht')) * 3600;
   const secs = Math.min(maxSecs, (Date.now() - state.lastSeen) / 1000);
   if (secs < 10) return;
-  const spins = autoOn() ? Math.floor(secs / (spinInterval() / 1000)) : 0;
+  const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
   const earned = spins * medianRoll();
   state.money += earned;
   const before = state.rouletteSpins;
@@ -1956,7 +2002,9 @@ let lastTick = Date.now();
 let ticks = 0;
 setInterval(() => {
   const now = Date.now();
-  tickRoulette((now - lastTick) / 1000);
+  const dt = (now - lastTick) / 1000;
+  tickRoulette(dt);
+  state.money += interestPerSec() * dt;
   lastTick = now;
   trackTourney();
   checkAchievements();
