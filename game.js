@@ -107,9 +107,9 @@ for (const key of ['cellPrice', 'levelBase', 'speedCost', 'luckCost']) {
 // Chip-ladder: eenmalige upgrades die je op volgorde koopt; elke trede opent een nieuw systeem. Reset bij omsmelten.
 const LADDER = [
   { id: 'keuze2',   name: 'Kiesbare kaarten',   desc: 'Kies bij elke trekking uit 2 kaarten',                       cost: 10 },
-  { id: 'autogoud', name: 'Goudsmid',           desc: 'Rollen die hun plafond halen, worden vanzelf verguld',        cost: 80 },
-  { id: 'keuze3',   name: 'Ruime keuze',        desc: 'Kies bij elke trekking uit 3 kaarten',                       cost: 640 },
-  { id: 'autoniv',  name: 'Monteur',            desc: 'Koopt elke seconde vanzelf het goedkoopste niveau',          cost: 5000 },
+  { id: 'autoniv',  name: 'Monteur',            desc: 'Koopt vanzelf het goedkoopste: niveaus, rollen en snelheid',  cost: 30 },
+  { id: 'autogoud', name: 'Goudsmid',           desc: 'Rollen die hun plafond halen, worden vanzelf verguld',        cost: 120 },
+  { id: 'keuze3',   name: 'Ruime keuze',        desc: 'Kies bij elke trekking uit 3 kaarten',                       cost: 1500 },
   { id: 'lijst',    name: 'Lijstenmaker',       desc: '+1 lijst bij elke cash-out waarin je het deck rond bent geweest', cost: 40000 },
   { id: 'autokies', name: 'Kaartlezer',         desc: 'Kiest meteen de hoogste kaart uit het aanbod',              cost: 320000 },
 ];
@@ -417,7 +417,7 @@ function newState() {
 let state = load() || newState();
 let results = [];
 let spinning = false;
-let buyMode = 1; // 1, 10 of 'max'
+let buyMode = 'max'; // 1, 10 of 'max'
 let rouletteBusy = false;
 let wheelAngle = 0;
 let tab = 'slots';
@@ -980,13 +980,15 @@ function nextCell() {
   if (n < maxRows()) return { r: n, c: 0 };
   return null;
 }
+function buyCellRaw() {
+  const nc = nextCell();
+  if (nc.c === 0) state.rows.push({ cells: [1], gold: [0] });
+  else { const row = state.rows[nc.r]; row.cells.push(1); if (row.gold) row.gold.push(0); }
+}
 function buyCell() {
   const nc = nextCell();
   if (!nc) return;
-  spend(CONFIG.cellPrice(gIndex(nc.r, nc.c)), () => {
-    if (nc.c === 0) state.rows.push({ cells: [1], gold: [0] });
-    else { const row = state.rows[nc.r]; row.cells.push(1); if (row.gold) row.gold.push(0); }
-  });
+  spend(CONFIG.cellPrice(gIndex(nc.r, nc.c)), buyCellRaw);
 }
 const buyRow = buyCell;
 function buySpeed() {
@@ -1789,16 +1791,37 @@ function renderForge() {
 let autoLast = 0;
 function autoTick() {
   if (hasRung('autogoud')) state.rows.forEach((row, r) => row.cells.forEach((_, c) => { if (canGild(r, c)) gild(r, c, true); }));
-  if (hasRung('autoniv') && Date.now() - autoLast > 1000) {
+  if (hasRung('autoniv') && Date.now() - autoLast > 500) {
     autoLast = Date.now();
-    let best = null;
-    state.rows.forEach((row, r) => row.cells.forEach((l, c) => {
-      if (l >= cellCap(r, c)) return;
-      const cost = levelCostFor(gIndex(r, c), l, 1);
-      if (!best || cost < best.cost) best = { r, c, cost };
-    }));
-    if (best && state.money >= best.cost) { state.money -= best.cost; state.rows[best.r].cells[best.c]++; }
+    if (buyCheapest(25)) renderGrid();
   }
+}
+// Het goedkoopste kopen (niveau, nieuwe rol of snelheid), zo vaak als het geld toelaat. Geeft het aantal aankopen terug.
+function cheapestBuy() {
+  let best = null;
+  const consider = (cost, fn) => { if (!best || cost < best.cost) best = { cost, fn }; };
+  state.rows.forEach((row, r) => row.cells.forEach((l, c) => {
+    if (l < cellCap(r, c)) consider(levelCostFor(gIndex(r, c), l, 1), () => { state.rows[r].cells[c]++; });
+  }));
+  const nc = nextCell();
+  if (nc) consider(CONFIG.cellPrice(gIndex(nc.r, nc.c)), () => buyCellRaw());
+  if (state.speedLvl < CONFIG.speedMaxLevel && !inT('hendel')) consider(CONFIG.speedCost(state.speedLvl), () => { state.speedLvl++; scheduleSpin(); });
+  return best;
+}
+function buyCheapest(limit) {
+  let n = 0;
+  while (n < limit) {
+    const b = cheapestBuy();
+    if (!b || state.money < b.cost) break;
+    state.money -= b.cost; b.fn(); n++;
+  }
+  return n;
+}
+function buyAll() {
+  let g = 0;
+  state.rows.forEach((row, r) => row.cells.forEach((_, c) => { if (gild(r, c, true)) g++; }));
+  const n = buyCheapest(5000);
+  if (n || g) { save(); render(); flash(`⚡ ${n} aankopen${g ? ` en ${g} keer verguld` : ''}`); }
 }
 
 function renderTourneys() {
@@ -1884,6 +1907,9 @@ function updateUI() {
   const gr = gildReady();
   $('gild-all').classList.toggle('hidden', gr < 2);
   $('gild-all').textContent = `✨ Alles vergulden (${gr})`;
+  const cb = cheapestBuy();
+  $('buy-all').disabled = !(gr > 0 || (cb && state.money >= cb.cost));
+  $('buy-all').classList.toggle('hidden', hasRung('autoniv') && hasRung('autogoud'));
   const rb = $('buy-row');
   if (inT('bandiet') && state.rows[0].cells.length >= CONFIG.maxCells) { rb.textContent = 'Eenarmige bandiet: maar één winlijn'; rb.disabled = true; }
   else if (!nc) { rb.textContent = 'Alle 25 rollen open'; rb.disabled = true; }
@@ -2113,6 +2139,7 @@ $('buy-row').addEventListener('click', buyRow);
 $('spin-roulette').addEventListener('click', spinRoulette);
 $('hendel').addEventListener('click', () => { sfx('lever'); spin(true); });
 $('gild-all').addEventListener('click', gildAll);
+$('buy-all').addEventListener('click', buyAll);
 $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; updateUI(); });
 $('reset').addEventListener('click', () => {
   if (!confirm('Alles wissen en opnieuw beginnen? Ook chips, goudstaven, juwelen en album gaan weg.')) return;

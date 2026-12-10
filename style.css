@@ -262,3 +262,4 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .tut-card h3 { margin: 4px 0 8px; color: #ffd34d; }
 .tut-card small { color: #d4a017; }
 .tut-card .forge-actions { justify-content: flex-end; margin-top: 14px; }
+.buy-all { margin-top: 8px; width: 100%; padding: 10px; font-weight: 700; }
