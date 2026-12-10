@@ -47,15 +47,18 @@ const CONFIG = {
   },
 
   // Slotmachine-kosten. r = rij-index (0 = eerste rij).
-  rowCost: (r) => 1000 * Math.pow(150, r - 1),
-  cellCost: (r, cells) => 25 * Math.pow(6, cells - 1) * Math.pow(150, r),
-  levelBase: (r) => 10 * Math.pow(150, r),
-  levelGrowth: 1.15,                                     // elk niveau 15% duurder
+  // Elke rol is een eigen eenheid met eigen niveaus. g = rolnummer over alle winlijnen (0 = eerste rol, 24 = laatste).
+  // Rollen koop je op volgorde; de eerste rol van een nieuwe winlijn kost extra.
+  cellPrice: (g) => (g === 0 ? 0 : 12 * Math.pow(9, g) * (g % 5 === 0 ? 3 : 1)),
+  cellValue: (g) => Math.pow(2.5, g),                    // winst per niveau van deze rol
+  levelBase: (g) => 30 * Math.pow(10, g),                // prijs van niveau 2 van deze rol
+  levelGrowth: 1.12,                                     // elk niveau 12% duurder
   levelMult: (lvl) => lvl * Math.pow(2, Math.floor(lvl / 50)), // elke 50 niveaus: gouden rol x2
 
-  speedCost: (lvl) => 100 * Math.pow(3, lvl),
-  speedInterval: (lvl) => 2000 * Math.pow(0.9, lvl),    // ms tussen spins (voor klaveren)
-  speedMaxLevel: 15,
+  // Snelheid: niveau 0 = alleen zelf aan de hendel trekken; niveau 1 zet de automaat aan.
+  speedCost: (lvl) => (lvl === 0 ? 30 : 100 * Math.pow(3, lvl - 1)),
+  speedInterval: (lvl) => 2000 * Math.pow(0.9, Math.max(0, lvl - 1)), // ms tussen spins (voor klaveren)
+  speedMaxLevel: 16,
   minInterval: 200,
   luckCost: (lvl) => 200 * Math.pow(2.8, lvl),
   luckDecay: 0.96, // geluk = 1 + 2 × (1 − 0,96^punten)
@@ -86,7 +89,7 @@ const CONFIG = {
 };
 
 // Toernooi-effecten op de kosten van de automaat
-for (const key of ['rowCost', 'cellCost', 'levelBase', 'speedCost', 'luckCost']) {
+for (const key of ['cellPrice', 'levelBase', 'speedCost', 'luckCost']) {
   const base = CONFIG[key];
   CONFIG[key] = (...a) => base(...a) * (inT('kas') ? 10 : 1) * (key === 'levelBase' && hasT('kas') ? 0.8 : 1);
 }
@@ -275,14 +278,21 @@ function freshRun(s) {
   const extra = s ? (s.vault.start || 0) : 0;
   return {
     money: s ? 100 * Math.pow(10, s.fshop.kapitaal || 0) * ((s.fshop.kapitaal || 0) > 0 ? 1 : 0) : 0,
-    rows: [{ cells: 1 + extra, level: 1 }],
-    speedLvl: 0,
+    rows: [{ cells: Array(1 + extra).fill(1) }], // per rol het niveau
+    speedLvl: s ? 1 : 0, // de allereerste run begin je met de hendel; na een cash-out staat de automaat aan
     luckLvl: 0,
     cards: [],           // getrokken kaarten deze run: index 0..51
     meter: 0,
     chipBonus: 0,        // chipbonus van het wiel, geldt voor de volgende cash-out
   };
 }
+
+// Rolnummer over alle winlijnen, en hoeveel rollen je hebt
+const gIndex = (r, c) => r * CONFIG.maxCells + c;
+const cellCount = () => state.rows.reduce((a, row) => a + row.cells.length, 0);
+const autoOn = () => state.speedLvl > 0 && !inT('hendel');
+// Kracht van een rol: waarde per niveau × niveau × gouden rollen
+const cellPower = (r, c) => CONFIG.cellValue(gIndex(r, c)) * CONFIG.levelMult(state.rows[r].cells[c]);
 
 function startingCards() {
   if (!hasT('mouw') || inT('mouw')) return [];
@@ -443,7 +453,7 @@ function meterMult() {
 }
 
 function totalLevels() {
-  return state.rows.reduce((a, r) => a + r.level, 0);
+  return state.rows.reduce((a, row) => a + row.cells.reduce((x, l) => x + l, 0), 0);
 }
 
 function chipsOnCashout() {
@@ -511,7 +521,7 @@ function scoreRow(syms) {
     const arr = plain.concat(fill);
     const c = evalRow(arr);
     const score = value(arr) * CONFIG.combos[c.key].mult;
-    if (!best || score > best.score) best = { ...c, base: value(arr), as: arr, score };
+    if (!best || score > best.score) best = { ...c, base: value(arr), as: arr, score, fill: jokers };
   }
   best.hit = best.hit.concat([JOKER]);
   return best;
@@ -567,13 +577,19 @@ function resolveSpin(show, manual = false) {
   const gm = globalMult() * (free ? state.freeMult : 1);
   let total = 0, lots = 0;
   results = state.rows.map((row, r) => {
-    const syms = Array.from({ length: row.cells }, () => rollCell(rowWeights(r)));
+    const syms = Array.from({ length: row.cells.length }, () => rollCell(rowWeights(r)));
     lots += syms.filter((x) => x === LOT).length;
     const combo = scoreRow(syms);
     const def = CONFIG.combos[combo.key];
-    const base = combo.base;
+    // Elke rol telt mee met zijn eigen kracht; een joker telt als het symbool dat hij werd, een lot als 0
+    const fill = combo.as.slice(combo.as.length - (combo.fill || 0));
+    let fi = 0, base = 0;
+    syms.forEach((x, c) => {
+      const v = x === LOT ? 0 : x === JOKER ? symValue(fill[fi++] ?? 0) : symValue(x);
+      base += v * cellPower(r, c);
+    });
     const comboMult = def.mult > 1 && hasT('kaal') ? def.mult * 1.5 : def.mult;
-    const win = base * comboMult * CONFIG.levelMult(row.level) * jewelMult(r, 'robijn') * gm
+    const win = base * comboMult * jewelMult(r, 'robijn') * gm
       * (r === 0 && hasT('bandiet') ? 10 : 1) * (manual && hasT('hendel') ? 3 : 1);
     total += win;
     addMeter(def.pts * jewelMult(r, 'smaragd'));
@@ -609,7 +625,7 @@ let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
   if (state.freeSpins > 0) { spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
-  if (inT('hendel')) return; // in dit toernooi draait de automaat niet vanzelf (free spins wel)
+  if (!autoOn()) return; // zonder automaat (of in het hendel-toernooi) trek je zelf aan de hendel; free spins lopen wel
   spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, spinInterval());
 }
 
@@ -619,7 +635,7 @@ function medianRoll() {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-const incomePerSec = () => medianRoll() / (spinInterval() / 1000);
+const incomePerSec = () => (autoOn() ? medianRoll() / (spinInterval() / 1000) : 0);
 
 // ===========================================================================
 // Kaarten
@@ -663,36 +679,41 @@ function spend(cost, fn) {
   state.money -= cost; fn(); save(); render(); return true;
 }
 
-function levelCostFor(r, level, k) {
-  const g = CONFIG.levelGrowth;
-  const c0 = CONFIG.levelBase(r) * Math.pow(g, level - 1);
-  return c0 * (Math.pow(g, k) - 1) / (g - 1);
+function levelCostFor(g, level, k) {
+  const gr = CONFIG.levelGrowth;
+  const c0 = CONFIG.levelBase(g) * Math.pow(gr, level - 1);
+  return c0 * (Math.pow(gr, k) - 1) / (gr - 1);
 }
-function levelsToBuy(r) {
-  const row = state.rows[r];
+function levelsToBuy(r, c) {
   if (buyMode !== 'max') return buyMode;
-  const g = CONFIG.levelGrowth;
-  const c0 = CONFIG.levelBase(r) * Math.pow(g, row.level - 1);
-  return Math.max(1, Math.floor(Math.log(state.money * (g - 1) / c0 + 1) / Math.log(g)));
+  const gr = CONFIG.levelGrowth;
+  const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].cells[c] - 1);
+  return Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr)));
 }
 
-function buyLevel(r) {
-  const k = levelsToBuy(r);
-  spend(levelCostFor(r, state.rows[r].level, k), () => { state.rows[r].level += k; });
-}
-function buyCell(r) {
-  const row = state.rows[r];
-  if (row.cells >= CONFIG.maxCells) return;
-  spend(CONFIG.cellCost(r, row.cells), () => row.cells++);
+function buyLevel(r, c) {
+  const k = levelsToBuy(r, c);
+  spend(levelCostFor(gIndex(r, c), state.rows[r].cells[c], k), () => { state.rows[r].cells[c] += k; });
 }
 const maxRows = () => (inT('bandiet') ? 1 : CONFIG.maxRows);
-function buyRow() {
-  const n = state.rows.length;
-  if (n >= maxRows()) return;
-  spend(CONFIG.rowCost(n), () => state.rows.push({ cells: 1, level: 1 }));
+// De volgende rol: in de laatste winlijn, of de eerste rol van een nieuwe winlijn
+function nextCell() {
+  const n = state.rows.length, last = state.rows[n - 1];
+  if (last.cells.length < CONFIG.maxCells) return { r: n - 1, c: last.cells.length };
+  if (n < maxRows()) return { r: n, c: 0 };
+  return null;
 }
+function buyCell() {
+  const nc = nextCell();
+  if (!nc) return;
+  spend(CONFIG.cellPrice(gIndex(nc.r, nc.c)), () => {
+    if (nc.c === 0) state.rows.push({ cells: [1] }); else state.rows[nc.r].cells.push(1);
+  });
+}
+const buyRow = buyCell;
 function buySpeed() {
   if (state.speedLvl >= CONFIG.speedMaxLevel) return;
+  if (inT('hendel')) return;
   if (spend(CONFIG.speedCost(state.speedLvl), () => state.speedLvl++)) scheduleSpin();
 }
 function buyLuck() { spend(CONFIG.luckCost(state.luckLvl), () => state.luckLvl++); }
@@ -793,6 +814,16 @@ function unsocket(r) {
   state.gems.push(old);
   state.sockets[r] = null;
   save(); render();
+}
+
+// Oude saves: niveaus per winlijn worden verdeeld over de rollen van die lijn; de automaat blijft aan
+function migrateRows(s) {
+  if (!s.rows || !s.rows.length || Array.isArray(s.rows[0].cells)) return;
+  s.rows = s.rows.map((row) => {
+    const n = row.cells, per = Math.max(1, Math.floor(row.level / n));
+    return { cells: Array.from({ length: n }, (_, i) => per + (i < row.level - per * n ? 1 : 0)) };
+  });
+  s.speedLvl = (s.speedLvl || 0) + 1;
 }
 
 // Oude saves: een socket met een niveau wordt een edelsteen van de passende vorm (naar boven afgerond)
@@ -1181,25 +1212,32 @@ function renderGrid() {
     reels.className = 'reels';
     for (let c = 0; c < CONFIG.maxCells; c++) {
       const cell = document.createElement('div');
-      if (row && c < row.cells) {
+      const wrap = document.createElement('div');
+      wrap.className = 'cell-wrap';
+      if (row && c < row.cells.length) {
         cell.className = 'cell filled';
         const sym = results[r] && results[r][c];
         cell.textContent = symIcon(sym ?? 0);
-      } else if (row && c === row.cells) {
+        const lb = document.createElement('button');
+        lb.className = 'cell-lvl';
+        lb.dataset.row = r; lb.dataset.col = c;
+        lb.addEventListener('click', () => buyLevel(r, c));
+        wrap.append(cell, lb);
+      } else if (row && c === row.cells.length) {
         cell.className = 'cell empty buy-cell';
-        cell.dataset.row = r;
-        cell.addEventListener('click', () => buyCell(r));
+        cell.addEventListener('click', () => buyCell());
+        wrap.append(cell);
       } else {
         cell.className = 'cell empty unavailable';
+        wrap.append(cell);
       }
-      reels.appendChild(cell);
+      reels.appendChild(wrap);
     }
     rowEl.appendChild(reels);
     const info = document.createElement('div');
     info.className = 'row-info';
     if (row) {
-      info.innerHTML = '<div class="win"></div><div class="combo"></div><button class="lvl-btn"></button>';
-      info.querySelector('button').addEventListener('click', () => buyLevel(r));
+      info.innerHTML = '<div class="win"></div><div class="combo"></div><div class="row-lv desc"></div>';
     } else {
       info.innerHTML = `<div class="combo">Winlijn ${r + 1}, vergrendeld</div>`;
     }
@@ -1445,32 +1483,37 @@ function updateUI() {
   $('h-jewels').textContent = state.jewels;
   $('h-mult').textContent = fmt(globalMult());
 
+  const nc = nextCell();
+  const ncCost = nc ? CONFIG.cellPrice(gIndex(nc.r, nc.c)) : 0;
   document.querySelectorAll('.buy-cell').forEach((el) => {
-    const r = +el.dataset.row;
-    const cost = CONFIG.cellCost(r, state.rows[r].cells);
-    el.innerHTML = `+ rol<br>${fmt(cost)}`;
-    el.classList.toggle('affordable', state.money >= cost);
+    el.innerHTML = `+ rol<br>${fmt(ncCost)}`;
+    el.classList.toggle('affordable', state.money >= ncCost);
   });
-  document.querySelectorAll('.row').forEach((rowEl) => {
-    const r = +rowEl.dataset.row;
-    const row = state.rows[r];
-    if (!row) return;
-    const k = levelsToBuy(r);
-    const cost = levelCostFor(r, row.level, k);
-    const btn = rowEl.querySelector('.lvl-btn');
-    btn.textContent = `Niv ${row.level} (×${fmt(CONFIG.levelMult(row.level))}) +${k} ↑ ${fmt(cost)}`;
+  document.querySelectorAll('.cell-lvl').forEach((btn) => {
+    const r = +btn.dataset.row, c = +btn.dataset.col;
+    const l = state.rows[r].cells[c];
+    const k = levelsToBuy(r, c);
+    const cost = levelCostFor(gIndex(r, c), l, k);
+    btn.innerHTML = `niv ${l}<br>${k > 1 ? `+${k}: ` : "↑ "}${fmt(cost)}`;
+    btn.title = `Rol ${gIndex(r, c) + 1}: ×${fmt(cellPower(r, c))} per symboolpunt`;
     btn.disabled = state.money < cost;
   });
+  document.querySelectorAll('.row').forEach((rowEl) => {
+    const row = state.rows[+rowEl.dataset.row];
+    const el = rowEl.querySelector('.row-lv');
+    if (row && el) { const n = row.cells.reduce((a, l) => a + l, 0); el.textContent = `${n} ${n === 1 ? "niveau" : "niveaus"}`; }
+  });
   const rb = $('buy-row');
-  if (inT('bandiet')) { rb.textContent = 'Eenarmige bandiet: maar één winlijn'; rb.disabled = true; }
-  else if (state.rows.length >= CONFIG.maxRows) { rb.textContent = 'Alle 5 winlijnen open'; rb.disabled = true; }
-  else { const c = CONFIG.rowCost(state.rows.length); rb.textContent = `Nieuwe winlijn, ${fmt(c)}`; rb.disabled = state.money < c; }
+  if (inT('bandiet') && state.rows[0].cells.length >= CONFIG.maxCells) { rb.textContent = 'Eenarmige bandiet: maar één winlijn'; rb.disabled = true; }
+  else if (!nc) { rb.textContent = 'Alle 25 rollen open'; rb.disabled = true; }
+  else if (nc.c === 0) { rb.textContent = `Nieuwe winlijn, ${fmt(ncCost)}`; rb.disabled = state.money < ncCost; }
+  else { rb.textContent = `Rol ${gIndex(nc.r, nc.c) + 1} kopen, ${fmt(ncCost)}`; rb.disabled = state.money < ncCost; }
 
   const sMax = state.speedLvl >= CONFIG.speedMaxLevel;
   $('speed-lvl').textContent = `niv ${state.speedLvl}`;
-  $('speed-desc').textContent = `Spin elke ${(spinInterval() / 1000).toFixed(2)}s`;
+  $('speed-desc').textContent = inT('hendel') ? 'Uit in dit toernooi' : state.speedLvl === 0 ? 'Zet de automaat aan: hij draait dan zelf' : `Spin elke ${(spinInterval() / 1000).toFixed(2)}s`;
   $('speed-btn').textContent = sMax ? 'MAX' : fmt(CONFIG.speedCost(state.speedLvl));
-  $('speed-btn').disabled = sMax || state.money < CONFIG.speedCost(state.speedLvl);
+  $('speed-btn').disabled = sMax || inT('hendel') || state.money < CONFIG.speedCost(state.speedLvl);
   $('luck-lvl').textContent = `niv ${state.luckLvl}`;
   $('luck-btn').textContent = fmt(CONFIG.luckCost(state.luckLvl));
   $('luck-btn').disabled = state.money < CONFIG.luckCost(state.luckLvl);
@@ -1505,7 +1548,7 @@ function updateUI() {
   $('free-badge').textContent = state.freeSpins > 0 ? `🎟️ Free spins: nog ${state.freeSpins} · winst ×${state.freeMult}` : '';
   const tt = state.tourney ? TOURNEYS.find((x) => x.id === state.tourney) : null;
   $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${totalLevels()}/${tt.goal}` : '';
-  $('hendel').classList.toggle('hidden', !(inT('hendel') || hasT('hendel')));
+  $('hendel').classList.toggle('pulse', !autoOn() && state.stats.spins < 30);
   $('hendel').disabled = spinning;
   $('tab-toernooien').classList.toggle('locked', !TOURNEYS.some(tourneyUnlocked));
   $('tab-smederij').classList.toggle('locked', state.jewels < 1 && !state.gems.length && !state.sockets.some(Boolean));
@@ -1527,6 +1570,7 @@ function load() {
     const s = Object.assign(newState(), JSON.parse(raw));
     s.stats = Object.assign(newState().stats, s.stats);
     migrateSockets(s);
+    migrateRows(s);
     return s;
   } catch (e) { return null; }
 }
@@ -1535,7 +1579,7 @@ function applyOffline() {
   const maxSecs = (CONFIG.offlineBaseHours + 2 * lvl(state.fshop, 'nacht')) * 3600;
   const secs = Math.min(maxSecs, (Date.now() - state.lastSeen) / 1000);
   if (secs < 10) return;
-  const spins = Math.floor(secs / (spinInterval() / 1000));
+  const spins = autoOn() ? Math.floor(secs / (spinInterval() / 1000)) : 0;
   const earned = spins * medianRoll();
   state.money += earned;
   const before = state.rouletteSpins;
