@@ -33,10 +33,10 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
    Na 15 jeton-upgrades kun je naar een **nieuwe tafel**: upgrades resetten, alle wielbeloningen ×4.
-4. **Cash-out**: vanaf 200 niveaus wissel je je run in voor **chips**: 1 chip per 5 niveaus. Met chips beklim je de **chip-ladder**
+4. **Cash-out**: vanaf 250 niveaus wissel je je run in voor **chips**: 1 chip per 5 niveaus. Met chips beklim je de **chip-ladder**
    (op volgorde, elke trede opent iets nieuws: kiesbare kaarten, vanzelf vergulden, kies uit 3, automatische niveaus, extra lijst,
    automatisch kiezen) en koop je upgrades in de chip-winkel.
-5. **Smeltoven** (in de Smederij): vanaf 5000 verdiende chips smelt je alles om. Chips, chip-winkel, chip-ladder, ingelijste kaarten en
+5. **Smeltoven** (in de Smederij): vanaf 4000 verdiende chips smelt je alles om. Chips, chip-winkel, chip-ladder, ingelijste kaarten en
    toernooien gaan weg; je krijgt een gesmede edelsteen (meer chips = betere vorm) en **goudstaven** voor de kluis.
 6. **Toernooien**: na je eerste cash-out opent het eerste toernooi, daarna één voor één bij 2, 3, 5, 8 12 en 20 cash-outs
    en bij de eerste, tweede en derde keer omsmelten. Een toernooi is een run met een handicap (geen combo's, geen wiel, één winlijn, kaarten zonder effect,

@@ -30,7 +30,7 @@ const CONFIG = {
   freeSpinsPerExtra: 3,    // extra free spins per lot boven de 3
   freeSpinMult: (l) => 3 + 0.5 * l, // winst tijdens free spins
   freeSpinInterval: 450,   // ms tussen free spins
-  freeSpinPts: 2,          // kaartpunten per lot
+  freeSpinPts: 5,          // kaartpunten per free-spinronde (alleen bij 3+ loten)
 
   // Combo's per winlijn. mult = vermenigvuldiger op de rij, pts = punten voor de kaartmeter.
   combos: {
@@ -49,9 +49,9 @@ const CONFIG = {
   // Slotmachine-kosten. r = rij-index (0 = eerste rij).
   // Elke rol is een eigen eenheid met eigen niveaus. g = rolnummer over alle winlijnen (0 = eerste rol, 24 = laatste).
   // Rollen koop je op volgorde; de eerste rol van een nieuwe winlijn kost extra.
-  cellPrice: (g) => (g === 0 ? 0 : 12 * Math.pow(9, g) * (g % 5 === 0 ? 3 : 1)),
+  cellPrice: (g) => (g === 0 ? 0 : 10 * Math.pow(6, g) * (g % 5 === 0 ? 3 : 1)),
   cellValue: (g) => Math.pow(2.5, g),                    // winst per niveau van deze rol
-  levelBase: (g) => 30 * Math.pow(10, g),                // prijs van niveau 2 van deze rol
+  levelBase: (g) => 20 * Math.pow(7, g),                 // prijs van niveau 2 van deze rol
   levelGrowth: 1.12,                                     // elk niveau 12% duurder
   // Vergulden: een rol die zijn plafond haalt, verguld je zelf. Dat geeft ×2 en kaartpunten, en het plafond gaat omhoog.
   goldCap: (n) => 75 * (n + 1),       // maximaal niveau na n keer vergulden: 75, 150, 225 ...
@@ -59,23 +59,23 @@ const CONFIG = {
   goldPts: 10,                        // kaartpunten per keer vergulden
 
   // Snelheid: niveau 0 = alleen zelf aan de hendel trekken; niveau 1 zet de automaat aan.
-  speedCost: (lvl) => (lvl === 0 ? 30 : 100 * Math.pow(3, lvl - 1)),
-  speedInterval: (lvl) => 2000 * Math.pow(0.9, Math.max(0, lvl - 1)), // ms tussen spins (voor klaveren)
+  speedCost: (lvl) => (lvl === 0 ? 20 : 60 * Math.pow(4, lvl - 1)),
+  speedInterval: (lvl) => 1600 * Math.pow(0.9, Math.max(0, lvl - 1)), // ms tussen spins (voor klaveren)
   speedMaxLevel: 16,
   minInterval: 200,
   luckCost: (lvl) => 200 * Math.pow(2.8, lvl),
   luckDecay: 0.96, // geluk = 1 + 2 × (1 − 0,96^punten)
 
   // Cash-out (prestige) naar chips
-  cashoutMinLevels: 200,
+  cashoutMinLevels: 250,
   chipsFor: (levels) => Math.floor(levels / 5), // lineair: elk niveau telt even zwaar
 
   // Smeltoven (derde reset) naar een edelsteen en goudstaven
-  vipMinChips: 5000,
+  vipMinChips: 4000,
   barsFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
 
   // Kaarten
-  cardNeed: (drawn) => 8 * Math.pow(1.04, drawn),
+  cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
   albumBonus: 0.005, // +0,5% inkomen per kaart die je ooit hebt getrokken
 
   // Roulette (beloningswiel)
@@ -288,15 +288,15 @@ const SUITS = [
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'B', 'V', 'H', 'A'];
 const HANDS = [
   { id: 'hoog',    name: 'Hoge kaart',     mult: 1 },
-  { id: 'paar',    name: 'Paar',           mult: 1.2 },
-  { id: 'tweepaar',name: 'Twee paar',      mult: 1.5 },
-  { id: 'drie',    name: 'Drie gelijk',    mult: 2 },
-  { id: 'straat',  name: 'Straat',         mult: 3 },
-  { id: 'flush',   name: 'Flush',          mult: 4 },
-  { id: 'vol',     name: 'Full house',     mult: 6 },
-  { id: 'carre',   name: 'Carré',          mult: 10 },
-  { id: 'sflush',  name: 'Straight flush', mult: 25 },
-  { id: 'royal',   name: 'Royal flush',    mult: 50 },
+  { id: 'paar',    name: 'Paar',           mult: 1.1 },
+  { id: 'tweepaar',name: 'Twee paar',      mult: 1.25 },
+  { id: 'drie',    name: 'Drie gelijk',    mult: 1.5 },
+  { id: 'straat',  name: 'Straat',         mult: 2 },
+  { id: 'flush',   name: 'Flush',          mult: 2.5 },
+  { id: 'vol',     name: 'Full house',     mult: 3 },
+  { id: 'carre',   name: 'Carré',          mult: 4 },
+  { id: 'sflush',  name: 'Straight flush', mult: 6 },
+  { id: 'royal',   name: 'Royal flush',    mult: 8 },
 ];
 
 const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
@@ -762,7 +762,7 @@ function resolveSpin(show, manual = false, k = 1) {
   });
   state.money += total;
   state.stats.spins++;
-  if (lots) addMeter(lots * CONFIG.freeSpinPts * k);
+
   logSpin(total, results, free, k);
   if (show) { const bm = Math.max(...results.map((s) => CONFIG.combos[scoreRow(s).key].mult)); if (bm >= (manual ? 6 : 20) && bm < CONFIG.combos.jackpot.mult) sfx('win', bm); }
   if (lots >= 3) {
@@ -770,6 +770,7 @@ function resolveSpin(show, manual = false, k = 1) {
     if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus')) + achBoost('free');
     state.freeSpins += n;
     state.stats.freeRounds = (state.stats.freeRounds || 0) + 1;
+    addMeter(CONFIG.freeSpinPts);
     if (show) flash(`🎟️ ${lots} loten! ${n} free spins met winst ×${state.freeMult}`);
     scheduleSpin();
   }
