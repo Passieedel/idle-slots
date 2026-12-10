@@ -176,3 +176,14 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 #jeton-panel .jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 8px; }
 .roulette-side#jeton-panel { max-width: 760px; }
 #jeton-panel .reset-box { margin-top: 12px; }
+
+.boost.tourney { background: #8e44ad; color: #fff; }
+.hendel { margin-top: 12px; width: 100%; padding: 12px; font-size: 18px; background: #c0152a; color: #fff; border-color: #ffd34d; }
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 12px; max-width: 1100px; }
+.tcard { background: #0b2a17cc; border: 1px solid #d4a01755; border-radius: 12px; padding: 12px 14px; }
+.tcard h4 { margin: 0 0 6px; color: #ffd34d; font-family: Georgia, serif; font-size: 16px; }
+.tcard .rule { font-size: 14px; margin-bottom: 6px; }
+.tcard button { margin-top: 8px; }
+.tcard.locked { opacity: .5; }
+.tcard.done { border-color: #ffd34d; box-shadow: 0 0 10px #ffd34d55; }
+.tcard.active { outline: 3px solid #8e44ad; }
