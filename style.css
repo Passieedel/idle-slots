@@ -197,3 +197,7 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .gem-icon { font-size: 20px; }
 .sock-slot { display: flex; flex-direction: column; gap: 6px; }
 .sock-slot .gem { cursor: default; }
+
+.boost.free { background: #e67e22; color: #fff; }
+.boost:empty { display: none; }
+.cell.special { background: radial-gradient(circle, #fff6d0, #f0c24b); }
