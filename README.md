@@ -19,14 +19,17 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
    Na 15 jeton-upgrades kun je naar een **nieuwe tafel**: upgrades resetten, alle wielbeloningen ×4.
-4. **Cash-out**: vanaf 250 niveaus wissel je je run in voor **chips**. Chips koop je upgrades mee in de chip-winkel.
-5. **VIP-lounge**: vanaf 5000 verdiende chips ruil je chips en chip-winkel in voor **goudstaven** voor de kluis.
+4. **Cash-out**: vanaf 200 niveaus wissel je je run in voor **chips**: 1 chip per 5 niveaus. Met chips beklim je de **chip-ladder**
+   (op volgorde, elke trede opent iets nieuws: kiesbare kaarten, vanzelf vergulden, kies uit 3, automatische niveaus, extra lijst,
+   automatisch kiezen) en koop je upgrades in de chip-winkel.
+5. **Smeltoven** (in de Smederij): vanaf 5000 verdiende chips smelt je alles om. Chips, chip-winkel, chip-ladder, ingelijste kaarten en
+   toernooien gaan weg; je krijgt een gesmede edelsteen (meer chips = betere vorm) en **goudstaven** voor de kluis.
 6. **Toernooien**: na je eerste cash-out opent het eerste toernooi, daarna één voor één bij 2, 3, 5, 8 12 en 20 cash-outs
-   en bij je eerste, tweede en derde VIP-bezoek. Een toernooi is een run met een handicap (geen combo's, geen wiel, één winlijn, geen kaarten,
-   alles ×10 duurder, alleen handmatig spinnen, inkomen ×0,01, pech met zeldzame symbolen, een 4× tragere automaat of juwelen die niet werken). Je score is het hoogste totaal aan niveaus.
-   Haal je het doel, dan krijg je eenmalig een blijvende beloning. Elk niveau boven de 100 in je beste score geeft blijvend +0,1% chips.
+   en bij de eerste, tweede en derde keer omsmelten. Een toernooi is een run met een handicap (geen combo's, geen wiel, één winlijn, kaarten zonder effect,
+   alles ×10 duurder, alleen handmatig spinnen, inkomen ×0,01, pech met zeldzame symbolen, een 4× tragere automaat of juwelen die niet werken). Je score is het aantal kaarttrekkingen in die run.
+   Haal je het doel, dan krijg je eenmalig een blijvende beloning. Elke trekking boven de 5 in je beste score geeft blijvend +1% chips.
    Een cash-out of "Toernooi stoppen" beëindigt het toernooi.
-7. **Smederij**: juwelen (💠) vind je bij jackpots, op de nul van het roulettewiel en bij elk VIP-bezoek. Voor 2 💠 slijp je een edelsteen
+7. **Smederij**: losse juwelen (💠) vind je bij jackpots en op de nul van het roulettewiel. Voor 2 💠 slijp je een edelsteen
    (robijn = winst, saffier = geluk, smaragd = kaartpunten op zijn winlijn) met een willekeurig bijeffect (inkomen, kaartpunten,
    wielbeloningen, chips of spinsnelheid) dat geldt zolang de steen in een socket zit. Drie stenen van dezelfde soort en vorm smelt je samen
    tot de volgende vorm: Ruw → Geslepen → Briljant → Koninklijk → Legendarisch. Het beste bijeffect gaat mee. De juwelenkist heeft 12 plaatsen
@@ -37,13 +40,13 @@ Een joker telt als het symbool dat de beste combo maakt. Drie of meer loten in �
 (+3 per extra lot) met winst ×3. Met chips koop je meer jokers, meer loten en een sterkere bonusronde.
 
 **Erelijst**: 11 mijlpalen met elk 4 of 5 treden (spins, munten, niveaus in één run, jackpots, album, roulettespins, free-spinrondes,
-cash-outs, VIP-bezoeken, beste edelsteen en gehaalde toernooien). Elke trede geeft een kleine bonus die altijd blijft: inkomen, chips,
+cash-outs, keer omsmelten, beste edelsteen en gehaalde toernooien). Elke trede geeft een kleine bonus die altijd blijft: inkomen, chips,
 kaartpunten, wielbeloningen, geluk of free-spinwinst.
 
 **Dagelijks**: elke dag een bonus in een 7-daagse reeks (roulettespins, juwelen, jetons, turbo, chipbonus en op dag 7 free spins en
 een goudstaaf). Sla je een dag over, dan begin je weer bij dag 1. Elke dag is er ook een evenement, gekozen op datum (kersen ×5,
 dubbele jokers of loten, snellere roulette, kaartpunten ×2, dubbele juwelen of inkomen ×1,5). In het weekend komt het Casinoweekend erbij.
 
-Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 4 uur.
+Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 6 uur. Daarvoor moet de automaat aan staan.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `LADDER`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.
