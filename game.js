@@ -1502,7 +1502,9 @@ function render() {
 function renderGrid() {
   const grid = $('grid');
   grid.innerHTML = '';
-  for (let r = 0; r < rowCap(); r++) {
+  // Alleen de volgende vergrendelde winlijn laten zien, niet alle lege lijnen
+  const shownRows = Math.min(rowCap(), state.rows.length + 1);
+  for (let r = 0; r < shownRows; r++) {
     const row = state.rows[r];
     const rowEl = document.createElement('div');
     rowEl.className = 'row' + (row ? '' : ' locked');
@@ -1545,8 +1547,8 @@ function renderGrid() {
     const info = document.createElement('div');
     info.className = 'row-info';
     if (row) {
-      info.innerHTML = `<div class="win"></div><div class="combo"></div><div class="row-lv desc"></div><button class="row-luck" data-rl="${r}"></button>`;
-      info.querySelector('.row-luck').addEventListener('click', () => buyRowLuck(r));
+      info.innerHTML = `<div class="win"></div><div class="combo"></div><div class="row-lv desc"></div>${state.stats.cashouts > 0 ? `<button class="row-luck" data-rl="${r}"></button>` : ''}`;
+      if (info.querySelector('.row-luck')) info.querySelector('.row-luck').addEventListener('click', () => buyRowLuck(r));
     } else {
       info.innerHTML = `<div class="combo">Winlijn ${r + 1}, vergrendeld</div>`;
     }
@@ -2004,10 +2006,34 @@ function updateUI() {
   $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${state.drawsRun || 0}/${tt.goal}` : '';
   $('hendel').classList.toggle('pulse', !autoOn() && state.stats.spins < 30);
   $('hendel').disabled = spinning;
-  $('tab-toernooien').classList.toggle('locked', !TOURNEYS.some(tourneyUnlocked));
-  $('tab-smederij').classList.toggle('locked', state.jewels < 1 && !state.gems.length && !state.sockets.some(Boolean) && state.chipsThisVip < CONFIG.vipMinChips);
+  updateTabs();
+  // de hendel alleen zolang je zelf draait (of als hij in een toernooi of met de hendelbeloning telt)
+  $('hendel').classList.toggle('hidden', autoOn() && !hasT('hendel') && state.freeSpins === 0);
+  document.querySelector('.meter').classList.toggle('hidden', !((state.stats.gilds || 0) > 0 || (state.tabsSeen || {}).kaarten));
+  $('level-hint').classList.toggle('hidden', (state.stats.gilds || 0) > 0);
   $('chipbonus').textContent = state.chipBonus > 0 ? `🟡 Chipbonus +${Math.round(state.chipBonus * 100)}%` : '';
   document.querySelectorAll('.buymode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
+}
+
+// Tabs verschijnen pas als hun onderdeel opengaat; eenmaal gezien blijven ze staan
+const TAB_OPEN = {
+  kaarten: () => (state.drawsRun || 0) > 0 || state.album.length > 0 || state.meter > 0,
+  roulette: () => rouletteOpen(),
+  chips: () => totalLevels() >= 100 || state.stats.cashouts > 0,
+  toernooien: () => TOURNEYS.some(tourneyUnlocked),
+  smederij: () => state.jewels > 0 || state.gems.length > 0 || state.sockets.some(Boolean) || state.chipsThisVip >= CONFIG.vipMinChips,
+  vip: () => state.bars > 0 || state.stats.vips > 0,
+  dagelijks: () => state.stats.spins >= 40 || state.stats.cashouts > 0,
+  erelijst: () => Object.keys(state.ach || {}).length > 0,
+};
+function updateTabs() {
+  state.tabsSeen = state.tabsSeen || {};
+  document.querySelectorAll('.tab').forEach((b) => {
+    const t = b.dataset.tab, test = TAB_OPEN[t];
+    if (!test) return;
+    if (!state.tabsSeen[t] && test()) { state.tabsSeen[t] = true; b.classList.add('new'); }
+    b.classList.toggle('hidden', !state.tabsSeen[t]);
+  });
 }
 
 // ===========================================================================
@@ -2030,6 +2056,7 @@ function load(raw = localStorage.getItem(CONFIG.saveKey)) {
     migrateSockets(s);
     migrateRows(s);
     migrateGold(s);
+    if (!s.tabsSeen && s.stats.cashouts > 0) s.tabsSeen = { kaarten: true, chips: true, dagelijks: true };
     return s;
   } catch (e) { return null; }
 }
@@ -2177,7 +2204,7 @@ function showTutorial() {
 // ===========================================================================
 // Start
 // ===========================================================================
-document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
+document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; b.classList.remove('new'); render(); }));
 document.querySelectorAll('.buymode').forEach((b) => b.addEventListener('click', () => {
   buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI();
 }));
