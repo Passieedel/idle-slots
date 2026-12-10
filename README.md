@@ -36,6 +36,10 @@ Een joker telt als het symbool dat de beste combo maakt. Drie of meer loten in �
 cash-outs, VIP-bezoeken, beste edelsteen en gehaalde toernooien). Elke trede geeft een kleine bonus die altijd blijft: inkomen, chips,
 kaartpunten, wielbeloningen, geluk of free-spinwinst.
 
+**Dagelijks**: elke dag een bonus in een 7-daagse reeks (roulettespins, juwelen, jetons, turbo, chipbonus en op dag 7 free spins en
+een goudstaaf). Sla je een dag over, dan begin je weer bij dag 1. Elke dag is er ook een evenement, gekozen op datum (kersen ×5,
+dubbele jokers of loten, snellere roulette, kaartpunten ×2, dubbele juwelen of inkomen ×1,5). In het weekend komt het Casinoweekend erbij.
+
 Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 4 uur.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS` en `ACHIEVEMENTS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.

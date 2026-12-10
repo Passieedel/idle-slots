@@ -193,6 +193,30 @@ const ACHIEVEMENTS = [
   { id: 'toernooi',name: 'Toernooispeler',   what: 'toernooien gehaald',        val: () => Object.values(state.tourneys).filter((t) => t.done).length, tiers: [1, 3, 6, 10], boost: 'chips', per: 0.04 },
 ];
 
+// Dagelijkse bonus: elke dag één keer ophalen. Haal je hem dagen op rij, dan wordt hij beter (7-daagse cyclus).
+// Een dag overslaan zet de reeks terug op dag 1.
+const DAILY = [
+  { icon: '🎡', text: '3 roulettespins',               give: () => { state.rouletteSpins = Math.min(rouletteCap() + 3, state.rouletteSpins + 3); } },
+  { icon: '💠', text: '2 juwelen',                     give: () => { state.jewels += 2; } },
+  { icon: '🎟️', text: '1 jeton-pakket (25 jetons)',    give: () => { state.jetons += 25; } },
+  { icon: '⚡', text: '15 minuten turbo',              give: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 15 * 60 * 1000; } },
+  { icon: '🟡', text: '+25% chipbonus bij je volgende cash-out', give: () => { state.chipBonus += 0.25; } },
+  { icon: '💠', text: '5 juwelen',                     give: () => { state.jewels += 5; } },
+  { icon: '🎰', text: '10 free spins (×5) en 1 goudstaaf', give: () => { state.freeSpins += 10; state.freeMult = Math.max(state.freeMult, 5); state.bars += 1; scheduleSpin(); } },
+];
+
+// Evenementen: elke dag is er één actief, gekozen op datum. In het weekend komt er een tweede bij.
+const EVENTS = [
+  { id: 'kers',   icon: '🍒', name: 'Kersenfestival',  desc: 'Kersen zijn 5× zoveel waard' },
+  { id: 'joker',  icon: '🃏', name: 'Jokerdag',        desc: 'Dubbele kans op jokers' },
+  { id: 'lot',    icon: '🎟️', name: 'Loterijdag',      desc: 'Dubbele kans op gratis loten' },
+  { id: 'wiel',   icon: '🎡', name: 'Draaidag',        desc: 'Roulettespins komen 2× zo snel' },
+  { id: 'kaart',  icon: '🎴', name: 'Kaartenavond',    desc: 'Kaartpunten ×2' },
+  { id: 'juweel', icon: '💠', name: 'Juwelenjacht',    desc: 'Jackpots geven 2× zoveel juwelen' },
+  { id: 'gouden', icon: '✨', name: 'Gouden dag',       desc: 'Al je inkomen ×1,5' },
+];
+const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casinoweekend', desc: 'Alle wielbeloningen ×2 en chips bij cash-out +20%' };
+
 const TOURNEY_BONUS_PER_LEVEL = 0.001; // +0,1% chips per niveau boven de 100 van je beste toernooiscore
 
 const SUITS = [
@@ -221,7 +245,7 @@ const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32,
 // de nul geeft altijd een juweel. 'base' = aantal vakken zonder upgrades.
 const REWARDS = [
   { id: 'munten', icon: '💰', name: 'Munten',      color: '#d4a017', base: 12, desc: (s) => `${fmt(45 * s)} seconden inkomen` },
-  { id: 'kaart',  icon: '🃏', name: 'Kaartpunten', color: '#3a7bd5', base: 8,  desc: (s) => `${Math.round(20 * s)}% van een kaartmeter` },
+  { id: 'kaart',  icon: '🎴', name: 'Kaartpunten', color: '#3a7bd5', base: 8,  desc: (s) => `${Math.round(20 * s)}% van een kaartmeter` },
   { id: 'jetons', icon: '🎟️', name: 'Jetons',      color: '#9b59b6', base: 8,  desc: (s) => `${fmt(Math.floor(3 * s))} jetons` },
   { id: 'turbo',  icon: '🔥', name: 'Turbo',       color: '#e67e22', base: 4,  desc: (s) => `inkomen ×${turboMult().toFixed(1)} voor ${Math.round(30 * Math.min(s, 20))}s` },
   { id: 'chips',  icon: '🟡', name: 'Chipbonus',   color: '#27ae60', base: 4,  desc: (s) => `+${(5 * Math.min(s, 20)).toFixed(0)}% chips bij je volgende cash-out` },
@@ -280,7 +304,8 @@ function newState() {
     freeSpins: 0, freeMult: 1,
     tourney: null, tourneys: {}, // actief toernooi en per toernooi { best, done }
     stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, bestMoney: 0, bestLevels: 0 },
-    ach: {},              // erelijst: per mijlpaal het aantal behaalde treden
+    ach: {},
+    daily: { last: '', streak: 0 }, // dagelijkse bonus: laatste ophaaldag (lokale datum) en reeks              // erelijst: per mijlpaal het aantal behaalde treden
     lastRolls: [],
     lastSeen: Date.now(),
   };
@@ -372,7 +397,8 @@ function globalMult() {
     * (Date.now() < state.turboUntil ? turboMult() : 1)
     * (inT('huis') ? 0.01 : 1)
     * (1 + traitSum('munt'))
-    * (1 + achBoost('inkomen'));
+    * (1 + achBoost('inkomen'))
+    * (eventOn('gouden') ? 1.5 : 1);
 }
 
 function spinInterval() {
@@ -413,7 +439,7 @@ function jewelMult(r, type) {
 }
 
 function meterMult() {
-  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('kaart')) * (1 + achBoost('kaart'));
+  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('kaart')) * (1 + achBoost('kaart')) * (eventOn('kaart') ? 2 : 1);
 }
 
 function totalLevels() {
@@ -424,7 +450,7 @@ function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet'))
-    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')) * (1 + achBoost('chips')));
+    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')) * (1 + achBoost('chips')) * (eventOn('weekend') ? 1.2 : 1));
 }
 
 function tourneyChipMult() {
@@ -442,8 +468,8 @@ function tourneyChipMult() {
 // Index 0..6 = gewone symbolen, JOKER en LOT zijn speciaal
 const NSYM = 7, JOKER = 7, LOT = 8;
 const symIcon = (i) => (i === JOKER ? CONFIG.special.joker.icon : i === LOT ? CONFIG.special.lot.icon : CONFIG.symbols[i].icon);
-const jokerChance = () => CONFIG.special.joker.chance(lvl(state.fshop, 'joker'));
-const lotChance = () => CONFIG.special.lot.chance(lvl(state.fshop, 'lot'));
+const jokerChance = () => CONFIG.special.joker.chance(lvl(state.fshop, 'joker')) * (eventOn('joker') ? 2 : 1);
+const lotChance = () => CONFIG.special.lot.chance(lvl(state.fshop, 'lot')) * (eventOn('lot') ? 2 : 1);
 function rollCell(w) {
   const x = Math.random();
   if (x < jokerChance()) return JOKER;
@@ -451,6 +477,7 @@ function rollCell(w) {
   return rollSymbol(w);
 }
 
+const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('kers') ? 5 : 1);
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -474,7 +501,7 @@ function scoreRow(syms) {
   const reg = syms.filter((x) => x !== LOT);
   const jokers = reg.filter((x) => x === JOKER).length;
   const plain = reg.filter((x) => x !== JOKER);
-  const value = (arr) => arr.reduce((a, x) => a + CONFIG.symbols[x].value, 0);
+  const value = (arr) => arr.reduce((a, x) => a + symValue(x), 0);
   if (!jokers) { const c = evalRow(plain); return { ...c, base: value(plain), as: plain }; }
   let best = null;
   const total = Math.pow(NSYM, jokers);
@@ -551,7 +578,7 @@ function resolveSpin(show, manual = false) {
     total += win;
     addMeter(def.pts * jewelMult(r, 'smaragd'));
     if (combo.key === 'jackpot' || combo.key === 'mega') {
-      const j = combo.key === 'mega' ? 5 : 1;
+      const j = (combo.key === 'mega' ? 5 : 1) * (eventOn('juweel') ? 2 : 1);
       state.jewels += j;
       state.stats.jackpots++;
       state.rouletteSpins = Math.min(CONFIG.rouletteCap, state.rouletteSpins + 1);
@@ -809,6 +836,61 @@ function cashout() {
 // Toernooien
 // ===========================================================================
 // ===========================================================================
+// Dagelijks: bonus en evenementen
+// ===========================================================================
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayNumber = (d = new Date()) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+function eventsToday(d = new Date()) {
+  const ev = [EVENTS[dayNumber(d) % EVENTS.length]];
+  if (d.getDay() === 0 || d.getDay() === 6) ev.push(WEEKEND_EVENT);
+  return ev;
+}
+let evCache = { key: '', ids: new Set() };
+function eventOn(id) {
+  const k = dayKey();
+  if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsToday().map((e) => e.id)) };
+  return evCache.ids.has(id);
+}
+const dailyReady = () => state.daily.last !== dayKey();
+function dailyStreakDay() {
+  // welke dag van de reeks je vandaag ophaalt (0-6)
+  const yesterday = dayKey(new Date(Date.now() - 86400000));
+  const cont = state.daily.last === yesterday;
+  return cont ? state.daily.streak % DAILY.length : 0;
+}
+function claimDaily() {
+  if (!dailyReady()) return;
+  const i = dailyStreakDay();
+  DAILY[i].give();
+  state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
+  state.daily.last = dayKey();
+  save(); render();
+  flash(`${DAILY[i].icon} Dag ${i + 1}: ${DAILY[i].text}`);
+}
+function renderDaily() {
+  const ready = dailyReady();
+  const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
+  let html = `<div class="reset-box"><h3>Dagelijkse bonus</h3>
+    <p>Haal elke dag je bonus op. Dagen op rij worden steeds beter; sla je een dag over, dan begin je weer bij dag 1.
+    Je reeks: ${state.daily.streak} ${state.daily.streak === 1 ? 'dag' : 'dagen'}.</p><div class="daily-row">`;
+  DAILY.forEach((d, i) => {
+    const cls = i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : '';
+    html += `<div class="daily ${cls}"><div class="dnum">Dag ${i + 1}</div><div class="dicon">${d.icon}</div><div class="desc">${d.text}</div></div>`;
+  });
+  html += `</div><button id="claim-daily" class="big-btn" ${ready ? '' : 'disabled'}>${ready ? `Ophalen: ${DAILY[today].text}` : 'Morgen weer een bonus'}</button></div>`;
+  html += '<h3>Evenementen vandaag</h3><div class="tgrid">';
+  for (const e of eventsToday()) html += `<div class="tcard done"><h4>${e.icon} ${e.name}</h4><div class="rule">${e.desc}</div><div class="desc">De hele dag actief</div></div>`;
+  html += '</div><h3>Komende dagen</h3><div class="tgrid">';
+  for (let k = 1; k <= 6; k++) {
+    const d = new Date(Date.now() + k * 86400000);
+    const names = eventsToday(d).map((e) => `${e.icon} ${e.name}`).join(' + ');
+    html += `<div class="tcard"><h4>${d.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' })}</h4><div class="desc">${names}</div></div>`;
+  }
+  $('daily-panel').innerHTML = html + '</div>';
+  $('claim-daily').addEventListener('click', claimDaily);
+}
+
+// ===========================================================================
 // Erelijst
 // ===========================================================================
 function bestGemTier() {
@@ -916,7 +998,7 @@ function goVip() {
 // Roulette
 // ===========================================================================
 function rouletteSecs() {
-  return CONFIG.rouletteEvery * Math.pow(0.9, lvl(state.fshop, 'tafel'));
+  return CONFIG.rouletteEvery * Math.pow(0.9, lvl(state.fshop, 'tafel')) / (eventOn('wiel') ? 2 : 1);
 }
 const rouletteCap = () => CONFIG.rouletteCap + 5 * lvl(state.jshop, 'bak');
 const rouletteOpen = () => !inT('dicht') && (state.rows.length >= 2 || state.stats.cashouts > 0);
@@ -958,7 +1040,7 @@ function buildPocketMap() {
   pocketMap = [null, ...list]; // index 0 = de nul
 }
 
-const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1) * (1 + traitSum('wiel')) * (1 + achBoost('wiel'));
+const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1) * (1 + traitSum('wiel')) * (1 + achBoost('wiel')) * (eventOn('weekend') ? 2 : 1);
 const rewardStrength = (id) => Math.pow(1.5, lvl(state.jshop, 'kracht_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.jshop, 'kracht_turbo');
 const spinsPerDraw = () => 1 + lvl(state.jshop, 'multi');
@@ -1074,6 +1156,7 @@ function render() {
   if (tab === 'toernooien') renderTourneys();
   if (tab === 'smederij') renderForge();
   if (tab === 'erelijst') renderAch();
+  if (tab === 'dagelijks') renderDaily();
   updateUI();
 }
 
@@ -1417,6 +1500,8 @@ function updateUI() {
   const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
   $('turbo').textContent = turboLeft > 0 ? `🔥 Turbo ×${turboMult().toFixed(1)} nog ${Math.ceil(turboLeft)}s` : '';
   $('turbo').classList.toggle('hidden', turboLeft <= 0);
+  $('event-badge').textContent = eventsToday().map((e) => `${e.icon} ${e.name}`).join(' · ');
+  $('tab-dagelijks').classList.toggle('glow', dailyReady());
   $('free-badge').textContent = state.freeSpins > 0 ? `🎟️ Free spins: nog ${state.freeSpins} · winst ×${state.freeMult}` : '';
   const tt = state.tourney ? TOURNEYS.find((x) => x.id === state.tourney) : null;
   $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${totalLevels()}/${tt.goal}` : '';
