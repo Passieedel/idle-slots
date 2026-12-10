@@ -22,8 +22,12 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    alles ×10 duurder, alleen handmatig spinnen, inkomen ×0,01, pech met zeldzame symbolen, een 4× tragere automaat of juwelen die niet werken). Je score is het hoogste totaal aan niveaus.
    Haal je het doel, dan krijg je eenmalig een blijvende beloning. Elk niveau boven de 100 in je beste score geeft blijvend +0,1% chips.
    Een cash-out of "Toernooi stoppen" beëindigt het toernooi.
-7. **Juwelen**: zeldzaam (jackpots, roulette). Zet per winlijn een robijn (winst), saffier (geluk) of smaragd (kaartpunten).
+7. **Smederij**: juwelen (💠) vind je bij jackpots, op de nul van het roulettewiel en bij elk VIP-bezoek. Voor 2 💠 slijp je een edelsteen
+   (robijn = winst, saffier = geluk, smaragd = kaartpunten op zijn winlijn) met een willekeurig bijeffect (inkomen, kaartpunten,
+   wielbeloningen, chips of spinsnelheid) dat geldt zolang de steen in een socket zit. Drie stenen van dezelfde soort en vorm smelt je samen
+   tot de volgende vorm: Ruw → Geslepen → Briljant → Koninklijk → Legendarisch. Het beste bijeffect gaat mee. De juwelenkist heeft 12 plaatsen
+   (meer via de kluis).
 
 Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 4 uur.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS` en `TOURNEYS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE` en `TRAITS` bovenaan `game.js`.

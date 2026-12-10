@@ -187,3 +187,13 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .tcard.locked { opacity: .5; }
 .tcard.done { border-color: #ffd34d; box-shadow: 0 0 10px #ffd34d55; }
 .tcard.active { outline: 3px solid #8e44ad; }
+
+.forge-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.gem-grid, .sock-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; max-width: 1150px; }
+.gem { background: #0b2a17cc; border: 2px solid #9aa5a0; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 13px; }
+.gem.sel { box-shadow: 0 0 0 3px #fff, 0 0 14px #ffd34d; }
+.gem.empty { opacity: .5; cursor: default; text-align: center; }
+.gem-top { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.gem-icon { font-size: 20px; }
+.sock-slot { display: flex; flex-direction: column; gap: 6px; }
+.sock-slot .gem { cursor: default; }
