@@ -1567,22 +1567,69 @@ function showRowResult(r, syms, combo, win) {
   const rowEl = document.querySelector(`.row[data-row="${r}"]`);
   if (!rowEl) return;
   const def = CONFIG.combos[combo.key];
+  // Bij een rustig tempo stoppen de rollen een voor een, van links naar rechts
+  const stagger = spinDelay() >= 900 ? 70 : 0;
   rowEl.querySelectorAll('.cell.filled').forEach((el, i) => {
-    el.classList.remove('spinning');
-    el.textContent = symIcon(syms[i]);
-    el.classList.toggle('special', syms[i] >= NSYM);
-    if (combo.hit.includes(syms[i]) || syms[i] === LOT) el.classList.add('match');
+    const show = () => {
+      el.classList.remove('spinning');
+      el.textContent = symIcon(syms[i]);
+      el.classList.toggle('special', syms[i] >= NSYM);
+      if (combo.hit.includes(syms[i]) || syms[i] === LOT) el.classList.add('match');
+    };
+    if (stagger && i) { el.textContent = symIcon(Math.floor(Math.random() * NSYM)); setTimeout(show, i * stagger); } else show();
   });
   rowEl.querySelector('.win').textContent = '+' + fmt(win);
   rowEl.querySelector('.combo').textContent = def.name ? `${def.name} ×${def.mult}` : '';
-  rowEl.classList.toggle('big', def.mult >= 30);
-  if (def.mult >= 2) {
-    const f = document.createElement('div');
-    f.className = 'float' + (def.mult >= 30 ? ' gold' : '');
-    f.textContent = '+' + fmt(win);
-    rowEl.querySelector('.row-info').appendChild(f);
-    setTimeout(() => f.remove(), 1000);
+  // Kleine winsten staan gewoon naast de lijn; alleen een grote combo krijgt een feestje
+  if (def.mult >= 20) celebrate(rowEl, win, def);
+}
+
+// Grote winst: de lijn licht op, een zwevend bedrag en munten die naar je totaal vliegen
+function celebrate(rowEl, win, def) {
+  rowEl.classList.remove('big'); void rowEl.offsetWidth; rowEl.classList.add('big');
+  const info = rowEl.querySelector('.row-info');
+  info.querySelectorAll('.float').forEach((x) => x.remove());
+  const f = document.createElement('div');
+  f.className = 'float' + (def.mult >= 30 ? ' gold' : '');
+  f.textContent = '+' + fmt(win);
+  info.appendChild(f);
+  setTimeout(() => f.remove(), 1400);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const from = rowEl.getBoundingClientRect(), to = $('money').getBoundingClientRect();
+  const n = def.mult >= 777 ? 14 : def.mult >= 77 ? 9 : 5;
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('div');
+    c.className = 'coin-fly';
+    c.textContent = '🪙';
+    const x0 = from.left + from.width * (0.2 + 0.6 * Math.random()), y0 = from.top + from.height / 2;
+    c.style.left = x0 + 'px'; c.style.top = y0 + 'px';
+    document.body.appendChild(c);
+    c.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: `translate(${(to.left - x0) * 0.5 + (Math.random() - 0.5) * 120}px, ${(to.top - y0) * 0.4 - 40}px) scale(1.2)`, opacity: 1, offset: 0.4 },
+      { transform: `translate(${to.left + 20 - x0}px, ${to.top + 10 - y0}px) scale(0.6)`, opacity: 0.2 },
+    ], { duration: 900 + i * 60, easing: 'ease-in', fill: 'forwards' }).onfinish = () => { c.remove(); pulseMoney(); };
   }
+  if (def.mult >= 777) bigBanner(def.name);
+}
+function pulseMoney() { const m = $('money'); m.classList.remove('pulse'); void m.offsetWidth; m.classList.add('pulse'); }
+function bigBanner(text) {
+  const b = document.createElement('div');
+  b.className = 'big-banner';
+  b.textContent = text;
+  document.body.appendChild(b);
+  setTimeout(() => b.remove(), 2200);
+}
+
+// Het muntentotaal telt rustig op naar het echte bedrag (bij uitgeven springt het meteen omlaag)
+let shownMoney = 0;
+function tickMoney() {
+  const target = state.money;
+  if (target < shownMoney || !isFinite(shownMoney)) shownMoney = target;
+  else shownMoney += (target - shownMoney) * 0.15;
+  if (target - shownMoney < Math.max(1, target * 1e-4)) shownMoney = target;
+  $('money').textContent = fmt(shownMoney);
+  requestAnimationFrame(tickMoney);
 }
 
 function renderCards() {
@@ -1866,7 +1913,6 @@ function updateUI() {
   const now = Date.now();
   if (inHand('pitboss')) state.pitSec = (state.pitSec || 0) + Math.min(5, (now - lastUI) / 1000);
   lastUI = now;
-  $('money').textContent = fmt(state.money);
   $('rate').textContent = fmt(incomePerSec()) + (interestPerSec() > 0 ? ` (+${fmt(interestPerSec())} rente)` : '');
   $('h-chips').textContent = fmt(state.chips);
   $('h-bars').textContent = fmt(state.bars);
@@ -2155,6 +2201,8 @@ buildWheel();
 renderPaytable();
 render();
 scheduleSpin();
+shownMoney = state.money;
+requestAnimationFrame(tickMoney);
 if (!settings.tutDone && state.stats.spins === 0 && state.stats.cashouts === 0) startTutorial();
 let lastTick = Date.now();
 let ticks = 0;

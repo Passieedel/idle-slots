@@ -51,7 +51,8 @@ main { padding: 20px 24px 60px; }
 @keyframes blink { 50% { opacity: .55; } }
 .grid { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 2px; transition: background .3s; }
-.row.big { background: #ffd34d33; }
+.row.big { animation: rowglow 1.2s ease-out; }
+@keyframes rowglow { 0% { background: #ffd34d66; box-shadow: 0 0 24px #ffd34d; } 100% { background: transparent; box-shadow: none; } }
 .row.locked { opacity: .35; }
 .socket {
   width: 30px; height: 30px; border-radius: 50%; border: 2px solid #d4a017; background: #1a0508;
@@ -72,9 +73,9 @@ main { padding: 20px 24px 60px; }
 .row-info { position: relative; width: 210px; font-size: 13px; }
 .win { font-weight: 700; color: #ffe27a; font-variant-numeric: tabular-nums; }
 .combo { min-height: 16px; opacity: .9; }
-.float { position: absolute; right: 0; top: 0; color: #ffe27a; font-weight: 700; animation: up 1s forwards; pointer-events: none; }
+.float { position: absolute; right: 0; top: 0; color: #ffe27a; font-weight: 700; animation: up 1.4s ease-out forwards; pointer-events: none; }
 .float.gold { font-size: 20px; color: #fff; text-shadow: 0 0 10px #ffb300; }
-@keyframes up { to { transform: translateY(-30px); opacity: 0; } }
+@keyframes up { 0% { transform: translateY(6px) scale(.9); opacity: 0; } 15% { opacity: 1; transform: translateY(0) scale(1.1); } 100% { transform: translateY(-36px) scale(1); opacity: 0; } }
 
 button {
   font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid #d4a017;
@@ -263,3 +264,11 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .tut-card small { color: #d4a017; }
 .tut-card .forge-actions { justify-content: flex-end; margin-top: 14px; }
 .buy-all { margin-top: 8px; width: 100%; padding: 10px; font-weight: 700; }
+
+.coin-fly { position: fixed; z-index: 40; font-size: 20px; pointer-events: none; will-change: transform; }
+#money.pulse { animation: mpulse .35s ease-out; display: inline-block; }
+@keyframes mpulse { 50% { transform: scale(1.12); color: #fff3b0; } }
+.big-banner { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 45; pointer-events: none;
+  font: 800 clamp(36px, 7vw, 72px) Georgia, serif; color: #ffd34d; text-shadow: 0 0 24px #ffb300, 0 4px 0 #7a1020; animation: banner 2.2s ease-out forwards; }
+@keyframes banner { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 75% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .row.big, .float, #money.pulse, .big-banner { animation-duration: .01s; } }
