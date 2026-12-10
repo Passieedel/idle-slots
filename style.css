@@ -245,3 +245,4 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .tcard.spec.locked { cursor: default; }
 .tcard.spec.off { opacity: .55; border-style: dashed; }
 .hand-box button { margin-top: 8px; }
+.pcard.cut { opacity: .25; text-decoration: line-through; }
