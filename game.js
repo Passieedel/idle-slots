@@ -60,10 +60,13 @@ const CONFIG = {
   cardNeed: (drawn) => 15 * Math.pow(1.18, drawn),
   albumBonus: 0.005, // +0,5% inkomen per kaart die je ooit hebt getrokken
 
-  // Roulette
-  rouletteEvery: 90,       // seconden per gratis roulettespin
-  rouletteCap: 10,
-  rouletteRewardSecs: 30,  // een inzet van 1 = 30 seconden inkomen
+  // Roulette (beloningswiel)
+  rouletteEvery: 60,       // seconden per gratis roulettespin
+  rouletteCap: 10,         // basis-maximum opgespaarde spins
+  multiSpinPower: 0.85,    // multispin met n spins = beloning × n^0,85
+  tierRewardMult: 4,       // elke nieuwe tafel: alle wielbeloningen ×4
+  tierCostMult: 25,        // ... en jeton-upgrades ×25 duurder
+  newTableNeed: 15,        // zoveel jeton-upgrades nodig voor een nieuwe tafel
 
   // Offline
   offlineBaseHours: 4,
@@ -87,7 +90,7 @@ const VAULT_SHOP = [
   { id: 'magneet',  name: 'Chipmagneet',    desc: 'Chips bij cash-out ×1,5 per niveau',             cost: (l) => 2 * Math.pow(2, l) },
   { id: 'start',    name: 'Vliegende start', desc: 'Begin elke run met een extra rol op winlijn 1', cost: (l) => 3 * Math.pow(3, l), max: 4 },
   { id: 'album',    name: 'Gouden album',    desc: 'Albumbonus +0,5% extra per kaart per niveau',     cost: (l) => 2 * Math.pow(2.5, l) },
-  { id: 'royaal',   name: 'Croupier royaal', desc: 'Roulettewinst ×2 per niveau',                     cost: (l) => 1 * Math.pow(2, l) },
+  { id: 'royaal',   name: 'Croupier royaal', desc: 'Alle wielbeloningen ×2 per niveau',                     cost: (l) => 1 * Math.pow(2, l) },
 ];
 
 // Juwelen voor de sockets per winlijn (blijven altijd)
@@ -119,18 +122,32 @@ const HANDS = [
 
 const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
 const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-const BETS = [
-  { id: 'rood',   label: 'Rood',     pays: 1,  wins: (n) => REDS.has(n) },
-  { id: 'zwart',  label: 'Zwart',    pays: 1,  wins: (n) => n > 0 && !REDS.has(n) },
-  { id: 'even',   label: 'Even',     pays: 1,  wins: (n) => n > 0 && n % 2 === 0 },
-  { id: 'oneven', label: 'Oneven',   pays: 1,  wins: (n) => n % 2 === 1 },
-  { id: 'laag',   label: '1–18',     pays: 1,  wins: (n) => n >= 1 && n <= 18 },
-  { id: 'hoog',   label: '19–36',    pays: 1,  wins: (n) => n >= 19 },
-  { id: 'd1',     label: '1e 12',    pays: 2,  wins: (n) => n >= 1 && n <= 12 },
-  { id: 'd2',     label: '2e 12',    pays: 2,  wins: (n) => n >= 13 && n <= 24 },
-  { id: 'd3',     label: '3e 12',    pays: 2,  wins: (n) => n >= 25 },
-  { id: 'getal',  label: 'Eén getal', pays: 35, wins: (n, pick) => n === pick },
+// Beloningen op het roulettewiel. De 36 genummerde vakken worden verdeeld over deze beloningen;
+// de nul geeft altijd een juweel. 'base' = aantal vakken zonder upgrades.
+const REWARDS = [
+  { id: 'munten', icon: '💰', name: 'Munten',      color: '#d4a017', base: 12, desc: (s) => `${fmt(45 * s)} seconden inkomen` },
+  { id: 'kaart',  icon: '🃏', name: 'Kaartpunten', color: '#3a7bd5', base: 8,  desc: (s) => `${Math.round(20 * s)}% van een kaartmeter` },
+  { id: 'jetons', icon: '🎟️', name: 'Jetons',      color: '#9b59b6', base: 8,  desc: (s) => `${fmt(Math.floor(3 * s))} jetons` },
+  { id: 'turbo',  icon: '🔥', name: 'Turbo',       color: '#e67e22', base: 4,  desc: (s) => `inkomen ×${turboMult().toFixed(1)} voor ${Math.round(30 * Math.min(s, 20))}s` },
+  { id: 'chips',  icon: '🟡', name: 'Chipbonus',   color: '#27ae60', base: 4,  desc: (s) => `+${(5 * Math.min(s, 20)).toFixed(0)}% chips bij je volgende cash-out` },
 ];
+const MIN_MUNTEN_POCKETS = 4;
+
+// Jeton-winkel: upgrades voor het wiel. Blijven bij cash-out en VIP, resetten bij een nieuwe tafel.
+const JETON_SHOP = [
+  ...REWARDS.filter((r) => r.id !== 'munten').map((r) => ({
+    id: 'vak_' + r.id, name: `${r.icon} Groter vak: ${r.name}`, desc: '+1 vak op het wiel (gaat van Munten af)',
+    cost: (l) => 3 * Math.pow(1.8, l), canBuy: () => pockets().munten > MIN_MUNTEN_POCKETS,
+  })),
+  ...REWARDS.map((r) => ({
+    id: 'kracht_' + r.id, name: `${r.icon} Sterker: ${r.name}`, desc: 'Deze beloning ×1,5 per niveau',
+    cost: (l) => 4 * Math.pow(2, l),
+  })),
+  { id: 'multi', name: '🎡 Multispin', desc: 'Gebruik één spin extra per draai (beloning × n^0,85)', cost: (l) => 10 * Math.pow(3, l), max: 9 },
+  { id: 'bak',   name: '🗃️ Grotere bak', desc: '+5 opgespaarde spins maximaal', cost: (l) => 8 * Math.pow(2.5, l), max: 8 },
+  { id: 'auto',  name: '🤖 Croupier aan tafel', desc: 'Draait het wiel automatisch zodra er spins zijn', cost: () => 25, max: 1 },
+];
+
 
 // ===========================================================================
 // State
@@ -144,6 +161,7 @@ function freshRun(s) {
     luckLvl: 0,
     cards: [],           // getrokken kaarten deze run: index 0..51
     meter: 0,
+    chipBonus: 0,        // chipbonus van het wiel, geldt voor de volgende cash-out
   };
 }
 
@@ -154,6 +172,8 @@ function newState() {
     jewels: 0, sockets: [null, null, null, null, null],
     album: [],           // kaarten die je ooit hebt getrokken
     rouletteSpins: 1, rouletteTimer: 0,
+    jetons: 0, jshop: {}, tableTier: 0, autoWheel: true,
+    turboUntil: 0, chipBonus: 0,
     stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0 },
     lastRolls: [],
     lastSeen: Date.now(),
@@ -167,7 +187,6 @@ let results = [];
 let spinning = false;
 let buyMode = 1; // 1, 10 of 'max'
 let rouletteBusy = false;
-let bet = { id: 'rood', pick: 17 };
 let wheelAngle = 0;
 let tab = 'slots';
 
@@ -241,7 +260,8 @@ function globalMult() {
     * Math.pow(3, lvl(state.vault, 'gouden'))
     * (1 + 0.04 * suitSum(0))
     * bestHand(state.cards).mult
-    * (1 + albumPer * state.album.length);
+    * (1 + albumPer * state.album.length)
+    * (Date.now() < state.turboUntil ? turboMult() : 1);
 }
 
 function spinInterval() {
@@ -274,7 +294,8 @@ function totalLevels() {
 function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
-  return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet')));
+  return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet'))
+    * (1 + state.chipBonus));
 }
 
 // ===========================================================================
@@ -387,7 +408,10 @@ const incomePerSec = () => medianRoll() / (spinInterval() / 1000);
 // ===========================================================================
 function addMeter(pts) {
   if (!pts) return;
-  state.meter += pts * meterMult();
+  addMeterRaw(pts * meterMult());
+}
+function addMeterRaw(pts) {
+  state.meter += pts;
   let guard = 0;
   while (state.cards.length < 52 && state.meter >= CONFIG.cardNeed(state.cards.length) && guard++ < 60) {
     state.meter -= CONFIG.cardNeed(state.cards.length);
@@ -519,55 +543,142 @@ function goVip() {
 function rouletteSecs() {
   return CONFIG.rouletteEvery * Math.pow(0.9, lvl(state.fshop, 'tafel'));
 }
+const rouletteCap = () => CONFIG.rouletteCap + 5 * lvl(state.jshop, 'bak');
+const rouletteOpen = () => state.rows.length >= 2 || state.stats.cashouts > 0;
+
 function tickRoulette(dt) {
-  if (state.rows.length < 2) return; // roulette opent bij de tweede winlijn
-  if (state.rouletteSpins >= CONFIG.rouletteCap) { state.rouletteTimer = 0; return; }
+  if (!rouletteOpen()) return; // het wiel opent bij de tweede winlijn
+  if (state.rouletteSpins >= rouletteCap()) { state.rouletteTimer = 0; return; }
   state.rouletteTimer += dt;
   const need = rouletteSecs();
-  while (state.rouletteTimer >= need && state.rouletteSpins < CONFIG.rouletteCap) {
+  while (state.rouletteTimer >= need && state.rouletteSpins < rouletteCap()) {
     state.rouletteTimer -= need;
     state.rouletteSpins++;
   }
 }
-function rouletteStake() {
-  return Math.max(10, incomePerSec() * CONFIG.rouletteRewardSecs) * Math.pow(2, lvl(state.vault, 'royaal'));
+
+// Verdeling van de 36 genummerde vakken over de beloningen
+function pockets() {
+  const p = {};
+  let used = 0;
+  for (const r of REWARDS) if (r.id !== 'munten') { p[r.id] = r.base + lvl(state.jshop, 'vak_' + r.id); used += p[r.id]; }
+  p.munten = 36 - used;
+  return p;
+}
+// Welk vak hoort bij welke beloning: verspreid over het wiel zodat gelijke vakken niet naast elkaar liggen.
+let pocketMap = [];
+function buildPocketMap() {
+  const p = pockets();
+  const list = [];
+  const left = Object.assign({}, p);
+  for (let i = 0; i < 36; i++) {
+    let best = null, bestScore = -1;
+    for (const r of REWARDS) {
+      if (!left[r.id]) continue;
+      const score = left[r.id] / p[r.id] + (list[list.length - 1] === r.id ? -1 : 0);
+      if (score > bestScore) { bestScore = score; best = r.id; }
+    }
+    list.push(best); left[best]--;
+  }
+  pocketMap = [null, ...list]; // index 0 = de nul
+}
+
+const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal'));
+const rewardStrength = (id) => Math.pow(1.5, lvl(state.jshop, 'kracht_' + id)) * wheelMult();
+const turboMult = () => 2 + 0.5 * lvl(state.jshop, 'kracht_turbo');
+const spinsPerDraw = () => 1 + lvl(state.jshop, 'multi');
+
+function grantReward(id, n) {
+  const k = Math.pow(n, CONFIG.multiSpinPower);
+  const s = rewardStrength(id) * k;
+  switch (id) {
+    case 'munten': {
+      const v = Math.max(25, incomePerSec()) * 45 * s;
+      state.money += v; return `+${fmt(v)} munten`;
+    }
+    case 'kaart': {
+      if (state.cards.length >= 52) { const v = Math.max(25, incomePerSec()) * 45 * s; state.money += v; return `deck is vol, dus +${fmt(v)} munten`; }
+      const before = state.cards.length;
+      addMeterRaw(CONFIG.cardNeed(state.cards.length) * 0.2 * s);
+      return `kaartmeter +${Math.round(20 * s)}%` + (state.cards.length > before ? ` (${state.cards.length - before} kaart${state.cards.length - before > 1 ? 'en' : ''})` : '');
+    }
+    case 'jetons': {
+      const v = Math.max(1, Math.floor(3 * s));
+      state.jetons += v; return `+${fmt(v)} jetons`;
+    }
+    case 'turbo': {
+      const secs = 30 * Math.min(s, 20);
+      state.turboUntil = Math.min(Math.max(Date.now(), state.turboUntil) + secs * 1000, Date.now() + 15 * 60 * 1000);
+      return `turbo ×${turboMult().toFixed(1)} voor ${Math.round(secs)}s extra`;
+    }
+    case 'chips': {
+      const v = 0.05 * Math.min(s, 20);
+      state.chipBonus += v; return `+${Math.round(v * 100)}% chipbonus (nu +${Math.round(state.chipBonus * 100)}%)`;
+    }
+    case 'juweel': {
+      state.jewels += 1; return '1 juweel';
+    }
+  }
+  return '';
 }
 
 function spinRoulette() {
-  if (rouletteBusy || state.rouletteSpins < 1) return;
+  if (rouletteBusy || state.rouletteSpins < 1 || !rouletteOpen()) return;
   rouletteBusy = true;
-  state.rouletteSpins--;
+  const n = Math.min(spinsPerDraw(), state.rouletteSpins);
+  state.rouletteSpins -= n;
   const idx = Math.floor(Math.random() * WHEEL.length);
-  const n = WHEEL[idx];
+  const num = WHEEL[idx];
   const seg = 360 / WHEEL.length;
   const target = -(idx * seg);
   const cur = ((wheelAngle % 360) + 360) % 360;
-  wheelAngle += 360 * 5 + ((target - cur) % 360 + 360) % 360 - 360;
+  wheelAngle += 360 * 4 + ((target - cur) % 360 + 360) % 360;
   const wheel = $('wheel');
-  wheel.style.transition = 'transform 3.2s cubic-bezier(.15,.7,.2,1)';
+  const ms = tab === 'roulette' ? 2600 : 400;
+  wheel.style.transition = `transform ${ms / 1000}s cubic-bezier(.15,.7,.2,1)`;
   wheel.style.transform = `rotate(${wheelAngle}deg)`;
-  $('roulette-result').textContent = 'Rien ne va plus...';
+  $('roulette-result').textContent = n > 1 ? `Multispin ×${n}... rien ne va plus` : 'Rien ne va plus...';
   updateUI();
   setTimeout(() => {
-    const b = BETS.find((x) => x.id === bet.id);
-    const won = b.wins(n, bet.pick);
-    const color = n === 0 ? 'groen' : REDS.has(n) ? 'rood' : 'zwart';
-    let msg = `${n} ${color}. `;
-    if (n === 0) {
-      state.jewels += 1;
-      msg += 'De nul! Het huis geeft je 1 juweel.';
-    } else if (won) {
-      const prize = rouletteStake() * (b.pays + 1);
-      state.money += prize;
-      msg += `Gewonnen: +${fmt(prize)} munten`;
-      if (b.id === 'getal') { state.jewels += 1; msg += ' en 1 juweel!'; }
-    } else {
-      msg += 'Helaas, verloren.';
-    }
+    const id = num === 0 ? 'juweel' : pocketMap[num];
+    const r = REWARDS.find((x) => x.id === id);
+    const txt = grantReward(id, n);
+    const msg = `${num}: ${r ? r.icon + ' ' + r.name : '💠 De nul'}. ${txt}`;
     $('roulette-result').textContent = msg;
+    if (tab !== 'roulette') flash(`🎡 ${msg}`);
     rouletteBusy = false;
     save(); updateUI();
-  }, 3300);
+  }, ms + 100);
+}
+
+function autoWheel() {
+  if (lvl(state.jshop, 'auto') && state.autoWheel && !rouletteBusy && state.rouletteSpins >= 1) spinRoulette();
+}
+
+function buyJeton(id) {
+  const it = JETON_SHOP.find((i) => i.id === id);
+  const l = lvl(state.jshop, id);
+  if ((it.max && l >= it.max) || (it.canBuy && !it.canBuy())) return;
+  const cost = jetonCost(it, l);
+  if (state.jetons < cost) return;
+  state.jetons -= cost;
+  state.jshop[id] = l + 1;
+  if (id.startsWith('vak_')) { buildPocketMap(); buildWheel(); }
+  save(); render();
+}
+const jetonCost = (it, l) => Math.ceil(it.cost(l) * Math.pow(CONFIG.tierCostMult, state.tableTier));
+const jetonLevels = () => Object.entries(state.jshop).filter(([k]) => k !== 'auto').reduce((a, [, v]) => a + v, 0);
+
+function newTable() {
+  if (jetonLevels() < CONFIG.newTableNeed) return;
+  if (!confirm(`Nieuwe tafel: al je jeton-upgrades (behalve de croupier) en jetons gaan weg.\nAlle wielbeloningen worden ×${CONFIG.tierRewardMult}, jeton-upgrades worden ×${CONFIG.tierCostMult} duurder. Doorgaan?`)) return;
+  const auto = lvl(state.jshop, 'auto');
+  state.jshop = auto ? { auto } : {};
+  state.jetons = 0;
+  state.tableTier++;
+  buildPocketMap(); buildWheel();
+  save(); render();
+  flash(`Welkom aan tafel ${state.tableTier + 1}: wielbeloningen ×${fmt(wheelMult())}`);
 }
 
 // ===========================================================================
@@ -581,7 +692,7 @@ function render() {
   renderGrid();
   renderUpgrades();
   if (tab === 'kaarten') renderCards();
-  if (tab === 'roulette') renderRouletteBets();
+  if (tab === 'roulette') renderJetons();
   if (tab === 'chips') renderChips();
   if (tab === 'vip') renderVip();
   updateUI();
@@ -687,27 +798,51 @@ function renderCards() {
 }
 
 function buildWheel() {
-  const R = 150, r0 = 100, seg = (2 * Math.PI) / WHEEL.length;
-  let svg = `<svg viewBox="-160 -160 320 320" width="300" height="300">`;
+  const R = 150, rIn = 112, r0 = 78, seg = (2 * Math.PI) / WHEEL.length;
+  const p = (a, rr) => `${(rr * Math.cos(a)).toFixed(2)},${(rr * Math.sin(a)).toFixed(2)}`;
+  const arc = (a0, a1, ro, ri, fill, sw) => `<path d="M${p(a0, ri)} L${p(a0, ro)} A${ro},${ro} 0 0 1 ${p(a1, ro)} L${p(a1, ri)} A${ri},${ri} 0 0 0 ${p(a0, ri)}Z" fill="${fill}" stroke="#d4a017" stroke-width="${sw}"/>`;
+  let svg = `<svg viewBox="-160 -160 320 320" width="320" height="320">`;
   svg += `<circle r="158" fill="#5a3410" stroke="#d4a017" stroke-width="4"/>`;
   WHEEL.forEach((n, i) => {
     const a0 = i * seg - seg / 2 - Math.PI / 2, a1 = a0 + seg;
-    const p = (a, rr) => `${(rr * Math.cos(a)).toFixed(2)},${(rr * Math.sin(a)).toFixed(2)}`;
     const fill = n === 0 ? '#0f7a3a' : REDS.has(n) ? '#c0152a' : '#151515';
-    svg += `<path d="M${p(a0, r0)} L${p(a0, R)} A${R},${R} 0 0 1 ${p(a1, R)} L${p(a1, r0)} A${r0},${r0} 0 0 0 ${p(a0, r0)}Z" fill="${fill}" stroke="#d4a017" stroke-width="0.8"/>`;
+    svg += arc(a0, a1, R, rIn, fill, 0.8);
+    const rw = n === 0 ? { color: '#0f7a3a', icon: '💠' } : REWARDS.find((x) => x.id === pocketMap[n]);
+    svg += arc(a0, a1, rIn, r0, rw.color, 0.6);
     const am = i * seg - Math.PI / 2, deg = (i * 360) / WHEEL.length;
-    svg += `<text x="${(127 * Math.cos(am)).toFixed(2)}" y="${(127 * Math.sin(am)).toFixed(2)}" transform="rotate(${deg} ${(127 * Math.cos(am)).toFixed(2)} ${(127 * Math.sin(am)).toFixed(2)})" fill="#fff" font-size="11" font-weight="700" text-anchor="middle" dominant-baseline="middle">${n}</text>`;
+    const t = (rr, size, txt, col) => {
+      const x = (rr * Math.cos(am)).toFixed(2), y = (rr * Math.sin(am)).toFixed(2);
+      return `<text x="${x}" y="${y}" transform="rotate(${deg} ${x} ${y})" fill="${col}" font-size="${size}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${txt}</text>`;
+    };
+    svg += t(131, 11, n, '#fff') + t(95, 12, rw.icon, '#fff');
   });
-  svg += `<circle r="${r0}" fill="#2a1a08" stroke="#d4a017" stroke-width="3"/><circle r="40" fill="#d4a017"/><circle r="14" fill="#8a6510"/></svg>`;
+  svg += `<circle r="${r0}" fill="#2a1a08" stroke="#d4a017" stroke-width="3"/><circle r="32" fill="#d4a017"/><circle r="12" fill="#8a6510"/></svg>`;
   $('wheel').innerHTML = svg;
 }
 
-function renderRouletteBets() {
-  $('bets').innerHTML = BETS.map((b) => `<button class="bet ${bet.id === b.id ? 'active' : ''} ${b.id}" data-bet="${b.id}">${b.label}<small>${b.pays}:1</small></button>`).join('')
-    + `<label class="pick ${bet.id === 'getal' ? '' : 'hidden'}">Getal <input id="pick" type="number" min="0" max="36" value="${bet.pick}"></label>`;
-  $('bets').querySelectorAll('.bet').forEach((el) => el.addEventListener('click', () => { bet.id = el.dataset.bet; renderRouletteBets(); updateUI(); }));
-  const pick = $('pick');
-  if (pick) pick.addEventListener('change', () => { bet.pick = Math.max(0, Math.min(36, +pick.value || 0)); });
+function renderJetons() {
+  const p = pockets();
+  const legend = REWARDS.map((r) => `<div class="legend-row"><span class="dot" style="background:${r.color}"></span>
+    <b>${r.icon} ${r.name}</b> <span>${p[r.id]}/37 vakken · ${r.desc(rewardStrength(r.id))}</span></div>`).join('')
+    + `<div class="legend-row"><span class="dot" style="background:#0f7a3a"></span><b>💠 De nul</b> <span>1/37 · 1 juweel</span></div>`;
+  const shop = JETON_SHOP.map((it) => {
+    const l = lvl(state.jshop, it.id);
+    const maxed = (it.max && l >= it.max) || (it.canBuy && !it.canBuy());
+    const cost = jetonCost(it, l);
+    return `<div class="upgrade"><div><b>${it.name}</b> niv ${l}<div class="desc">${it.desc}</div></div>
+      <button data-jeton="${it.id}" ${maxed || state.jetons < cost ? 'disabled' : ''}>${maxed ? 'MAX' : fmt(cost) + ' 🎟️'}</button></div>`;
+  }).join('');
+  const canTable = jetonLevels() >= CONFIG.newTableNeed;
+  $('jeton-panel').innerHTML = `
+    <h3>Op het wiel</h3>${legend}
+    <h3>Jeton-winkel <small>(je hebt ${fmt(state.jetons)} jetons · tafel ${state.tableTier + 1}, beloningen ×${fmt(wheelMult())})</small></h3>
+    <div class="jgrid">${shop}</div>
+    <div class="reset-box"><h3>Nieuwe tafel</h3>
+      <p>Na ${CONFIG.newTableNeed} jeton-upgrades (nu ${jetonLevels()}) schuif je aan bij een hogere tafel: jeton-upgrades en jetons gaan weg,
+      alle wielbeloningen worden ×${CONFIG.tierRewardMult} en upgrades ×${CONFIG.tierCostMult} duurder. De croupier blijft.</p>
+      <button id="new-table" class="big-btn" ${canTable ? '' : 'disabled'}>Naar tafel ${state.tableTier + 2}</button></div>`;
+  $('jeton-panel').querySelectorAll('button[data-jeton]').forEach((b) => b.addEventListener('click', () => buyJeton(b.dataset.jeton)));
+  $('new-table').addEventListener('click', newTable);
 }
 
 function shopHtml(items, shop, currency, unit) {
@@ -727,7 +862,7 @@ function renderChips() {
   const L = totalLevels(), f = chipsOnCashout();
   $('chips-panel').innerHTML = `
     <div class="reset-box"><h3>Cash-out</h3>
-      <p>Wissel je run in voor chips. Je krijgt chips op basis van het totaal aantal niveaus van je winlijnen (nu ${L}, minimaal ${CONFIG.cashoutMinLevels}).</p>
+      <p>Wissel je run in voor chips. Je krijgt chips op basis van het totaal aantal niveaus van je winlijnen (nu ${L}, minimaal ${CONFIG.cashoutMinLevels})${state.chipBonus > 0 ? `, plus +${Math.round(state.chipBonus * 100)}% chipbonus van het wiel` : ''}.</p>
       <button id="cashout" class="big-btn" ${f > 0 ? '' : 'disabled'}>${f > 0 ? `Cash-out voor ${fmt(f)} chips` : `Nog ${CONFIG.cashoutMinLevels - L} niveaus nodig`}</button></div>
     <h3>Chip-winkel <small>(je hebt ${fmt(state.chips)} chips)</small></h3>${shopHtml(CHIP_SHOP, 'fshop', 'chips', 'chips')}`;
   const b = $('cashout'); if (b) b.addEventListener('click', cashout);
@@ -757,7 +892,7 @@ function renderVip() {
       <button id="vip" class="big-btn" ${can ? '' : 'disabled'}>${can ? `Naar de VIP-lounge voor ${bars} goudstaven` : 'Nog niet genoeg chips'}</button></div>
     <h3>De kluis <small>(je hebt ${fmt(state.bars)} goudstaven)</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'bars', '🪙')}
     <h3>Juwelen <small>(je hebt ${state.jewels} 💠)</small></h3>
-    <p class="hint">Juwelen vind je bij een jackpot (mega jackpot: 5), op één getal of de nul bij roulette, en bij elk VIP-bezoek (3). Zet per winlijn één juweel; slijpen maakt het sterker. Wisselen van soort is gratis.</p>
+    <p class="hint">Juwelen vind je bij een jackpot (mega jackpot: 5), op de nul van het roulettewiel, en bij elk VIP-bezoek (3). Zet per winlijn één juweel; slijpen maakt het sterker. Wisselen van soort is gratis.</p>
     ${sockets}`;
   const b = $('vip'); if (b) b.addEventListener('click', goVip);
   wireShop($('vip-panel'), VAULT_SHOP);
@@ -816,13 +951,23 @@ function updateUI() {
   // cash-out hint
   const f = chipsOnCashout();
   $('tab-chips').classList.toggle('glow', f > 0);
-  const open = state.rows.length >= 2;
+  const open = rouletteOpen();
   $('tab-roulette').classList.toggle('locked', !open);
-  $('roulette-spins').textContent = state.rouletteSpins;
-  $('roulette-next').textContent = !open ? 'Opent bij je tweede winlijn'
-    : state.rouletteSpins >= CONFIG.rouletteCap ? 'Maximum bereikt' : `Volgende spin over ${Math.ceil(rouletteSecs() - state.rouletteTimer)}s`;
-  $('roulette-stake').textContent = fmt(rouletteStake());
+  $('roulette-spins').textContent = `${state.rouletteSpins}/${rouletteCap()}`;
+  $('h-spins').textContent = state.rouletteSpins;
+  $('h-jetons').textContent = fmt(state.jetons);
+  $('roulette-next').textContent = !open ? 'Het wiel opent bij je tweede winlijn'
+    : state.rouletteSpins >= rouletteCap() ? 'Bak is vol' : `volgende spin over ${Math.ceil(rouletteSecs() - state.rouletteTimer)}s`;
+  const n = Math.min(spinsPerDraw(), Math.max(1, state.rouletteSpins));
+  $('spin-roulette').textContent = n > 1 ? `Draai het wiel (×${n})` : 'Draai het wiel';
   $('spin-roulette').disabled = !open || rouletteBusy || state.rouletteSpins < 1;
+  const hasAuto = lvl(state.jshop, 'auto') > 0;
+  $('auto-wheel').classList.toggle('hidden', !hasAuto);
+  $('auto-wheel').textContent = state.autoWheel ? '🤖 Croupier: aan' : '🤖 Croupier: uit';
+  const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
+  $('turbo').textContent = turboLeft > 0 ? `🔥 Turbo ×${turboMult().toFixed(1)} nog ${Math.ceil(turboLeft)}s` : '';
+  $('turbo').classList.toggle('hidden', turboLeft <= 0);
+  $('chipbonus').textContent = state.chipBonus > 0 ? `🟡 Chipbonus +${Math.round(state.chipBonus * 100)}%` : '';
   document.querySelectorAll('.buymode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
 }
 
@@ -880,6 +1025,7 @@ document.querySelectorAll('.buymode').forEach((b) => b.addEventListener('click',
 }));
 $('buy-row').addEventListener('click', buyRow);
 $('spin-roulette').addEventListener('click', spinRoulette);
+$('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; updateUI(); });
 $('reset').addEventListener('click', () => {
   if (!confirm('Alles wissen en opnieuw beginnen? Ook chips, goudstaven, juwelen en album gaan weg.')) return;
   localStorage.removeItem(CONFIG.saveKey);
@@ -889,6 +1035,7 @@ $('reset').addEventListener('click', () => {
 window.addEventListener('beforeunload', save);
 
 applyOffline();
+buildPocketMap();
 buildWheel();
 renderPaytable();
 render();
@@ -899,7 +1046,8 @@ setInterval(() => {
   const now = Date.now();
   tickRoulette((now - lastTick) / 1000);
   lastTick = now;
-  if (++ticks % 4 === 0) { if (tab === 'chips') renderChips(); if (tab === 'vip') renderVip(); }
+  if (++ticks % 4 === 0) { if (tab === 'chips') renderChips(); if (tab === 'vip') renderVip(); if (tab === 'roulette') renderJetons(); }
+  if (ticks % 8 === 0) autoWheel();
   updateUI();
 }, 250);
 setInterval(save, 5000);

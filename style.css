@@ -160,3 +160,19 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
   .row-info { width: 140px; }
   .wallet { margin-left: 0; }
 }
+
+.hidden { display: none !important; }
+.boosts { display: flex; gap: 8px; margin: 6px 24px 0; min-height: 0; }
+.boost { background: #e67e22; color: #2a0a0f; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 20px; }
+.boost.chip { background: #27ae60; color: #fff; }
+.boost:empty { display: none; }
+.wheel-col { width: 330px; }
+.wheel-wrap { width: 320px; height: 340px; }
+.wheel { width: 320px; height: 320px; }
+.wheel-buttons { display: flex; gap: 8px; }
+.legend-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.legend-row span:last-child { opacity: .8; }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #d4a017; flex: none; }
+#jeton-panel .jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 8px; }
+.roulette-side#jeton-panel { max-width: 760px; }
+#jeton-panel .reset-box { margin-top: 12px; }
