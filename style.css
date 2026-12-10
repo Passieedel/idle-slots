@@ -272,3 +272,5 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
   font: 800 clamp(36px, 7vw, 72px) Georgia, serif; color: #ffd34d; text-shadow: 0 0 24px #ffb300, 0 4px 0 #7a1020; animation: banner 2.2s ease-out forwards; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 75% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .row.big, .float, #money.pulse, .big-banner { animation-duration: .01s; } }
+.tab.new { position: relative; }
+.tab.new::after { content: 'nieuw'; position: absolute; top: -7px; right: -4px; background: #c0152a; color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 8px; }
