@@ -15,6 +15,8 @@
       <span title="Chips (uit cash-outs)">🟡 <b id="h-chips">0</b> chips</span>
       <span title="Goudstaven (uit de VIP-lounge)">🪙 <b id="h-bars">0</b> goudstaven</span>
       <span title="Juwelen">💠 <b id="h-jewels">0</b> juwelen</span>
+      <span title="Jetons (voor het roulettewiel)">🎟️ <b id="h-jetons">0</b> jetons</span>
+      <span title="Roulettespins">🎡 <b id="h-spins">0</b> spins</span>
     </div>
   </header>
 
@@ -27,6 +29,7 @@
     <button class="tab" data-tab="info">📜 Uitbetalingen</button>
   </nav>
 
+  <div class="boosts"><span id="turbo" class="boost hidden"></span><span id="chipbonus" class="boost chip"></span></div>
   <div class="meter"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
 
   <main>
@@ -55,18 +58,21 @@
 
     <section id="panel-roulette" class="panel">
       <div class="roulette">
-        <div class="wheel-wrap">
-          <div class="pointer">▼</div>
-          <div id="wheel" class="wheel"></div>
-        </div>
-        <div class="roulette-side">
-          <p>Roulettespins: <b id="roulette-spins">0</b> · <span id="roulette-next"></span></p>
-          <p>Inzet per spin: <b id="roulette-stake">0</b> munten (30 seconden inkomen). Winst = inzet × (uitbetaling + 1).</p>
-          <div id="bets" class="bets"></div>
-          <button id="spin-roulette" class="big-btn">Draai het wiel</button>
+        <div class="wheel-col">
+          <div class="wheel-wrap">
+            <div class="pointer">▼</div>
+            <div id="wheel" class="wheel"></div>
+          </div>
+          <p>Spins: <b id="roulette-spins">0</b> · <span id="roulette-next"></span></p>
+          <div class="wheel-buttons">
+            <button id="spin-roulette" class="big-btn">Draai het wiel</button>
+            <button id="auto-wheel" class="hidden"></button>
+          </div>
           <p id="roulette-result" class="roulette-result"></p>
-          <p class="hint">Valt de bal op de nul, dan geeft het huis je altijd 1 juweel. Eén getal raden geeft ook een juweel.</p>
+          <p class="hint">Elke spin betaalt altijd uit: het vak waar de bal valt bepaalt de beloning.
+          Spins komen vanzelf binnen, en elke jackpot geeft er één extra. De nul geeft een juweel.</p>
         </div>
+        <div class="roulette-side" id="jeton-panel"></div>
       </div>
     </section>
 
@@ -84,6 +90,7 @@
           <b>Cash-out</b>: vanaf 250 niveaus wissel je je run in voor chips.<br>
           <b>VIP-lounge</b>: vanaf 5000 verdiende chips ruil je die in voor goudstaven.<br>
           <b>Juwelen</b>: zeldzaam, blijven altijd, versterken één winlijn.<br>
+          <b>Roulettewiel</b>: gratis spins met vaste beloningen; jetons kopen grotere en sterkere vakken.<br>
           <b>Offline</b>: je automaat draait door (mediaan van je laatste 10 spins), standaard tot 4 uur.</p>
           <button id="reset" class="danger">Alles wissen</button></div>
       </div>
