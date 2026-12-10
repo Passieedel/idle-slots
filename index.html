@@ -25,11 +25,12 @@
     <button class="tab" data-tab="kaarten">🃏 Kaarten</button>
     <button class="tab" id="tab-roulette" data-tab="roulette">🎡 Roulette</button>
     <button class="tab" id="tab-chips" data-tab="chips">🟡 Cash-out</button>
+    <button class="tab" id="tab-toernooien" data-tab="toernooien">🏆 Toernooien</button>
     <button class="tab" data-tab="vip">👑 VIP &amp; kluis</button>
     <button class="tab" data-tab="info">📜 Uitbetalingen</button>
   </nav>
 
-  <div class="boosts"><span id="turbo" class="boost hidden"></span><span id="chipbonus" class="boost chip"></span></div>
+  <div class="boosts"><span id="turbo" class="boost hidden"></span><span id="chipbonus" class="boost chip"></span><span id="tourney-badge" class="boost tourney"></span></div>
   <div class="meter"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
 
   <main>
@@ -38,6 +39,7 @@
         <div class="machine">
           <div class="marquee">★ ★ ★ JACKPOT ★ ★ ★</div>
           <div id="grid" class="grid"></div>
+          <button id="hendel" class="hendel hidden">🕹️ Trek aan de hendel</button>
           <button id="buy-row" class="buy-row"></button>
         </div>
         <aside class="side">
@@ -77,6 +79,7 @@
     </section>
 
     <section id="panel-chips" class="panel"><div id="chips-panel"></div></section>
+    <section id="panel-toernooien" class="panel"><div id="tourney-panel"></div></section>
     <section id="panel-vip" class="panel"><div id="vip-panel"></div></section>
 
     <section id="panel-info" class="panel">
@@ -91,6 +94,7 @@
           <b>VIP-lounge</b>: vanaf 5000 verdiende chips ruil je die in voor goudstaven.<br>
           <b>Juwelen</b>: zeldzaam, blijven altijd, versterken één winlijn.<br>
           <b>Roulettewiel</b>: gratis spins met vaste beloningen; jetons kopen grotere en sterkere vakken.<br>
+          <b>Toernooien</b>: runs met een handicap voor blijvende beloningen en meer chips.<br>
           <b>Offline</b>: je automaat draait door (mediaan van je laatste 10 spins), standaard tot 4 uur.</p>
           <button id="reset" class="danger">Alles wissen</button></div>
       </div>
