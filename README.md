@@ -32,6 +32,10 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
 Een joker telt als het symbool dat de beste combo maakt. Drie of meer loten in één spin, over al je winlijnen samen, geven 5 free spins
 (+3 per extra lot) met winst ×3. Met chips koop je meer jokers, meer loten en een sterkere bonusronde.
 
+**Erelijst**: 11 mijlpalen met elk 4 of 5 treden (spins, munten, niveaus in één run, jackpots, album, roulettespins, free-spinrondes,
+cash-outs, VIP-bezoeken, beste edelsteen en gehaalde toernooien). Elke trede geeft een kleine bonus die altijd blijft: inkomen, chips,
+kaartpunten, wielbeloningen, geluk of free-spinwinst.
+
 Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 4 uur.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE` en `TRAITS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS` en `ACHIEVEMENTS` bovenaan `game.js`.
