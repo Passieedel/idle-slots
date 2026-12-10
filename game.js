@@ -105,6 +105,7 @@ const CHIP_SHOP = [
   { id: 'schudder', name: 'Kaartenschudder',desc: 'Kaartmeter vult ×1,25 sneller per niveau',          cost: (l) => 5 * Math.pow(3, l) },
   { id: 'tafel',    name: 'Roulettetafel',  desc: 'Roulettespins komen 10% sneller per niveau',        cost: (l) => 5 * Math.pow(3, l) },
   { id: 'nacht',    name: 'Nachtdienst',    desc: '+2 uur maximale offline-tijd per niveau',           cost: (l) => 4 * Math.pow(2, l) },
+  { id: 'keuze',    name: 'Kiesbare kaarten', desc: 'Kies bij elke trekking uit 1 kaart meer per niveau', cost: (l) => 8 * Math.pow(4, l), max: 2 },
   { id: 'pers',     name: 'Chipspers',      desc: 'Chips bij cash-out ×1,2 per niveau',               cost: (l) => 10 * Math.pow(5, l) },
   { id: 'joker',    name: 'Jokers in het deck', desc: 'Jokerkans +0,5% per rol per niveau',             cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'lot',      name: 'Loterijbriefjes', desc: 'Kans op een gratis lot +0,5% per rol per niveau',   cost: (l) => 4 * Math.pow(3, l), max: 6 },
@@ -284,7 +285,12 @@ function freshRun(s) {
     rows: [{ cells: Array(1 + extra).fill(1), gold: Array(1 + extra).fill(0) }], // per rol het niveau en hoe vaak verguld
     speedLvl: s ? 1 : 0, // de allereerste run begin je met de hendel; na een cash-out staat de automaat aan
     luckLvl: 0,
-    cards: [],           // getrokken kaarten deze run: index 0..51
+    cards: [],           // je hand in deze ronde door het deck: 0..51, vanaf 52 pechkaarten
+    rounds: 0,           // hoe vaak je deze run het hele deck rond bent
+    suitStack: [0, 0, 0, 0], // opgestapelde kleureffecten van eerdere rondes
+    drawsRun: 0,         // trekkingen deze run (bepaalt hoe duur de volgende is)
+    pendingDraws: 0,
+    offer: null,
     meter: 0,
     chipBonus: 0,        // chipbonus van het wiel, geldt voor de volgende cash-out
   };
@@ -340,6 +346,7 @@ function newState() {
     tourney: null, tourneys: {}, // actief toernooi en per toernooi { best, done }
     stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, bestMoney: 0, bestLevels: 0 },
     ach: {},
+    framed: {}, frames: 0, // ingelijste kaarten (blijvend) en lijsten die je nog mag gebruiken
     daily: { last: '', streak: 0 }, // dagelijkse bonus: laatste ophaaldag (lokale datum) en reeks              // erelijst: per mijlpaal het aantal behaalde treden
     lastRolls: [],
     lastSeen: Date.now(),
@@ -373,12 +380,27 @@ const inT = (id) => state.tourney === id;                         // speel je nu
 const hasT = (id) => !!(state.tourneys[id] && state.tourneys[id].done); // heb je de beloning?
 const cardSuit = (c) => Math.floor(c / 13);
 const cardRank = (c) => (c % 13) + 2; // 2..14
-const cardLabel = (c) => RANKS[c % 13] + SUITS[cardSuit(c)].icon;
+const PECH = 52; // kaart-id's vanaf 52 zijn pechkaarten
+const cardLabel = (c) => (c >= PECH ? '☠️ Pech' : RANKS[c % 13] + SUITS[cardSuit(c)].icon);
+const handCards = () => state.cards.filter((c) => c < PECH);
+const pechInHand = () => state.cards.filter((c) => c >= PECH).length;
+// Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij
+const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * 2;
+const deckSize = () => 52 + pechInDeck();
+const choiceCount = () => 1 + lvl(state.fshop, 'keuze');
+const framedCount = () => Object.values(state.framed || {}).reduce((a, n) => a + n, 0);
 
-function suitSum(suit) {
+// Kleureffect: je hand van deze ronde (volle kleur ×2), plus wat eerdere rondes in deze run opstapelden,
+// plus ingelijste kaarten (blijvend)
+function handSuitSum(suit) {
   let sum = 0, n = 0;
-  for (const c of state.cards) if (cardSuit(c) === suit) { sum += cardRank(c); n++; }
-  return n === 13 ? sum * 2 : sum; // volle kleur: effect dubbel
+  for (const c of state.cards) if (c < PECH && cardSuit(c) === suit) { sum += cardRank(c); n++; }
+  return n === 13 ? sum * 2 : sum;
+}
+function suitSum(suit) {
+  let framed = 0;
+  for (const [c, n] of Object.entries(state.framed || {})) if (cardSuit(+c) === suit) framed += cardRank(+c) * n;
+  return handSuitSum(suit) + ((state.suitStack && state.suitStack[suit]) || 0) + framed;
 }
 
 // ===========================================================================
@@ -427,7 +449,9 @@ function globalMult() {
   return Math.pow(1.5, lvl(state.fshop, 'huis'))
     * Math.pow(3, lvl(state.vault, 'gouden'))
     * (1 + 0.04 * suitSum(0))
-    * bestHand(state.cards).mult
+    * bestHand(handCards()).mult
+    * (1 + 0.25 * (state.rounds || 0))           // elke volle ronde door het deck in deze run
+    * Math.pow(0.8, pechInHand())                 // pechkaarten in je hand
     * (1 + albumPer * state.album.length)
     * (Date.now() < state.turboUntil ? turboMult() : 1)
     * (inT('huis') ? 0.01 : 1)
@@ -672,27 +696,84 @@ function addMeterRaw(pts) {
   if (inT('mouw')) return;
   state.meter += pts;
   let guard = 0;
-  while (state.cards.length < 52 && state.meter >= CONFIG.cardNeed(state.cards.length) && guard++ < 60) {
-    state.meter -= CONFIG.cardNeed(state.cards.length);
-    drawCard();
+  while (state.meter >= CONFIG.cardNeed(state.drawsRun || 0) && guard++ < 60) {
+    state.meter -= CONFIG.cardNeed(state.drawsRun || 0);
+    state.drawsRun = (state.drawsRun || 0) + 1;
+    state.pendingDraws = (state.pendingDraws || 0) + 1;
   }
-  if (state.cards.length >= 52) state.meter = 0;
+  processDraws();
 }
 
-function drawCard() {
+function deckLeft() {
+  const inHand = new Set(state.cards);
   const left = [];
-  for (let c = 0; c < 52; c++) if (!state.cards.includes(c)) left.push(c);
-  if (!left.length) return;
-  const before = bestHand(state.cards);
-  const c = left[Math.floor(Math.random() * left.length)];
+  for (let c = 0; c < deckSize(); c++) if (!inHand.has(c)) left.push(c);
+  return left;
+}
+// Trekkingen afhandelen: met 1 keuze direct, anders een aanbod waaruit je kiest
+function processDraws() {
+  let guard = 0;
+  while ((state.pendingDraws || 0) > 0 && !state.offer && guard++ < 60) {
+    const left = deckLeft();
+    const k = Math.min(choiceCount(), left.length);
+    const pick = [];
+    while (pick.length < k) { const c = left.splice(Math.floor(Math.random() * left.length), 1)[0]; pick.push(c); }
+    state.pendingDraws--;
+    if (k === 1 || pick.every((c) => c >= PECH)) takeCard(pick[0]);
+    else { state.offer = pick; state.offerAt = Date.now(); renderOffer(); }
+  }
+}
+function chooseCard(c) {
+  if (!state.offer || !state.offer.includes(c)) return;
+  state.offer = null;
+  takeCard(c);
+  processDraws();
+  renderOffer();
+  save();
+}
+function takeCard(c) {
+  const before = bestHand(handCards());
   state.cards.push(c);
-  const isNew = !state.album.includes(c);
-  if (isNew) state.album.push(c);
-  const after = bestHand(state.cards);
-  let msg = `Kaart getrokken: ${cardLabel(c)}${isNew ? ' (nieuw in je album)' : ''}`;
-  if (after.mult > before.mult) msg += ` · Je hand is nu ${after.name} ×${after.mult}`;
+  let msg;
+  if (c >= PECH) msg = 'Pechkaart getrokken: inkomen ×0,8 tot het deck rond is';
+  else {
+    const isNew = !state.album.includes(c);
+    if (isNew) state.album.push(c);
+    const after = bestHand(handCards());
+    msg = `Kaart getrokken: ${cardLabel(c)}${isNew ? ' (nieuw in je album)' : ''}`;
+    if (after.mult > before.mult) msg += ` · Je hand is nu ${after.name} ×${after.mult}`;
+  }
+  if (deckLeft().length === 0) {
+    // ronde rond: effecten van deze hand stapelen op, de kaarten gaan terug in het deck
+    state.suitStack = [0, 1, 2, 3].map((s) => ((state.suitStack && state.suitStack[s]) || 0) + handSuitSum(s));
+    state.rounds = (state.rounds || 0) + 1;
+    state.cards = [];
+    msg = `🃏 Deck rond (ronde ${state.rounds})! Kleureffecten stapelen op, inkomen +25%. Bij je cash-out mag je een kaart inlijsten.`
+      + (pechInDeck() ? ` Er zitten nu ${pechInDeck()} pechkaarten in het deck.` : '');
+  }
   flash(msg);
   if (tab === 'kaarten') renderCards();
+}
+function frameCard(c) {
+  if (!(state.frames > 0) || c >= PECH || !state.album.includes(c)) return;
+  state.frames--;
+  state.framed[c] = (state.framed[c] || 0) + 1;
+  save(); renderCards();
+  flash(`🖼️ ${cardLabel(c)} ingelijst: blijvend effect`);
+}
+function renderOffer() {
+  const el = $('offer');
+  if (!el) return;
+  if (!state.offer) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="offer-title">Kies een kaart${state.pendingDraws ? ` (nog ${state.pendingDraws} te trekken)` : ''}</div><div class="offer-cards">`
+    + state.offer.map((c) => {
+      const red = c < PECH && SUITS[cardSuit(c)].red;
+      const r = c < PECH ? cardRank(c) : 0;
+      const effect = c >= PECH ? 'inkomen ×0,8' : [`inkomen +${4 * r}%`, `+${(0.1 * r).toFixed(1).replace('.', ',')} geluk`, `spins ${r}% sneller`, `kaartmeter +${3 * r}%`][cardSuit(c)];
+      return `<button class="pcard have big ${red ? 'red' : ''}" data-card="${c}">${cardLabel(c)}<small>${effect}</small></button>`;
+    }).join('') + '</div>';
+  el.querySelectorAll('button[data-card]').forEach((b) => b.addEventListener('click', () => chooseCard(+b.dataset.card)));
 }
 
 // ===========================================================================
@@ -891,7 +972,8 @@ function cashout() {
   state.chipsThisVip += f;
   state.stats.cashouts++;
   let extra = '';
-  if (hasT('huis')) { state.jewels += 1; extra = ' en 1 juweel'; }
+  if (state.rounds > 0) { state.frames = (state.frames || 0) + state.rounds; extra += ` en ${state.rounds} lijst${state.rounds > 1 ? 'en' : ''} om een kaart in te lijsten`; }
+  if (hasT('huis')) { state.jewels += 1; extra += ' en 1 juweel'; }
   state.tourney = null;
   newRun();
   save(); render(); scheduleSpin();
@@ -1120,10 +1202,10 @@ function grantReward(id, n) {
       state.money += v; return `+${fmt(v)} munten`;
     }
     case 'kaart': {
-      if (state.cards.length >= 52) { const v = Math.max(25, incomePerSec()) * 45 * s; state.money += v; return `deck is vol, dus +${fmt(v)} munten`; }
-      const before = state.cards.length;
-      addMeterRaw(CONFIG.cardNeed(state.cards.length) * 0.2 * s);
-      return `kaartmeter +${Math.round(20 * s)}%` + (state.cards.length > before ? ` (${state.cards.length - before} kaart${state.cards.length - before > 1 ? 'en' : ''})` : '');
+      const before = state.drawsRun || 0;
+      addMeterRaw(CONFIG.cardNeed(before) * 0.2 * s);
+      const got = (state.drawsRun || 0) - before;
+      return `kaartmeter +${Math.round(20 * s)}%` + (got ? ` (${got} trekking${got > 1 ? 'en' : ''})` : '');
     }
     case 'jetons': {
       const v = Math.max(1, Math.floor(3 * s));
@@ -1221,6 +1303,7 @@ function render() {
   if (tab === 'vip') renderVip();
   if (tab === 'toernooien') renderTourneys();
   if (tab === 'smederij') renderForge();
+  renderOffer();
   if (tab === 'erelijst') renderAch();
   if (tab === 'dagelijks') renderDaily();
   updateUI();
@@ -1312,26 +1395,33 @@ function showRowResult(r, syms, combo, win) {
 }
 
 function renderCards() {
-  const hand = bestHand(state.cards);
+  const hand = bestHand(handCards());
   const drawn = new Set(state.cards);
   const album = new Set(state.album);
-  let html = `<div class="hand-box"><div>Beste pokerhand van je getrokken kaarten</div>
-    <div class="hand-name">${hand.name} <span>×${hand.mult} inkomen</span></div></div><div class="deck">`;
+  let html = `<div class="hand-box"><div>Beste pokerhand in je hand</div>
+    <div class="hand-name">${hand.name} <span>×${hand.mult} inkomen</span></div>
+    <div class="desc">Ronde ${(state.rounds || 0) + 1} door het deck · ${deckLeft().length} kaarten over${pechInDeck() ? ` (waarvan ${pechInDeck() - pechInHand()} pech)` : ''}${state.rounds ? ` · rondebonus ×${(1 + 0.25 * state.rounds).toFixed(2)}` : ''}${pechInHand() ? ` · ${pechInHand()} pechkaart${pechInHand() > 1 ? 'en' : ''} in je hand` : ''}</div></div>`;
+  if (state.frames > 0) html += `<p class="hint frame-hint">🖼️ Je hebt ${state.frames} lijst${state.frames > 1 ? 'en' : ''}. Klik een kaart uit je album om hem in te lijsten: zijn kleureffect geldt dan altijd.</p>`;
+  html += '<div class="deck">';
   SUITS.forEach((s, si) => {
     html += `<div class="suit-row"><div class="suit-head ${s.red ? 'red' : ''}">${s.icon} ${s.name}<small>${s.desc}, nu ${suitSum(si)}</small></div><div class="suit-cards">`;
     for (let k = 0; k < 13; k++) {
       const c = si * 13 + k;
       const cls = drawn.has(c) ? 'have' : album.has(c) ? 'album' : '';
-      html += `<div class="pcard ${cls} ${s.red ? 'red' : ''}">${RANKS[k]}<br>${s.icon}</div>`;
+      const fr = (state.framed || {})[c] || 0;
+      const canFrame = state.frames > 0 && album.has(c);
+      html += `<div class="pcard ${cls} ${s.red ? 'red' : ''} ${fr ? 'framed' : ''} ${canFrame ? 'frameable' : ''}" ${canFrame ? `data-frame="${c}"` : ''} title="${fr ? `${fr}× ingelijst` : ''}">${RANKS[k]}<br>${s.icon}${fr ? `<i>${fr}</i>` : ''}</div>`;
     }
     html += '</div></div>';
   });
-  html += `</div><p class="hint">Elke keer dat je een rol verguldt, vult de kaartmeter. Elke volle meter trekt een kaart uit het deck van 52.
-    Een volle kleur verdubbelt het effect van die kleur. Kaarten gaan weg bij een cash-out, maar elke kaart die je ooit trok
-    staat in je album (dof) en geeft blijvend +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% inkomen.
-    Album: ${state.album.length}/52.</p>
+  html += `</div><p class="hint">Elke keer dat je een rol verguldt, vult de kaartmeter. Een volle meter geeft een trekking${choiceCount() > 1 ? `: je kiest uit ${choiceCount()} kaarten` : ''}.
+    Een volle kleur in je hand verdubbelt het effect van die kleur. Heb je het hele deck getrokken, dan gaan de kaarten terug en stapelen hun effecten op
+    (+25% inkomen per ronde). Vanaf de derde ronde komen er pechkaarten in het deck. Bij je cash-out krijg je per ronde een lijst:
+    een ingelijste kaart werkt altijd. Elke kaart die je ooit trok staat in je album en geeft blijvend +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% inkomen.
+    Album: ${state.album.length}/52 · ingelijst: ${framedCount()}.</p>
     <table class="paytable">${HANDS.slice().reverse().map((h) => `<tr><td>${h.name}</td><td>×${h.mult}</td></tr>`).join('')}</table>`;
   $('cards').innerHTML = html;
+  $('cards').querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => frameCard(+el.dataset.frame)));
 }
 
 function buildWheel() {
@@ -1561,10 +1651,11 @@ function updateUI() {
   $('luck-btn').disabled = state.money < CONFIG.luckCost(state.luckLvl);
 
   // kaartmeter
-  const need = CONFIG.cardNeed(state.cards.length);
-  const pct = state.cards.length >= 52 ? 100 : Math.min(100, (state.meter / need) * 100);
+  const need = CONFIG.cardNeed(state.drawsRun || 0);
+  const pct = Math.min(100, (state.meter / need) * 100);
   $('meter-fill').style.width = pct + '%';
-  $('meter-text').textContent = state.cards.length >= 52 ? 'Deck compleet!' : `Kaartmeter ${fmt(state.meter)} / ${fmt(need)} · ${state.cards.length}/52 kaarten · ${bestHand(state.cards).name}`;
+  $('meter-text').textContent = `Kaartmeter ${fmt(state.meter)} / ${fmt(need)} · hand ${state.cards.length}/${deckSize()}${state.rounds ? ` · ronde ${state.rounds + 1}` : ''} · ${bestHand(handCards()).name}${state.offer ? ' · kies een kaart!' : ''}`;
+  if (state.offer && Date.now() - (state.offerAt || 0) > 30000) chooseCard(state.offer[Math.floor(Math.random() * state.offer.length)]); // na 30 s kiest de croupier
 
   // cash-out hint
   const f = chipsOnCashout();
