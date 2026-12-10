@@ -125,6 +125,10 @@ const TOURNEYS = [
     reward: 'Elke cash-out geeft 1 juweel' },
   { id: 'pech',    name: 'Pechavond',         rule: 'Zeldzame symbolen vallen veel minder vaak',       unlock: { vips: 2 }, goal: 300,
     reward: '+10 gelukspunten op alle winlijnen' },
+  { id: 'slak',    name: 'Slakkengang',       rule: 'De automaat draait 4× zo traag',                  unlock: { cashouts: 20 }, goal: 250,
+    reward: 'De automaat draait blijvend 15% sneller' },
+  { id: 'kaal2',   name: 'Zonder sieraden',   rule: 'Je juwelen werken niet',                          unlock: { vips: 3 }, goal: 300,
+    reward: 'Alle juweeleffecten blijvend ×1,5' },
 ];
 const TOURNEY_BONUS_PER_LEVEL = 0.001; // +0,1% chips per niveau boven de 100 van je beste toernooiscore
 
@@ -304,12 +308,12 @@ function globalMult() {
 }
 
 function spinInterval() {
-  const base = CONFIG.speedInterval(state.speedLvl) * Math.pow(0.99, suitSum(2));
-  return Math.max(CONFIG.minInterval, base);
+  const base = CONFIG.speedInterval(state.speedLvl) * Math.pow(0.99, suitSum(2)) * (hasT('slak') ? 0.85 : 1);
+  return Math.max(CONFIG.minInterval * (hasT('slak') ? 0.85 : 1), base) * (inT('slak') ? 4 : 1);
 }
 
 function rowWeights(r) {
-  const sock = state.sockets[r];
+  const sock = activeSocket(r);
   // Gelukspunten met afnemende meeropbrengst: geluk loopt van 1 naar maximaal 3.
   const pts = state.luckLvl + 0.1 * suitSum(1) + (sock && sock.type === 'saffier' ? 3 * sock.lvl : 0) + (hasT('pech') ? 10 : 0);
   const luck = 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
@@ -317,8 +321,15 @@ function rowWeights(r) {
   return CONFIG.symbols.map((s, i) => s.weight * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
 }
 
-function jewelMult(r, type) {
+// Socket zoals hij nu werkt: uit in Zonder sieraden, ×1,5 sterker na die beloning
+function activeSocket(r) {
   const s = state.sockets[r];
+  if (!s || inT('kaal2')) return null;
+  return hasT('kaal2') ? { type: s.type, lvl: s.lvl * 1.5 } : s;
+}
+
+function jewelMult(r, type) {
+  const s = activeSocket(r);
   if (!s || s.type !== type) return 1;
   return type === 'robijn' ? 1 + s.lvl : 1 + 0.5 * s.lvl;
 }

@@ -17,9 +17,9 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    Na 15 jeton-upgrades kun je naar een **nieuwe tafel**: upgrades resetten, alle wielbeloningen ×4.
 4. **Cash-out**: vanaf 250 niveaus wissel je je run in voor **chips**. Chips koop je upgrades mee in de chip-winkel.
 5. **VIP-lounge**: vanaf 5000 verdiende chips ruil je chips en chip-winkel in voor **goudstaven** voor de kluis.
-6. **Toernooien**: na je eerste cash-out opent het eerste toernooi, daarna één voor één bij 2, 3, 5, 8 en 12 cash-outs
-   en bij je eerste en tweede VIP-bezoek. Een toernooi is een run met een handicap (geen combo's, geen wiel, één winlijn, geen kaarten,
-   alles ×10 duurder, alleen handmatig spinnen, inkomen ×0,01 of pech met zeldzame symbolen). Je score is het hoogste totaal aan niveaus.
+6. **Toernooien**: na je eerste cash-out opent het eerste toernooi, daarna één voor één bij 2, 3, 5, 8 12 en 20 cash-outs
+   en bij je eerste, tweede en derde VIP-bezoek. Een toernooi is een run met een handicap (geen combo's, geen wiel, één winlijn, geen kaarten,
+   alles ×10 duurder, alleen handmatig spinnen, inkomen ×0,01, pech met zeldzame symbolen, een 4× tragere automaat of juwelen die niet werken). Je score is het hoogste totaal aan niveaus.
    Haal je het doel, dan krijg je eenmalig een blijvende beloning. Elk niveau boven de 100 in je beste score geeft blijvend +0,1% chips.
    Een cash-out of "Toernooi stoppen" beëindigt het toernooi.
 7. **Juwelen**: zeldzaam (jackpots, roulette). Zet per winlijn een robijn (winst), saffier (geluk) of smaragd (kaartpunten).
