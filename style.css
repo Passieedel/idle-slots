@@ -239,3 +239,8 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .rung.done { opacity: .6; }
 .rung.next { border-color: #ffd34d; box-shadow: 0 0 8px #ffd34d55; }
 .rung.locked { opacity: .45; }
+
+.spec-grid { margin-bottom: 14px; }
+.tcard.spec { cursor: pointer; }
+.tcard.spec.locked { cursor: default; }
+.tcard.spec.off { opacity: .55; border-style: dashed; }

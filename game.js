@@ -242,6 +242,23 @@ const EVENTS = [
 ];
 const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casinoweekend', desc: 'Alle wielbeloningen ×2 en chips bij cash-out +20%' };
 
+// Casinokaarten: speciale kaarten die in je deck komen zodra je ze vrijspeelt. Ze hebben een trigger:
+// bij trekken, zolang ze in je hand zitten, bij vergulden, bij een grote combo of per minuut.
+const SPECIALS = [
+  { id: 'croupier', icon: '🎩', name: 'Croupier',      desc: 'Bij trekken: +2 roulettespins',                        unlock: { stat: 'cashouts', n: 1, what: 'cash-out' } },
+  { id: 'fiche',    icon: '🪙', name: 'Fiche',         desc: 'Bij trekken: munten voor 60 seconden inkomen',         unlock: { stat: 'cashouts', n: 2, what: 'cash-outs' } },
+  { id: 'zeven',    icon: '7️⃣', name: 'Zevenjager',    desc: 'In je hand: 7️⃣ is 3× zoveel waard',                   unlock: { stat: 'jackpots', n: 3, what: 'jackpots' } },
+  { id: 'goudvink', icon: '🐦', name: 'Goudvink',      desc: 'In je hand: vergulden geeft 2× kaartpunten',            unlock: { stat: 'gilds', n: 25, what: 'keer vergulden' } },
+  { id: 'pitboss',  icon: '🕴️', name: 'Pitboss',       desc: 'Per minuut in je hand: +2% inkomen, tot +40%',          unlock: { stat: 'cashouts', n: 5, what: 'cash-outs' } },
+  { id: 'huisregel',icon: '🏠', name: 'Huisregel',     desc: 'Bij een full house of beter: kaartmeter +10% van een trekking', unlock: { stat: 'cashouts', n: 8, what: 'cash-outs' } },
+  { id: 'wild',     icon: '🤡', name: 'Wildcard',      desc: 'In je hand: jokerkans +1% per rol',                    unlock: { stat: 'freeRounds', n: 3, what: 'free-spinrondes' } },
+  { id: 'loten',    icon: '🎫', name: 'Lotenkoning',   desc: 'In je hand: kans op een gratis lot +1% per rol',       unlock: { stat: 'freeRounds', n: 10, what: 'free-spinrondes' } },
+  { id: 'stapel',   icon: '🟡', name: 'Chipstapel',    desc: 'In je hand: chips bij cash-out +15%',                  unlock: { stat: 'cashouts', n: 12, what: 'cash-outs' } },
+  { id: 'gulle',    icon: '🤲', name: 'Gulle deler',   desc: 'Bij trekken: je volgende 3 trekkingen kies je uit 1 kaart meer', unlock: { stat: 'cashouts', n: 20, what: 'cash-outs' } },
+  { id: 'sleutel',  icon: '🗝️', name: 'Kluissleutel',  desc: 'Gaat het deck rond met deze kaart in je hand: +1 goudstaaf', unlock: { stat: 'vips', n: 1, what: 'keer omsmelten' } },
+  { id: 'tafelgeld',icon: '🎰', name: 'Tafelgeld',     desc: 'Bij trekken: 3 free spins met winst ×3',               unlock: { stat: 'vips', n: 2, what: 'keer omsmelten' } },
+];
+
 const TOURNEY_BONUS_PER_DRAW = 0.01; // +1% chips per trekking boven de 5 van je beste toernooiscore
 
 const SUITS = [
@@ -309,6 +326,8 @@ function freshRun(s) {
     drawsRun: 0,         // trekkingen deze run (bepaalt hoe duur de volgende is)
     pendingDraws: 0,
     offer: null,
+    extraChoice: 0,      // Gulle deler: zoveel trekkingen met 1 keuze extra
+    pitSec: 0,           // Pitboss: seconden in je hand
     meter: 0,
     chipBonus: 0,        // chipbonus van het wiel, geldt voor de volgende cash-out
   };
@@ -332,7 +351,7 @@ function gild(r, c, quiet = false) {
   while (row.gold.length < row.cells.length) row.gold.push(0);
   row.gold[c]++;
   state.stats.gilds = (state.stats.gilds || 0) + 1;
-  addMeter(CONFIG.goldPts * jewelMult(r, 'smaragd'));
+  addMeter(CONFIG.goldPts * jewelMult(r, 'smaragd') * (inHand('goudvink') ? 2 : 1));
   if (!quiet) { save(); render(); flash(`✨ Rol ${gIndex(r, c) + 1} verguld: ×${CONFIG.goldMult}`); }
   return true;
 }
@@ -398,21 +417,34 @@ const inT = (id) => state.tourney === id;                         // speel je nu
 const hasT = (id) => !!(state.tourneys[id] && state.tourneys[id].done); // heb je de beloning?
 const cardSuit = (c) => Math.floor(c / 13);
 const cardRank = (c) => (c % 13) + 2; // 2..14
-const PECH = 52; // kaart-id's vanaf 52 zijn pechkaarten
-const cardLabel = (c) => (c >= PECH ? '☠️ Pech' : RANKS[c % 13] + SUITS[cardSuit(c)].icon);
-const handCards = () => state.cards.filter((c) => c < PECH);
-const pechInHand = () => state.cards.filter((c) => c >= PECH).length;
+// Kaart-id's: 0..51 gewone kaarten, vanaf 100 pechkaarten, vanaf 200 casinokaarten (index in SPECIALS)
+const PECH = 100, SPEC = 200;
+const isPech = (c) => c >= PECH && c < SPEC;
+const isSpec = (c) => c >= SPEC;
+const isNormal = (c) => c < 52;
+const specOf = (c) => SPECIALS[c - SPEC];
+const cardLabel = (c) => (isPech(c) ? '☠️ Pech' : isSpec(c) ? `${specOf(c).icon} ${specOf(c).name}` : RANKS[c % 13] + SUITS[cardSuit(c)].icon);
+const handCards = () => state.cards.filter(isNormal);
+const pechInHand = () => state.cards.filter(isPech).length;
+const inHand = (id) => state.cards.includes(SPEC + SPECIALS.findIndex((x) => x.id === id));
 // Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij
 const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * 2;
-const deckSize = () => 52 + pechInDeck();
-const choiceCount = () => 1 + (hasRung('keuze2') ? 1 : 0) + (hasRung('keuze3') ? 1 : 0);
+const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
+const specsInDeck = () => SPECIALS.map((sp, i) => SPEC + i).filter((c) => specUnlocked(specOf(c)) && !(state.specOff || {})[specOf(c).id]);
+function deckIds() {
+  const ids = Array.from({ length: 52 }, (_, i) => i).concat(specsInDeck());
+  for (let k = 0; k < pechInDeck(); k++) ids.push(PECH + k);
+  return ids;
+}
+const deckSize = () => deckIds().length;
+const choiceCount = () => 1 + (hasRung('keuze2') ? 1 : 0) + (hasRung('keuze3') ? 1 : 0) + ((state.extraChoice || 0) > 0 ? 1 : 0);
 const framedCount = () => Object.values(state.framed || {}).reduce((a, n) => a + n, 0);
 
 // Kleureffect: je hand van deze ronde (volle kleur ×2), plus wat eerdere rondes in deze run opstapelden,
 // plus ingelijste kaarten (blijvend)
 function handSuitSum(suit) {
   let sum = 0, n = 0;
-  for (const c of state.cards) if (c < PECH && cardSuit(c) === suit) { sum += cardRank(c); n++; }
+  for (const c of state.cards) if (isNormal(c) && cardSuit(c) === suit) { sum += cardRank(c); n++; }
   return n === 13 ? sum * 2 : sum;
 }
 function suitSum(suit) {
@@ -476,6 +508,7 @@ function globalMult() {
     * (inT('huis') ? 0.01 : 1)
     * (1 + traitSum('munt'))
     * (1 + achBoost('inkomen'))
+    * (1 + pitBonus())
     * (eventOn('gouden') ? 1.5 : 1);
 }
 
@@ -528,7 +561,7 @@ function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet'))
-    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')) * (1 + achBoost('chips')) * (eventOn('weekend') ? 1.2 : 1));
+    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')) * (1 + achBoost('chips')) * (eventOn('weekend') ? 1.2 : 1) * (inHand('stapel') ? 1.15 : 1));
 }
 
 function tourneyChipMult() {
@@ -546,8 +579,8 @@ function tourneyChipMult() {
 // Index 0..6 = gewone symbolen, JOKER en LOT zijn speciaal
 const NSYM = 7, JOKER = 7, LOT = 8;
 const symIcon = (i) => (i === JOKER ? CONFIG.special.joker.icon : i === LOT ? CONFIG.special.lot.icon : CONFIG.symbols[i].icon);
-const jokerChance = () => CONFIG.special.joker.chance(lvl(state.fshop, 'joker')) * (eventOn('joker') ? 2 : 1);
-const lotChance = () => CONFIG.special.lot.chance(lvl(state.fshop, 'lot')) * (eventOn('lot') ? 2 : 1);
+const jokerChance = () => CONFIG.special.joker.chance(lvl(state.fshop, 'joker')) * (eventOn('joker') ? 2 : 1) + (inHand('wild') ? 0.01 : 0);
+const lotChance = () => CONFIG.special.lot.chance(lvl(state.fshop, 'lot')) * (eventOn('lot') ? 2 : 1) + (inHand('loten') ? 0.01 : 0);
 function rollCell(w) {
   const x = Math.random();
   if (x < jokerChance()) return JOKER;
@@ -555,7 +588,7 @@ function rollCell(w) {
   return rollSymbol(w);
 }
 
-const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('kers') ? 5 : 1);
+const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('kers') ? 5 : 1) * (x === 6 && inHand('zeven') ? 3 : 1);
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -660,6 +693,7 @@ function resolveSpin(show, manual = false) {
     const win = base * comboMult * jewelMult(r, 'robijn') * gm
       * (r === 0 && hasT('bandiet') ? 10 : 1) * (manual && hasT('hendel') ? 3 : 1);
     total += win;
+    if (def.mult >= CONFIG.combos.vol.mult && inHand('huisregel')) addMeterRaw(0.1 * CONFIG.cardNeed(state.drawsRun || 0));
     if (combo.key === 'jackpot' || combo.key === 'mega') {
       const j = (combo.key === 'mega' ? 5 : 1) * (eventOn('juweel') ? 2 : 1);
       state.jewels += j;
@@ -723,11 +757,11 @@ function addMeterRaw(pts) {
 }
 
 function deckLeft() {
-  const inHand = new Set(state.cards);
-  const left = [];
-  for (let c = 0; c < deckSize(); c++) if (!inHand.has(c)) left.push(c);
-  return left;
+  const held = new Set(state.cards);
+  return deckIds().filter((c) => !held.has(c));
 }
+// Hoe graag de kaartlezer een kaart kiest: casinokaarten eerst, dan de hoogste gewone kaart, pech nooit
+const cardScore = (c) => (isPech(c) ? -1 : isSpec(c) ? 20 : cardRank(c));
 // Trekkingen afhandelen: met 1 keuze direct, anders een aanbod waaruit je kiest
 function processDraws() {
   let guard = 0;
@@ -737,8 +771,9 @@ function processDraws() {
     const pick = [];
     while (pick.length < k) { const c = left.splice(Math.floor(Math.random() * left.length), 1)[0]; pick.push(c); }
     state.pendingDraws--;
-    if (k === 1 || pick.every((c) => c >= PECH)) takeCard(pick[0]);
-    else if (hasRung('autokies')) takeCard(pick.reduce((a, c) => (c >= PECH ? a : a >= PECH || cardRank(c) > cardRank(a) ? c : a)));
+    if (state.extraChoice > 0) state.extraChoice--;
+    if (k === 1 || pick.every(isPech)) takeCard(pick[0]);
+    else if (hasRung('autokies')) takeCard(pick.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)));
     else { state.offer = pick; state.offerAt = Date.now(); renderOffer(); }
   }
 }
@@ -754,7 +789,8 @@ function takeCard(c) {
   const before = bestHand(handCards());
   state.cards.push(c);
   let msg;
-  if (c >= PECH) msg = 'Pechkaart getrokken: inkomen ×0,8 tot het deck rond is';
+  if (isPech(c)) msg = 'Pechkaart getrokken: inkomen ×0,8 tot het deck rond is';
+  else if (isSpec(c)) msg = `${cardLabel(c)}: ${onSpecialDraw(specOf(c).id)}`;
   else {
     const isNew = !state.album.includes(c);
     if (isNew) state.album.push(c);
@@ -765,16 +801,38 @@ function takeCard(c) {
   if (deckLeft().length === 0) {
     // ronde rond: effecten van deze hand stapelen op, de kaarten gaan terug in het deck
     state.suitStack = [0, 1, 2, 3].map((s) => ((state.suitStack && state.suitStack[s]) || 0) + handSuitSum(s));
+    const key = inHand('sleutel');
     state.rounds = (state.rounds || 0) + 1;
     state.cards = [];
+    state.pitSec = 0;
+    if (key) state.bars += 1;
     msg = `🃏 Deck rond (ronde ${state.rounds})! Kleureffecten stapelen op, inkomen +25%. Bij je cash-out mag je een kaart inlijsten.`
       + (pechInDeck() ? ` Er zitten nu ${pechInDeck()} pechkaarten in het deck.` : '');
   }
   flash(msg);
   if (tab === 'kaarten') renderCards();
 }
+// Trigger 'bij trekken' van casinokaarten; geeft de tekst voor de melding terug
+function onSpecialDraw(id) {
+  switch (id) {
+    case 'croupier': state.rouletteSpins = Math.min(rouletteCap() + 2, state.rouletteSpins + 2); return '+2 roulettespins';
+    case 'fiche': { const v = Math.max(50, incomePerSec() * 60); state.money += v; return `+${fmt(v)} munten`; }
+    case 'gulle': state.extraChoice = (state.extraChoice || 0) + 3; return 'je volgende 3 trekkingen kies je uit 1 kaart meer';
+    case 'tafelgeld':
+      if (!state.freeSpins) state.freeMult = 3; else state.freeMult = Math.max(state.freeMult, 3);
+      state.freeSpins += 3; scheduleSpin(); return '3 free spins';
+    default: return specOf(SPEC + SPECIALS.findIndex((x) => x.id === id)).desc;
+  }
+}
+const pitBonus = () => (inHand('pitboss') ? Math.min(0.4, 0.02 * Math.floor((state.pitSec || 0) / 60)) : 0);
+function toggleSpec(id) {
+  state.specOff = state.specOff || {};
+  state.specOff[id] = !state.specOff[id];
+  save(); renderCards();
+}
+
 function frameCard(c) {
-  if (!(state.frames > 0) || c >= PECH || !state.album.includes(c)) return;
+  if (!(state.frames > 0) || !isNormal(c) || !state.album.includes(c)) return;
   state.frames--;
   state.framed[c] = (state.framed[c] || 0) + 1;
   save(); renderCards();
@@ -787,9 +845,9 @@ function renderOffer() {
   el.classList.remove('hidden');
   el.innerHTML = `<div class="offer-title">Kies een kaart${state.pendingDraws ? ` (nog ${state.pendingDraws} te trekken)` : ''}</div><div class="offer-cards">`
     + state.offer.map((c) => {
-      const red = c < PECH && SUITS[cardSuit(c)].red;
-      const r = c < PECH ? cardRank(c) : 0;
-      const effect = c >= PECH ? 'inkomen ×0,8' : [`inkomen +${4 * r}%`, `+${(0.1 * r).toFixed(1).replace('.', ',')} geluk`, `spins ${r}% sneller`, `kaartmeter +${3 * r}%`][cardSuit(c)];
+      const red = isNormal(c) && SUITS[cardSuit(c)].red;
+      const r = isNormal(c) ? cardRank(c) : 0;
+      const effect = isPech(c) ? 'inkomen ×0,8' : isSpec(c) ? specOf(c).desc : [`inkomen +${4 * r}%`, `+${(0.1 * r).toFixed(1).replace('.', ',')} geluk`, `spins ${r}% sneller`, `kaartmeter +${3 * r}%`][cardSuit(c)];
       return `<button class="pcard have big ${red ? 'red' : ''}" data-card="${c}">${cardLabel(c)}<small>${effect}</small></button>`;
     }).join('') + '</div>';
   el.querySelectorAll('button[data-card]').forEach((b) => b.addEventListener('click', () => chooseCard(+b.dataset.card)));
@@ -1428,7 +1486,14 @@ function renderCards() {
     <div class="hand-name">${hand.name} <span>×${hand.mult} inkomen</span></div>
     <div class="desc">Ronde ${(state.rounds || 0) + 1} door het deck · ${deckLeft().length} kaarten over${pechInDeck() ? ` (waarvan ${pechInDeck() - pechInHand()} pech)` : ''}${state.rounds ? ` · rondebonus ×${(1 + 0.25 * state.rounds).toFixed(2)}` : ''}${pechInHand() ? ` · ${pechInHand()} pechkaart${pechInHand() > 1 ? 'en' : ''} in je hand` : ''}</div></div>`;
   if (state.frames > 0) html += `<p class="hint frame-hint">🖼️ Je hebt ${state.frames} lijst${state.frames > 1 ? 'en' : ''}. Klik een kaart uit je album om hem in te lijsten: zijn kleureffect geldt dan altijd.</p>`;
-  html += '<div class="deck">';
+  html += '<h3>Casinokaarten</h3><p class="hint">Speciale kaarten die in je deck komen zodra je ze vrijspeelt. Klik op een vrijgespeelde kaart om hem uit je deck te halen of terug te zetten.</p><div class="tgrid spec-grid">';
+  SPECIALS.forEach((sp, i) => {
+    const open = specUnlocked(sp), off = (state.specOff || {})[sp.id], held = state.cards.includes(SPEC + i);
+    html += `<div class="tcard spec ${open ? '' : 'locked'} ${held ? 'done' : ''} ${off ? 'off' : ''}" ${open ? `data-spec="${sp.id}"` : ''}>
+      <h4>${sp.icon} ${sp.name}${held ? ' · in je hand' : ''}</h4><div class="desc">${sp.desc}</div>
+      <div class="desc">${open ? (off ? 'Uit je deck' : 'In je deck') : `🔒 Na ${sp.unlock.n} ${sp.unlock.what} (nu ${state.stats[sp.unlock.stat] || 0})`}</div></div>`;
+  });
+  html += '</div><div class="deck">';
   SUITS.forEach((s, si) => {
     html += `<div class="suit-row"><div class="suit-head ${s.red ? 'red' : ''}">${s.icon} ${s.name}<small>${s.desc}, nu ${suitSum(si)}</small></div><div class="suit-cards">`;
     for (let k = 0; k < 13; k++) {
@@ -1448,6 +1513,7 @@ function renderCards() {
     <table class="paytable">${HANDS.slice().reverse().map((h) => `<tr><td>${h.name}</td><td>×${h.mult}</td></tr>`).join('')}</table>`;
   $('cards').innerHTML = html;
   $('cards').querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => frameCard(+el.dataset.frame)));
+  $('cards').querySelectorAll('[data-spec]').forEach((el) => el.addEventListener('click', () => toggleSpec(el.dataset.spec)));
 }
 
 function buildWheel() {
@@ -1653,7 +1719,11 @@ function renderPaytable() {
     .sort((a, b) => b.mult - a.mult).map((c) => `<tr><td>${c.name}</td><td>×${c.mult}</td></tr>`).join('');
 }
 
+let lastUI = Date.now();
 function updateUI() {
+  const now = Date.now();
+  if (inHand('pitboss')) state.pitSec = (state.pitSec || 0) + Math.min(5, (now - lastUI) / 1000);
+  lastUI = now;
   $('money').textContent = fmt(state.money);
   $('rate').textContent = fmt(incomePerSec());
   $('h-chips').textContent = fmt(state.chips);
@@ -1755,6 +1825,9 @@ function load() {
     if (!raw) return null;
     const s = Object.assign(newState(), JSON.parse(raw));
     s.stats = Object.assign(newState().stats, s.stats);
+    // oude pechkaart-id's (52..99) naar de nieuwe nummering
+    s.cards = (s.cards || []).map((c) => (c >= 52 && c < 100 ? c + 48 : c));
+    if (s.offer) s.offer = s.offer.map((c) => (c >= 52 && c < 100 ? c + 48 : c));
     migrateSockets(s);
     migrateRows(s);
     migrateGold(s);
