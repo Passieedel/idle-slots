@@ -10,9 +10,11 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    paar ×2, twee paar ×4, drie gelijk ×6, kleine straat ×8, grote straat ×20, full house ×30, carré ×77,
    jackpot ×777 en mega jackpot (vijf keer 7️⃣) ×7777. Niveaus kosten 12% meer per stuk. Een rol heeft een plafond (75, 150, 225 ...); daar verguld je hem zelf voor ×2 en kaartpunten.
    Je begint met zelf aan de hendel trekken; de eerste snelheidsupgrade zet de automaat aan.
-2. **Kaarten**: vergulden vult de kaartmeter. Een volle meter trekt een kaart uit een deck van 52.
-   Elke kleur geeft een eigen bonus, en de beste pokerhand van al je getrokken kaarten vermenigvuldigt je inkomen
-   (tot ×50 voor een royal flush). Elke kaart die je ooit trok, staat in je album en geeft blijvend inkomen.
+2. **Kaarten**: vergulden vult de kaartmeter; een volle meter geeft een trekking uit het deck van 52 in je hand. Met de chip-winkel
+   kies je later uit 2 of 3 kaarten. Elke kleur geeft een eigen bonus, een volle kleur telt dubbel, en de beste pokerhand in je hand
+   vermenigvuldigt je inkomen (tot ×50 voor een royal flush). Is het hele deck getrokken, dan gaan de kaarten terug, stapelen de
+   kleureffecten op en krijg je +25% inkomen per ronde; vanaf de derde ronde komen er pechkaarten (inkomen ×0,8) in het deck.
+   Bij je cash-out krijg je per ronde een lijst: een ingelijste kaart werkt altijd. Elke kaart die je ooit trok staat in je album.
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
