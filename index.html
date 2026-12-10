@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Idle Slots</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Idle Slots</h1>
+    <div class="money"><span id="money">0</span> <small>munten</small></div>
+    <div class="rate"><span id="rate">0</span> / sec</div>
+  </header>
+
+  <main>
+    <section class="machine">
+      <div id="grid" class="grid"></div>
+      <button id="buy-row" class="buy-row"></button>
+    </section>
+
+    <aside class="side">
+      <h2>Upgrades</h2>
+      <div id="globals"></div>
+
+      <h2>Uitbetalingen</h2>
+      <table class="paytable" id="paytable"></table>
+      <p class="hint">Rij-winst = som van de symbolen × combo-bonus × rij-niveau.</p>
+      <table class="paytable" id="combotable"></table>
+
+      <div class="footer-buttons">
+        <button id="reset" class="danger">Opnieuw beginnen</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="game.js"></script>
+</body>
+</html>
