@@ -20,6 +20,9 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    meer chips, dubbele kaartpunten bij vergulden), per minuut (Pitboss) of bij een full house of beter. Je kunt ze uit je deck halen.
    **Pechkaarten** (vanaf de 3e ronde door het deck, 2 per ronde) kun je uit je hand weggooien voor jetons (25, daarna steeds ×2 per run);
    ze komen die ronde niet terug. De **Gelukstalisman** in de chip-winkel haalt er 1 per ronde weg per niveau (max 2: geen pech meer).
+   **Smeltwinkel** (in de Smederij): elke keer omsmelten geeft 🔥 sintels (1 + vorm van de edelsteen). Daarmee koop je blijvend
+   extra winlijnen (tot 7), een goedkopere trekking, de Kaartschaar (gewone kaarten uit je deck knippen), meer sintels en
+   chip-ladder-treden die na omsmelten al openstaan.
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
@@ -54,4 +57,4 @@ dubbele jokers of loten, snellere roulette, kaartpunten ×2, dubbele juwelen of 
 
 Offline draait de automaat door: aantal spins × de mediaan van je laatste 10 spins, standaard tot 6 uur. Daarvoor moet de automaat aan staan.
 
-Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `LADDER`, `SPECIALS`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.
+Alle balansgetallen staan in `CONFIG`, `CHIP_SHOP`, `VAULT_SHOP`, `REWARDS`, `JETON_SHOP`, `HANDS`, `TOURNEYS`, `FORGE`, `TRAITS`, `LADDER`, `SMELT_SHOP`, `SPECIALS`, `ACHIEVEMENTS`, `DAILY` en `EVENTS` bovenaan `game.js`.

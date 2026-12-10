@@ -131,6 +131,15 @@ const CHIP_SHOP = [
   { id: 'talisman', name: 'Gelukstalisman', desc: '1 pechkaart minder per ronde door het deck',         cost: (l) => 8 * Math.pow(6, l), max: 2 },
 ];
 
+// Smeltwinkel (sintels uit de smeltoven, blijft altijd)
+const SMELT_SHOP = [
+  { id: 'rij',      name: 'Extra winlijn',     desc: '+1 winlijn op je automaat per niveau',                         cost: (l) => 4 * Math.pow(4, l), max: 2 },
+  { id: 'vlot',     name: 'Vlotte croupier',   desc: 'Een trekking kost 15% minder kaartpunten per niveau (sneller door het deck)', cost: (l) => 1 * Math.pow(2, l), max: 5 },
+  { id: 'schaar',   name: 'Kaartschaar',       desc: 'Knip 4 gewone kaarten per niveau uit je deck (kleiner deck)',  cost: (l) => 1 * Math.pow(2, l), max: 6 },
+  { id: 'gloed',    name: 'Gloeiende oven',    desc: '+1 sintel per keer omsmelten per niveau',                     cost: (l) => 2 * Math.pow(3, l), max: 3 },
+  { id: 'geheugen', name: 'Ladderherinnering', desc: 'Na omsmelten staan de eerste treden van de chip-ladder al open (1 per niveau)', cost: (l) => 3 * Math.pow(3, l), max: 3 },
+];
+
 // Kluis (goudstaven, blijft altijd)
 const VAULT_SHOP = [
   { id: 'gouden',   name: 'Gouden rollen',   desc: 'Al je inkomen ×3 per niveau',                     cost: (l) => 1 * Math.pow(2, l) },
@@ -376,6 +385,7 @@ function newState() {
   const s = {
     chips: 0, chipsThisVip: 0, fshop: {}, ladder: 0,
     bars: 0, vault: {},
+    sintels: 0, smshop: {}, cut: [], // smeltwinkel en kaarten die je uit je deck knipte
     jewels: 0, sockets: [null, null, null, null, null],
     gems: [], gemSeq: 0,  // juwelenkist van de smederij
     album: [],           // kaarten die je ooit hebt getrokken
@@ -422,6 +432,7 @@ const cardSuit = (c) => Math.floor(c / 13);
 const cardRank = (c) => (c % 13) + 2; // 2..14
 // Kaart-id's: 0..51 gewone kaarten, vanaf 100 pechkaarten, vanaf 200 casinokaarten (index in SPECIALS)
 const PECH = 100, SPEC = 200;
+const cardNeed = (n = state.drawsRun || 0) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.smshop, 'vlot'));
 const isPech = (c) => c >= PECH && c < SPEC;
 const isSpec = (c) => c >= SPEC;
 const isNormal = (c) => c < 52;
@@ -433,6 +444,19 @@ const inHand = (id) => state.cards.includes(SPEC + SPECIALS.findIndex((x) => x.i
 // Pechkaarten: vanaf de 3e ronde door het deck in één run komen er 2 per ronde bij (minder met de talisman)
 const pechPerRound = () => Math.max(0, 2 - lvl(state.fshop, 'talisman'));
 const pechInDeck = () => Math.max(0, (state.rounds || 0) - 1) * pechPerRound();
+// Kaartschaar: gewone kaarten blijvend uit je deck knippen
+const cutSlots = () => 4 * lvl(state.smshop, 'schaar');
+let cutMode = false;
+function toggleCut(c) {
+  const cut = state.cut || (state.cut = []);
+  if (cut.includes(c)) state.cut = cut.filter((x) => x !== c);
+  else {
+    if (cut.length >= cutSlots() || state.cards.includes(c) || deckLeft().length <= 1) return;
+    cut.push(c);
+  }
+  renderCards();
+  save();
+}
 // Weggegooide pechkaarten zijn tot het einde van de ronde uit het deck
 const burned = () => state.burned || [];
 const pechLeft = () => deckLeft().filter(isPech).length;
@@ -451,7 +475,8 @@ function burnPech() {
 const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
 const specsInDeck = () => SPECIALS.map((sp, i) => SPEC + i).filter((c) => specUnlocked(specOf(c)) && !(state.specOff || {})[specOf(c).id]);
 function deckIds() {
-  const ids = Array.from({ length: 52 }, (_, i) => i).concat(specsInDeck());
+  const cut = new Set(state.cut || []);
+  const ids = Array.from({ length: 52 }, (_, i) => i).filter((c) => !cut.has(c)).concat(specsInDeck());
   for (let k = 0; k < pechInDeck(); k++) ids.push(PECH + k);
   return ids;
 }
@@ -712,7 +737,7 @@ function resolveSpin(show, manual = false) {
     const win = base * comboMult * jewelMult(r, 'robijn') * gm
       * (r === 0 && hasT('bandiet') ? 10 : 1) * (manual && hasT('hendel') ? 3 : 1);
     total += win;
-    if (def.mult >= CONFIG.combos.vol.mult && inHand('huisregel')) addMeterRaw(0.1 * CONFIG.cardNeed(state.drawsRun || 0));
+    if (def.mult >= CONFIG.combos.vol.mult && inHand('huisregel')) addMeterRaw(0.1 * cardNeed());
     if (combo.key === 'jackpot' || combo.key === 'mega') {
       const j = (combo.key === 'mega' ? 5 : 1) * (eventOn('juweel') ? 2 : 1);
       state.jewels += j;
@@ -767,8 +792,8 @@ function addMeter(pts) {
 function addMeterRaw(pts) {
   state.meter += pts;
   let guard = 0;
-  while (state.meter >= CONFIG.cardNeed(state.drawsRun || 0) && guard++ < 60) {
-    state.meter -= CONFIG.cardNeed(state.drawsRun || 0);
+  while (state.meter >= cardNeed() && guard++ < 60) {
+    state.meter -= cardNeed();
     state.drawsRun = (state.drawsRun || 0) + 1;
     state.pendingDraws = (state.pendingDraws || 0) + 1;
   }
@@ -901,7 +926,8 @@ function buyLevel(r, c) {
   if (!k) return;
   spend(levelCostFor(gIndex(r, c), state.rows[r].cells[c], k), () => { state.rows[r].cells[c] += k; });
 }
-const maxRows = () => (inT('bandiet') ? 1 : CONFIG.maxRows);
+const rowCap = () => CONFIG.maxRows + lvl(state.smshop, 'rij');
+const maxRows = () => (inT('bandiet') ? 1 : rowCap());
 // De volgende rol: in de laatste winlijn, of de eerste rol van een nieuwe winlijn
 function nextCell() {
   const n = state.rows.length, last = state.rows[n - 1];
@@ -1229,21 +1255,24 @@ function trackTourney() {
 // Je krijgt een gesmede edelsteen (hoe meer chips, hoe hoger de vorm) en goudstaven voor de kluis.
 const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisVip / CONFIG.vipMinChips)) / Math.log(8))));
 const canSmelt = () => state.chipsThisVip >= CONFIG.vipMinChips && CONFIG.barsFor(state.chipsThisVip) > 0 && state.gems.length < chestSize();
+const sintelsFor = () => 1 + smeltTier() + lvl(state.smshop, 'gloed');
 function goVip() {
   if (!canSmelt()) return;
   const b = CONFIG.barsFor(state.chipsThisVip), tier = smeltTier();
-  if (!confirm(`Omsmelten: je chips, chip-winkel, chip-ladder, ingelijste kaarten, toernooien en je huidige run gaan weg.\nJe krijgt een ${FORGE.tiers[tier].name.toLowerCase()} edelsteen en ${b} goudstaven. Album, kluis, edelstenen, erelijst en wiel blijven. Doorgaan?`)) return;
+  if (!confirm(`Omsmelten: je chips, chip-winkel, chip-ladder, ingelijste kaarten, toernooien en je huidige run gaan weg.\nJe krijgt een ${FORGE.tiers[tier].name.toLowerCase()} edelsteen, ${b} goudstaven en ${sintelsFor()} sintels. Album, kluis, edelstenen, erelijst en wiel blijven. Doorgaan?`)) return;
   const types = Object.keys(JEWELS);
   const g = newGem(types[Math.floor(Math.random() * types.length)], tier);
   state.gems.push(g);
+  const sn = sintelsFor();
   state.bars += b;
-  state.chips = 0; state.chipsThisVip = 0; state.fshop = {}; state.ladder = 0;
+  state.sintels = (state.sintels || 0) + sn;
+  state.chips = 0; state.chipsThisVip = 0; state.fshop = {}; state.ladder = lvl(state.smshop, 'geheugen');
   state.framed = {}; state.frames = 0;
   state.tourneys = {}; state.tourney = null;
   state.stats.vips++;
   newRun();
   save(); render(); scheduleSpin();
-  flash(`🔥 Omgesmolten: ${gemName(g)} en +${b} goudstaven`);
+  flash(`🔥 Omgesmolten: ${gemName(g)}, +${b} goudstaven en +${sn} sintels`);
 }
 
 // ===========================================================================
@@ -1307,7 +1336,7 @@ function grantReward(id, n) {
     }
     case 'kaart': {
       const before = state.drawsRun || 0;
-      addMeterRaw(CONFIG.cardNeed(before) * 0.2 * s);
+      addMeterRaw(cardNeed(before) * 0.2 * s);
       const got = (state.drawsRun || 0) - before;
       return `kaartmeter +${Math.round(20 * s)}%` + (got ? ` (${got} trekking${got > 1 ? 'en' : ''})` : '');
     }
@@ -1416,7 +1445,7 @@ function render() {
 function renderGrid() {
   const grid = $('grid');
   grid.innerHTML = '';
-  for (let r = 0; r < CONFIG.maxRows; r++) {
+  for (let r = 0; r < rowCap(); r++) {
     const row = state.rows[r];
     const rowEl = document.createElement('div');
     rowEl.className = 'row' + (row ? '' : ' locked');
@@ -1514,15 +1543,20 @@ function renderCards() {
       <h4>${sp.icon} ${sp.name}${held ? ' · in je hand' : ''}</h4><div class="desc">${sp.desc}</div>
       <div class="desc">${open ? (off ? 'Uit je deck' : 'In je deck') : `🔒 Na ${sp.unlock.n} ${sp.unlock.what} (nu ${state.stats[sp.unlock.stat] || 0})`}</div></div>`;
   });
-  html += '</div><div class="deck">';
+  html += '</div>';
+  if (cutSlots() > 0) html += `<p class="hint">✂️ Kaartschaar: ${(state.cut || []).length}/${cutSlots()} kaarten uit je deck geknipt (deck nu ${deckSize()} kaarten).
+    <button id="cut-mode">${cutMode ? 'Klaar met knippen' : 'Kaarten knippen'}</button>${cutMode ? ' Klik een kaart om hem uit je deck te knippen of terug te zetten.' : ''}</p>`;
+  html += '<div class="deck">';
   SUITS.forEach((s, si) => {
     html += `<div class="suit-row"><div class="suit-head ${s.red ? 'red' : ''}">${s.icon} ${s.name}<small>${s.desc}, nu ${suitSum(si)}</small></div><div class="suit-cards">`;
     for (let k = 0; k < 13; k++) {
       const c = si * 13 + k;
       const cls = drawn.has(c) ? 'have' : album.has(c) ? 'album' : '';
       const fr = (state.framed || {})[c] || 0;
-      const canFrame = state.frames > 0 && album.has(c);
-      html += `<div class="pcard ${cls} ${s.red ? 'red' : ''} ${fr ? 'framed' : ''} ${canFrame ? 'frameable' : ''}" ${canFrame ? `data-frame="${c}"` : ''} title="${fr ? `${fr}× ingelijst` : ''}">${RANKS[k]}<br>${s.icon}${fr ? `<i>${fr}</i>` : ''}</div>`;
+      const isCut = (state.cut || []).includes(c);
+      const canFrame = !cutMode && state.frames > 0 && album.has(c);
+      const attr = cutMode ? `data-snip="${c}"` : canFrame ? `data-frame="${c}"` : '';
+      html += `<div class="pcard ${cls} ${s.red ? 'red' : ''} ${fr ? 'framed' : ''} ${canFrame || cutMode ? 'frameable' : ''} ${isCut ? 'cut' : ''}" ${attr} title="${fr ? `${fr}× ingelijst` : ''}">${RANKS[k]}<br>${s.icon}${fr ? `<i>${fr}</i>` : ''}</div>`;
     }
     html += '</div></div>';
   });
@@ -1535,6 +1569,8 @@ function renderCards() {
     <table class="paytable">${HANDS.slice().reverse().map((h) => `<tr><td>${h.name}</td><td>×${h.mult}</td></tr>`).join('')}</table>`;
   $('cards').innerHTML = html;
   if ($('burn-pech')) $('burn-pech').addEventListener('click', burnPech);
+  if ($('cut-mode')) $('cut-mode').addEventListener('click', () => { cutMode = !cutMode; renderCards(); });
+  $('cards').querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => toggleCut(+el.dataset.snip)));
   $('cards').querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => frameCard(+el.dataset.frame)));
   $('cards').querySelectorAll('[data-spec]').forEach((el) => el.addEventListener('click', () => toggleSpec(el.dataset.spec)));
 }
@@ -1643,8 +1679,11 @@ function renderForge() {
   const sb = CONFIG.barsFor(state.chipsThisVip), st = smeltTier();
   let html = `<div class="reset-box vip"><h3>🔥 Smeltoven</h3>
     <p>Verdien sinds je laatste keer omsmelten minstens ${fmt(CONFIG.vipMinChips)} chips (nu ${fmt(state.chipsThisVip)}). Dan smelt je alles om:
-    chips, chip-winkel, chip-ladder, ingelijste kaarten en toernooien gaan weg. Je krijgt een gesmede edelsteen (meer chips = betere vorm) en goudstaven voor de kluis.</p>
-    <button id="smelt" class="big-btn" ${canSmelt() ? '' : 'disabled'}>${canSmelt() ? `Omsmelten: ${FORGE.tiers[st].name.toLowerCase()} edelsteen en ${sb} goudstaven` : full && state.chipsThisVip >= CONFIG.vipMinChips ? 'Je juwelenkist is vol' : 'Nog niet genoeg chips'}</button></div>
+    chips, chip-winkel, chip-ladder, ingelijste kaarten en toernooien gaan weg. Je krijgt een gesmede edelsteen (meer chips = betere vorm) goudstaven voor de kluis en sintels voor de smeltwinkel.</p>
+    <button id="smelt" class="big-btn" ${canSmelt() ? '' : 'disabled'}>${canSmelt() ? `Omsmelten: ${FORGE.tiers[st].name.toLowerCase()} edelsteen, ${sb} goudstaven en ${sintelsFor()} sintels` : full && state.chipsThisVip >= CONFIG.vipMinChips ? 'Je juwelenkist is vol' : 'Nog niet genoeg chips'}</button></div>
+    ${state.stats.vips > 0 || state.sintels > 0 ? `<h3>Smeltwinkel <small>(je hebt ${fmt(state.sintels || 0)} 🔥 sintels)</small></h3>
+    <p class="hint">Sintels krijg je bij elke keer omsmelten (meer bij een betere edelsteen). Wat je hier koopt blijft altijd.</p>
+    <div id="smelt-shop">${shopHtml(SMELT_SHOP, 'smshop', 'sintels', '🔥')}</div>` : ''}
     <p class="hint">Slijp losse juwelen (💠) tot edelstenen. Elke steen heeft een hoofdeffect op zijn winlijn en een willekeurig bijeffect
     dat geldt voor je hele automaat zolang de steen in een socket zit. Smelt ${FORGE.mergeCount} stenen van dezelfde soort en vorm samen tot één steen
     van de volgende vorm (${FORGE.tiers.map((t) => t.name).join(' → ')}); het beste bijeffect gaat mee.
@@ -1656,7 +1695,7 @@ function renderForge() {
   html += `<button id="auto-merge">🔥 Alles samensmelten</button></div>`;
   // sockets
   html += '<h3>Sockets</h3><div class="sock-list">';
-  for (let r = 0; r < CONFIG.maxRows; r++) {
+  for (let r = 0; r < rowCap(); r++) {
     const g = state.sockets[r];
     html += `<div class="sock-slot"><b>Winlijn ${r + 1}</b>${g ? gemHtml(g) : '<div class="gem empty">leeg</div>'}
       <div><button data-put="${r}" ${forgeSel.length === 1 ? '' : 'disabled'}>Plaats selectie</button>
@@ -1685,6 +1724,7 @@ function renderForge() {
   }));
   $('auto-merge').addEventListener('click', autoMerge);
   $('smelt').addEventListener('click', goVip);
+  if ($('smelt-shop')) wireShop($('smelt-shop'), SMELT_SHOP);
   $('merge-sel').addEventListener('click', () => mergeGems(forgeSel));
   $('break-sel').addEventListener('click', () => breakGem(forgeSel[0]));
 }
@@ -1797,7 +1837,7 @@ function updateUI() {
   $('luck-btn').disabled = state.money < CONFIG.luckCost(state.luckLvl);
 
   // kaartmeter
-  const need = CONFIG.cardNeed(state.drawsRun || 0);
+  const need = cardNeed();
   const pct = Math.min(100, (state.meter / need) * 100);
   $('meter-fill').style.width = pct + '%';
   $('meter-text').textContent = `Kaartmeter ${fmt(state.meter)} / ${fmt(need)} · hand ${state.cards.length}/${deckSize()}${state.rounds ? ` · ronde ${state.rounds + 1}` : ''} · ${bestHand(handCards()).name}${state.offer ? ' · kies een kaart!' : ''}`;
