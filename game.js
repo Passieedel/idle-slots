@@ -20,6 +20,18 @@ const CONFIG = {
     { icon: '7️⃣', name: 'Zeven',   value: 30, weight: 3 },
   ],
 
+  // Speciale symbolen. Ze vallen los van je geluk: elke rol heeft een eigen kans.
+  // Joker: telt als het symbool dat de beste combo maakt. Gratis lot: 3 of meer in één spin (over alle winlijnen) starten free spins.
+  special: {
+    joker: { icon: '🃏', name: 'Joker',       chance: (l) => 0.01 + 0.005 * l },
+    lot:   { icon: '🎟️', name: 'Gratis lot', chance: (l) => 0.02 + 0.005 * l },
+  },
+  freeSpinsBase: 5,        // free spins bij 3 loten
+  freeSpinsPerExtra: 3,    // extra free spins per lot boven de 3
+  freeSpinMult: (l) => 3 + 0.5 * l, // winst tijdens free spins
+  freeSpinInterval: 450,   // ms tussen free spins
+  freeSpinPts: 2,          // kaartpunten per lot
+
   // Combo's per winlijn. mult = vermenigvuldiger op de rij, pts = punten voor de kaartmeter.
   combos: {
     niets:    { name: '',              mult: 1,    pts: 0 },
@@ -88,6 +100,9 @@ const CHIP_SHOP = [
   { id: 'tafel',    name: 'Roulettetafel',  desc: 'Roulettespins komen 10% sneller per niveau',        cost: (l) => 5 * Math.pow(3, l) },
   { id: 'nacht',    name: 'Nachtdienst',    desc: '+2 uur maximale offline-tijd per niveau',           cost: (l) => 4 * Math.pow(2, l) },
   { id: 'pers',     name: 'Chipspers',      desc: 'Chips bij cash-out ×1,2 per niveau',               cost: (l) => 10 * Math.pow(5, l) },
+  { id: 'joker',    name: 'Jokers in het deck', desc: 'Jokerkans +0,5% per rol per niveau',             cost: (l) => 4 * Math.pow(3, l), max: 6 },
+  { id: 'lot',      name: 'Loterijbriefjes', desc: 'Kans op een gratis lot +0,5% per rol per niveau',   cost: (l) => 4 * Math.pow(3, l), max: 6 },
+  { id: 'bonus',    name: 'Bonusronde',     desc: 'Free spins betalen +0,5× extra per niveau',          cost: (l) => 6 * Math.pow(3, l) },
 ];
 
 // Kluis (goudstaven, blijft altijd)
@@ -239,6 +254,7 @@ function newState() {
     rouletteSpins: 1, rouletteTimer: 0,
     jetons: 0, jshop: {}, tableTier: 0, autoWheel: true,
     turboUntil: 0, chipBonus: 0,
+    freeSpins: 0, freeMult: 1,
     tourney: null, tourneys: {}, // actief toernooi en per toernooi { best, done }
     stats: { cashouts: 0, vips: 0, jackpots: 0, spins: 0 },
     lastRolls: [],
@@ -398,6 +414,18 @@ function tourneyChipMult() {
 // ===========================================================================
 // Combo's op een winlijn
 // ===========================================================================
+// Index 0..6 = gewone symbolen, JOKER en LOT zijn speciaal
+const NSYM = 7, JOKER = 7, LOT = 8;
+const symIcon = (i) => (i === JOKER ? CONFIG.special.joker.icon : i === LOT ? CONFIG.special.lot.icon : CONFIG.symbols[i].icon);
+const jokerChance = () => CONFIG.special.joker.chance(lvl(state.fshop, 'joker'));
+const lotChance = () => CONFIG.special.lot.chance(lvl(state.fshop, 'lot'));
+function rollCell(w) {
+  const x = Math.random();
+  if (x < jokerChance()) return JOKER;
+  if (x < jokerChance() + lotChance()) return LOT;
+  return rollSymbol(w);
+}
+
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -413,6 +441,28 @@ function findRun(syms, len) {
     if (ok) return Array.from({ length: len }, (_, k) => start + k);
   }
   return null;
+}
+
+// Beste uitslag van een winlijn met jokers en loten. Loten tellen niet mee voor de combo;
+// elke joker wordt het symbool dat de hoogste uitbetaling geeft. Geeft ook de waarde van de lijn terug.
+function scoreRow(syms) {
+  const reg = syms.filter((x) => x !== LOT);
+  const jokers = reg.filter((x) => x === JOKER).length;
+  const plain = reg.filter((x) => x !== JOKER);
+  const value = (arr) => arr.reduce((a, x) => a + CONFIG.symbols[x].value, 0);
+  if (!jokers) { const c = evalRow(plain); return { ...c, base: value(plain), as: plain }; }
+  let best = null;
+  const total = Math.pow(NSYM, jokers);
+  for (let n = 0; n < total; n++) {
+    const fill = []; let k = n;
+    for (let j = 0; j < jokers; j++) { fill.push(k % NSYM); k = Math.floor(k / NSYM); }
+    const arr = plain.concat(fill);
+    const c = evalRow(arr);
+    const score = value(arr) * CONFIG.combos[c.key].mult;
+    if (!best || score > best.score) best = { ...c, base: value(arr), as: arr, score };
+  }
+  best.hit = best.hit.concat([JOKER]);
+  return best;
 }
 
 function evalRow(syms) {
@@ -446,12 +496,12 @@ function spin(manual = false) {
   document.querySelectorAll('.cell.filled').forEach((el) => { el.classList.add('spinning'); el.classList.remove('match'); });
   const flicker = setInterval(() => {
     document.querySelectorAll('.cell.spinning').forEach((el) => {
-      el.textContent = CONFIG.symbols[Math.floor(Math.random() * CONFIG.symbols.length)].icon;
+      el.textContent = symIcon(Math.floor(Math.random() * NSYM));
     });
   }, 60);
   setTimeout(() => {
     clearInterval(flicker);
-    resolveSpin(true, manual);
+    resolveSpin(true, manual && !state.freeSpins);
     spinning = false;
     // gratis extra spin?
     const p = 1 - Math.pow(0.97, lvl(state.fshop, 'respin'));
@@ -460,13 +510,16 @@ function spin(manual = false) {
 }
 
 function resolveSpin(show, manual = false) {
-  const gm = globalMult();
-  let total = 0;
+  const free = state.freeSpins > 0;
+  if (free) state.freeSpins--;
+  const gm = globalMult() * (free ? state.freeMult : 1);
+  let total = 0, lots = 0;
   results = state.rows.map((row, r) => {
-    const syms = Array.from({ length: row.cells }, () => rollSymbol(rowWeights(r)));
-    const combo = evalRow(syms);
+    const syms = Array.from({ length: row.cells }, () => rollCell(rowWeights(r)));
+    lots += syms.filter((x) => x === LOT).length;
+    const combo = scoreRow(syms);
     const def = CONFIG.combos[combo.key];
-    const base = syms.reduce((a, s) => a + CONFIG.symbols[s].value, 0);
+    const base = combo.base;
     const comboMult = def.mult > 1 && hasT('kaal') ? def.mult * 1.5 : def.mult;
     const win = base * comboMult * CONFIG.levelMult(row.level) * jewelMult(r, 'robijn') * gm
       * (r === 0 && hasT('bandiet') ? 10 : 1) * (manual && hasT('hendel') ? 3 : 1);
@@ -484,15 +537,27 @@ function resolveSpin(show, manual = false) {
   });
   state.money += total;
   state.stats.spins++;
-  state.lastRolls.push(total);
-  if (state.lastRolls.length > 10) state.lastRolls.shift();
+  if (lots) addMeter(lots * CONFIG.freeSpinPts);
+  if (lots >= 3) {
+    const n = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (lots - 3);
+    if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus'));
+    state.freeSpins += n;
+    state.stats.freeRounds = (state.stats.freeRounds || 0) + 1;
+    if (show) flash(`🎟️ ${lots} loten! ${n} free spins met winst ×${state.freeMult}`);
+    scheduleSpin();
+  }
+  if (!free) { // free spins tellen niet mee voor offline-inkomen
+    state.lastRolls.push(total);
+    if (state.lastRolls.length > 10) state.lastRolls.shift();
+  }
   return total;
 }
 
 let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
-  if (inT('hendel')) return; // in dit toernooi draait de automaat niet vanzelf
+  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
+  if (inT('hendel')) return; // in dit toernooi draait de automaat niet vanzelf (free spins wel)
   spinTimer = setTimeout(() => { spin(); scheduleSpin(); }, spinInterval());
 }
 
@@ -957,7 +1022,7 @@ function renderGrid() {
       if (row && c < row.cells) {
         cell.className = 'cell filled';
         const sym = results[r] && results[r][c];
-        cell.textContent = CONFIG.symbols[sym ?? 0].icon;
+        cell.textContent = symIcon(sym ?? 0);
       } else if (row && c === row.cells) {
         cell.className = 'cell empty buy-cell';
         cell.dataset.row = r;
@@ -995,8 +1060,9 @@ function showRowResult(r, syms, combo, win) {
   const def = CONFIG.combos[combo.key];
   rowEl.querySelectorAll('.cell.filled').forEach((el, i) => {
     el.classList.remove('spinning');
-    el.textContent = CONFIG.symbols[syms[i]].icon;
-    if (combo.hit.includes(syms[i])) el.classList.add('match');
+    el.textContent = symIcon(syms[i]);
+    el.classList.toggle('special', syms[i] >= NSYM);
+    if (combo.hit.includes(syms[i]) || syms[i] === LOT) el.classList.add('match');
   });
   rowEl.querySelector('.win').textContent = '+' + fmt(win);
   rowEl.querySelector('.combo').textContent = def.name ? `${def.name} ×${def.mult}` : '';
@@ -1200,8 +1266,11 @@ function renderTourneys() {
   const q = $('quit-tourney'); if (q) q.addEventListener('click', quitTourney);
 }
 
+const pct2 = (v) => (v * 100).toFixed(1) + '%';
 function renderPaytable() {
-  $('paytable').innerHTML = CONFIG.symbols.map((s) => `<tr><td>${s.icon} ${s.name}</td><td>${s.value}</td></tr>`).join('');
+  $('paytable').innerHTML = CONFIG.symbols.map((s) => `<tr><td>${s.icon} ${s.name}</td><td>${s.value}</td></tr>`).join('')
+    + `<tr><td>${CONFIG.special.joker.icon} Joker</td><td>telt als het beste symbool (${pct2(jokerChance())} per rol)</td></tr>`
+    + `<tr><td>${CONFIG.special.lot.icon} Gratis lot</td><td>3+ in één spin: free spins (${pct2(lotChance())} per rol)</td></tr>`;
   $('combotable').innerHTML = Object.values(CONFIG.combos).filter((c) => c.name)
     .sort((a, b) => b.mult - a.mult).map((c) => `<tr><td>${c.name}</td><td>×${c.mult}</td></tr>`).join('');
 }
@@ -1269,6 +1338,7 @@ function updateUI() {
   const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
   $('turbo').textContent = turboLeft > 0 ? `🔥 Turbo ×${turboMult().toFixed(1)} nog ${Math.ceil(turboLeft)}s` : '';
   $('turbo').classList.toggle('hidden', turboLeft <= 0);
+  $('free-badge').textContent = state.freeSpins > 0 ? `🎟️ Free spins: nog ${state.freeSpins} · winst ×${state.freeMult}` : '';
   const tt = state.tourney ? TOURNEYS.find((x) => x.id === state.tourney) : null;
   $('tourney-badge').textContent = tt ? `🏆 ${tt.name}: ${totalLevels()}/${tt.goal}` : '';
   $('hendel').classList.toggle('hidden', !(inT('hendel') || hasT('hendel')));
