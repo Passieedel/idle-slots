@@ -97,6 +97,7 @@ const VAULT_SHOP = [
   { id: 'start',    name: 'Vliegende start', desc: 'Begin elke run met een extra rol op winlijn 1', cost: (l) => 3 * Math.pow(3, l), max: 4 },
   { id: 'album',    name: 'Gouden album',    desc: 'Albumbonus +0,5% extra per kaart per niveau',     cost: (l) => 2 * Math.pow(2.5, l) },
   { id: 'royaal',   name: 'Croupier royaal', desc: 'Alle wielbeloningen ×2 per niveau',                     cost: (l) => 1 * Math.pow(2, l) },
+  { id: 'kist',     name: 'Grotere juwelenkist', desc: '+6 plaatsen in je juwelenkist',                     cost: (l) => 2 * Math.pow(2, l), max: 5 },
 ];
 
 // Juwelen voor de sockets per winlijn (blijven altijd)
@@ -105,6 +106,30 @@ const JEWELS = {
   saffier: { icon: '🔵', name: 'Saffier', desc: (l) => `+${3 * l} gelukspunten op deze lijn` },
   smaragd: { icon: '🟢', name: 'Smaragd', desc: (l) => `kaartpunten van deze lijn ×${(1 + 0.5 * l).toFixed(1)}` },
 };
+
+// Smederij: van losse juwelen (💠) slijp je edelstenen. Drie gelijke edelstenen smelt je samen tot één van de volgende slijpvorm.
+// Een edelsteen heeft een hoofdeffect (de soort hierboven) en een willekeurig bijeffect dat geldt zolang hij in een socket zit.
+const FORGE = {
+  cutCost: 2,                   // 💠 per nieuw geslepen edelsteen
+  mergeCount: 3,                // zoveel gelijke stenen voor één steen van de volgende vorm
+  chestBase: 12,                // plaatsen in de juwelenkist
+  breakRefund: 1,               // 💠 terug als je een steen breekt
+  tiers: [                      // lvl = sterkte van het hoofdeffect, power = sterkte van het bijeffect
+    { name: 'Ruw',          lvl: 1,  power: 1,  color: '#9aa5a0' },
+    { name: 'Geslepen',     lvl: 3,  power: 2.5, color: '#5dade2' },
+    { name: 'Briljant',     lvl: 7,  power: 6,  color: '#af7ac5' },
+    { name: 'Koninklijk',   lvl: 15, power: 15, color: '#f5b041' },
+    { name: 'Legendarisch', lvl: 30, power: 40, color: '#ec407a' },
+  ],
+};
+const TRAITS = {
+  munt:  { name: 'Muntenregen', base: 0.10, desc: (v) => `inkomen +${pct(v)}` },
+  kaart: { name: 'Kaartenhaai', base: 0.10, desc: (v) => `kaartpunten +${pct(v)}` },
+  wiel:  { name: 'Croupiersgunst', base: 0.10, desc: (v) => `wielbeloningen +${pct(v)}` },
+  chip:  { name: 'Hoge inzet', base: 0.05, desc: (v) => `chips bij cash-out +${pct(v)}` },
+  tempo: { name: 'Snelle hand', base: 0.02, desc: (v) => `spins ${pct(v)} sneller` },
+};
+const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 
 // Toernooien: een run met een handicap. Je score is het hoogste totaal aan niveaus in dat toernooi.
 // Haal je het doel, dan krijg je eenmalig een blijvende beloning. Je beste score geeft daarnaast blijvend meer chips.
@@ -209,6 +234,7 @@ function newState() {
     chips: 0, chipsThisVip: 0, fshop: {},
     bars: 0, vault: {},
     jewels: 0, sockets: [null, null, null, null, null],
+    gems: [], gemSeq: 0,  // juwelenkist van de smederij
     album: [],           // kaarten die je ooit hebt getrokken
     rouletteSpins: 1, rouletteTimer: 0,
     jetons: 0, jshop: {}, tableTier: 0, autoWheel: true,
@@ -304,12 +330,14 @@ function globalMult() {
     * bestHand(state.cards).mult
     * (1 + albumPer * state.album.length)
     * (Date.now() < state.turboUntil ? turboMult() : 1)
-    * (inT('huis') ? 0.01 : 1);
+    * (inT('huis') ? 0.01 : 1)
+    * (1 + traitSum('munt'));
 }
 
 function spinInterval() {
   const base = CONFIG.speedInterval(state.speedLvl) * Math.pow(0.99, suitSum(2)) * (hasT('slak') ? 0.85 : 1);
-  return Math.max(CONFIG.minInterval * (hasT('slak') ? 0.85 : 1), base) * (inT('slak') ? 4 : 1);
+  const tempo = 1 / (1 + traitSum('tempo')); // bijeffect Snelle hand mag ook onder de minimale interval komen
+  return Math.max(CONFIG.minInterval * (hasT('slak') ? 0.85 : 1), base) * tempo * (inT('slak') ? 4 : 1);
 }
 
 function rowWeights(r) {
@@ -325,7 +353,16 @@ function rowWeights(r) {
 function activeSocket(r) {
   const s = state.sockets[r];
   if (!s || inT('kaal2')) return null;
-  return hasT('kaal2') ? { type: s.type, lvl: s.lvl * 1.5 } : s;
+  return { type: s.type, lvl: gemLvl(s) * (hasT('kaal2') ? 1.5 : 1) };
+}
+const gemLvl = (g) => FORGE.tiers[g.tier].lvl;
+const traitValue = (g) => TRAITS[g.trait].base * g.q * FORGE.tiers[g.tier].power;
+// Som van de bijeffecten van alle edelstenen in een socket
+function traitSum(k) {
+  if (inT('kaal2')) return 0;
+  let v = 0;
+  for (const g of state.sockets) if (g && g.trait === k) v += traitValue(g);
+  return v;
 }
 
 function jewelMult(r, type) {
@@ -335,7 +372,7 @@ function jewelMult(r, type) {
 }
 
 function meterMult() {
-  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3));
+  return Math.pow(1.25, lvl(state.fshop, 'schudder')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('kaart'));
 }
 
 function totalLevels() {
@@ -346,7 +383,7 @@ function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.fshop, 'pers')) * Math.pow(1.5, lvl(state.vault, 'magneet'))
-    * (1 + state.chipBonus) * tourneyChipMult());
+    * (1 + state.chipBonus) * tourneyChipMult() * (1 + traitSum('chip')));
 }
 
 function tourneyChipMult() {
@@ -554,23 +591,102 @@ function buyShop(shop, items, currency, id) {
   save(); render();
 }
 
-const jewelUpgradeCost = (l) => Math.pow(2, l); // slijpen: 2, 4, 8, 16 ...
+// ===========================================================================
+// Smederij
+// ===========================================================================
+const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'kist');
+let forgeSel = []; // geselecteerde edelstenen (id's) in de smederij
 
-function socketJewel(r, type) {
-  const s = state.sockets[r];
-  if (!s) {
-    if (state.jewels < 1) return;
-    state.jewels -= 1;
-    state.sockets[r] = { type, lvl: 1 };
-  } else if (s.type !== type) {
-    s.type = type; // wisselen is gratis, het niveau blijft
-  } else {
-    const cost = jewelUpgradeCost(s.lvl);
-    if (state.jewels < cost) return;
-    state.jewels -= cost;
-    s.lvl++;
-  }
+function newGem(type, tier = 0) {
+  const keys = Object.keys(TRAITS);
+  return { id: ++state.gemSeq, type, tier, trait: keys[Math.floor(Math.random() * keys.length)], q: +(0.5 + Math.random()).toFixed(2) };
+}
+function cutGem(type) {
+  if (state.jewels < FORGE.cutCost || state.gems.length >= chestSize()) return;
+  state.jewels -= FORGE.cutCost;
+  const g = newGem(type);
+  state.gems.push(g);
   save(); render();
+  flash(`Geslepen: ${gemName(g)}`);
+}
+const gemName = (g) => `${FORGE.tiers[g.tier].name} ${JEWELS[g.type].name.toLowerCase()}`;
+const findGem = (id) => state.gems.find((g) => g.id === id);
+
+// Samensmelten: drie stenen van dezelfde soort en vorm. Het beste bijeffect gaat mee, met een kleine kwaliteitsbonus.
+function canMerge(ids) {
+  if (ids.length !== FORGE.mergeCount) return false;
+  const gs = ids.map(findGem);
+  if (gs.some((g) => !g)) return false;
+  return gs.every((g) => g.type === gs[0].type && g.tier === gs[0].tier) && gs[0].tier < FORGE.tiers.length - 1;
+}
+function mergeGems(ids) {
+  if (!canMerge(ids)) return;
+  const gs = ids.map(findGem);
+  const best = gs.reduce((a, g) => (traitValue(g) > traitValue(a) ? g : a));
+  const out = { id: ++state.gemSeq, type: best.type, tier: best.tier + 1, trait: best.trait, q: +Math.min(2, best.q + 0.1).toFixed(2) };
+  state.gems = state.gems.filter((g) => !ids.includes(g.id));
+  state.gems.push(out);
+  forgeSel = [out.id];
+  save(); render();
+  flash(`Samengesmolten: ${gemName(out)}`);
+}
+// Vind automatisch drie gelijke stenen (zwakste bijeffecten eerst) en smelt ze samen
+function autoMerge() {
+  let n = 0;
+  for (let t = 0; t < FORGE.tiers.length - 1; t++) {
+    for (const type of Object.keys(JEWELS)) {
+      let pool = state.gems.filter((g) => g.type === type && g.tier === t).sort((a, b) => traitValue(a) - traitValue(b));
+      while (pool.length >= FORGE.mergeCount) {
+        const ids = pool.slice(-FORGE.mergeCount).map((g) => g.id); // de beste drie, zodat het beste bijeffect meegaat
+        mergeGems(ids); n++;
+        pool = state.gems.filter((g) => g.type === type && g.tier === t).sort((a, b) => traitValue(a) - traitValue(b));
+      }
+    }
+  }
+  forgeSel = [];
+  if (!n) flash('Geen drie gelijke stenen om samen te smelten');
+  render();
+}
+function breakGem(id) {
+  const g = findGem(id);
+  if (!g) return;
+  const back = FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier);
+  if (g.tier > 0 && !confirm(`${gemName(g)} breken voor ${back} 💠?`)) return;
+  state.gems = state.gems.filter((x) => x.id !== id);
+  state.jewels += back;
+  forgeSel = forgeSel.filter((x) => x !== id);
+  save(); render();
+}
+// Zet de geselecteerde steen in de socket van winlijn r; de oude steen gaat terug naar de kist
+function socketGem(r) {
+  if (forgeSel.length !== 1) return;
+  const g = findGem(forgeSel[0]);
+  if (!g) return;
+  const old = state.sockets[r];
+  if (old && state.gems.length >= chestSize() + 1) return;
+  state.gems = state.gems.filter((x) => x.id !== g.id);
+  if (old) state.gems.push(old);
+  state.sockets[r] = g;
+  forgeSel = [];
+  save(); render();
+}
+function unsocket(r) {
+  const old = state.sockets[r];
+  if (!old || state.gems.length >= chestSize()) return;
+  state.gems.push(old);
+  state.sockets[r] = null;
+  save(); render();
+}
+
+// Oude saves: een socket met een niveau wordt een edelsteen van de passende vorm (naar boven afgerond)
+function migrateSockets(s) {
+  s.sockets = s.sockets.map((k) => {
+    if (!k || k.tier !== undefined) return k;
+    let tier = FORGE.tiers.findIndex((t) => t.lvl >= k.lvl);
+    if (tier < 0) tier = FORGE.tiers.length - 1;
+    const keys = Object.keys(TRAITS);
+    return { id: ++s.gemSeq, type: k.type, tier, trait: keys[Math.floor(Math.random() * keys.length)], q: 1 };
+  });
 }
 
 // ===========================================================================
@@ -700,7 +816,7 @@ function buildPocketMap() {
   pocketMap = [null, ...list]; // index 0 = de nul
 }
 
-const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1);
+const wheelMult = () => Math.pow(CONFIG.tierRewardMult, state.tableTier) * Math.pow(2, lvl(state.vault, 'royaal')) * (hasT('dicht') ? 2 : 1) * (1 + traitSum('wiel'));
 const rewardStrength = (id) => Math.pow(1.5, lvl(state.jshop, 'kracht_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.jshop, 'kracht_turbo');
 const spinsPerDraw = () => 1 + lvl(state.jshop, 'multi');
@@ -813,6 +929,7 @@ function render() {
   if (tab === 'chips') renderChips();
   if (tab === 'vip') renderVip();
   if (tab === 'toernooien') renderTourneys();
+  if (tab === 'smederij') renderForge();
   updateUI();
 }
 
@@ -827,9 +944,10 @@ function renderGrid() {
     const sock = state.sockets[r];
     const sockEl = document.createElement('button');
     sockEl.className = 'socket';
-    sockEl.title = sock ? `${JEWELS[sock.type].name} niv ${sock.lvl}: ${JEWELS[sock.type].desc(sock.lvl)}` : 'Lege juwelensocket';
+    sockEl.title = sock ? `${gemName(sock)}: ${JEWELS[sock.type].desc(gemLvl(sock))}, ${TRAITS[sock.trait].desc(traitValue(sock))}` : 'Lege juwelensocket';
+    if (sock) sockEl.style.borderColor = FORGE.tiers[sock.tier].color;
     sockEl.textContent = sock ? JEWELS[sock.type].icon : '◇';
-    sockEl.addEventListener('click', () => { tab = 'vip'; render(); });
+    sockEl.addEventListener('click', () => { tab = 'smederij'; render(); });
     rowEl.appendChild(sockEl);
 
     const reels = document.createElement('div');
@@ -990,31 +1108,68 @@ function renderChips() {
 function renderVip() {
   const bars = CONFIG.barsFor(state.chipsThisVip);
   const can = state.chipsThisVip >= CONFIG.vipMinChips && bars > 0;
-  let sockets = '';
-  for (let r = 0; r < CONFIG.maxRows; r++) {
-    const s = state.sockets[r];
-    sockets += `<div class="sock-row"><b>Winlijn ${r + 1}</b> <span>${s ? `${JEWELS[s.type].icon} ${JEWELS[s.type].name} niv ${s.lvl}: ${JEWELS[s.type].desc(s.lvl)}` : 'leeg'}</span><div>`;
-    for (const [type, j] of Object.entries(JEWELS)) {
-      let label, cost;
-      if (!s) { label = `${j.icon} zetten`; cost = 1; }
-      else if (s.type !== type) { label = `${j.icon} wissel`; cost = 0; }
-      else { label = `${j.icon} slijpen`; cost = jewelUpgradeCost(s.lvl); }
-      sockets += `<button data-sock="${r}" data-type="${type}" ${state.jewels < cost ? 'disabled' : ''}>${label}${cost ? ` (${cost} 💠)` : ''}</button>`;
-    }
-    sockets += '</div></div>';
-  }
   $('vip-panel').innerHTML = `
     <div class="reset-box vip"><h3>VIP-lounge</h3>
       <p>Verdien sinds je laatste VIP-bezoek minstens ${fmt(CONFIG.vipMinChips)} chips (nu ${fmt(state.chipsThisVip)}).
       Dan ruil je chips en chip-winkel in voor goudstaven. Album, kluis en juwelen blijven.</p>
       <button id="vip" class="big-btn" ${can ? '' : 'disabled'}>${can ? `Naar de VIP-lounge voor ${bars} goudstaven` : 'Nog niet genoeg chips'}</button></div>
     <h3>De kluis <small>(je hebt ${fmt(state.bars)} goudstaven)</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'bars', '🪙')}
-    <h3>Juwelen <small>(je hebt ${state.jewels} 💠)</small></h3>
-    <p class="hint">Juwelen vind je bij een jackpot (mega jackpot: 5), op de nul van het roulettewiel, en bij elk VIP-bezoek (3). Zet per winlijn één juweel; slijpen maakt het sterker. Wisselen van soort is gratis.</p>
-    ${sockets}`;
+    <p class="hint">Je juwelen slijp en zet je in de ⚒️ Smederij.</p>`;
   const b = $('vip'); if (b) b.addEventListener('click', goVip);
   wireShop($('vip-panel'), VAULT_SHOP);
-  $('vip-panel').querySelectorAll('button[data-sock]').forEach((el) => el.addEventListener('click', () => socketJewel(+el.dataset.sock, el.dataset.type)));
+}
+
+function gemHtml(g, extra = '') {
+  const t = FORGE.tiers[g.tier];
+  return `<div class="gem ${forgeSel.includes(g.id) ? 'sel' : ''}" data-gem="${g.id}" style="border-color:${t.color}">
+    <div class="gem-top"><span class="gem-icon">${JEWELS[g.type].icon}</span><b style="color:${t.color}">${t.name}</b></div>
+    <div class="desc">${JEWELS[g.type].name}: ${JEWELS[g.type].desc(gemLvl(g))}</div>
+    <div class="desc">✦ ${TRAITS[g.trait].name}: ${TRAITS[g.trait].desc(traitValue(g))}</div>${extra}</div>`;
+}
+
+function renderForge() {
+  const full = state.gems.length >= chestSize();
+  let html = `<p class="hint">Slijp losse juwelen (💠) tot edelstenen. Elke steen heeft een hoofdeffect op zijn winlijn en een willekeurig bijeffect
+    dat geldt voor je hele automaat zolang de steen in een socket zit. Smelt ${FORGE.mergeCount} stenen van dezelfde soort en vorm samen tot één steen
+    van de volgende vorm (${FORGE.tiers.map((t) => t.name).join(' → ')}); het beste bijeffect gaat mee.
+    Juwelen vind je bij jackpots, op de nul van het roulettewiel en bij elk VIP-bezoek.</p>
+    <div class="forge-actions">`;
+  for (const [type, j] of Object.entries(JEWELS)) {
+    html += `<button data-cut="${type}" ${state.jewels < FORGE.cutCost || full ? 'disabled' : ''}>${j.icon} ${j.name} slijpen (${FORGE.cutCost} 💠)</button>`;
+  }
+  html += `<button id="auto-merge">🔥 Alles samensmelten</button></div>`;
+  // sockets
+  html += '<h3>Sockets</h3><div class="sock-list">';
+  for (let r = 0; r < CONFIG.maxRows; r++) {
+    const g = state.sockets[r];
+    html += `<div class="sock-slot"><b>Winlijn ${r + 1}</b>${g ? gemHtml(g) : '<div class="gem empty">leeg</div>'}
+      <div><button data-put="${r}" ${forgeSel.length === 1 ? '' : 'disabled'}>Plaats selectie</button>
+      ${g ? `<button data-out="${r}" ${full ? 'disabled' : ''}>Uitnemen</button>` : ''}</div></div>`;
+  }
+  html += '</div>';
+  // chest
+  const sel = forgeSel.map(findGem).filter(Boolean);
+  html += `<h3>Juwelenkist <small>(${state.gems.length}/${chestSize()})</small></h3>
+    <div class="forge-actions"><button id="merge-sel" ${canMerge(forgeSel) ? '' : 'disabled'}>Selectie samensmelten (${sel.length}/${FORGE.mergeCount})</button>
+    <button id="break-sel" ${sel.length === 1 ? '' : 'disabled'}>Selectie breken${sel.length === 1 ? ` (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, sel[0].tier)} 💠)` : ''}</button></div>
+    <p class="hint">Klik een steen om hem te selecteren. Eén steen kun je in een socket zetten of breken, drie gelijke kun je samensmelten.</p><div class="gem-grid">`;
+  const sorted = [...state.gems].sort((a, b) => b.tier - a.tier || a.type.localeCompare(b.type) || traitValue(b) - traitValue(a));
+  for (const g of sorted) html += gemHtml(g);
+  html += '</div>';
+  const p = $('forge-panel');
+  p.innerHTML = html;
+  p.querySelectorAll('button[data-cut]').forEach((b) => b.addEventListener('click', () => cutGem(b.dataset.cut)));
+  p.querySelectorAll('button[data-put]').forEach((b) => b.addEventListener('click', () => socketGem(+b.dataset.put)));
+  p.querySelectorAll('button[data-out]').forEach((b) => b.addEventListener('click', () => unsocket(+b.dataset.out)));
+  p.querySelectorAll('.gem-grid .gem[data-gem]').forEach((el) => el.addEventListener('click', () => {
+    const id = +el.dataset.gem;
+    if (forgeSel.includes(id)) forgeSel = forgeSel.filter((x) => x !== id);
+    else { forgeSel.push(id); if (forgeSel.length > FORGE.mergeCount) forgeSel.shift(); }
+    renderForge();
+  }));
+  $('auto-merge').addEventListener('click', autoMerge);
+  $('merge-sel').addEventListener('click', () => mergeGems(forgeSel));
+  $('break-sel').addEventListener('click', () => breakGem(forgeSel[0]));
 }
 
 function renderTourneys() {
@@ -1119,6 +1274,7 @@ function updateUI() {
   $('hendel').classList.toggle('hidden', !(inT('hendel') || hasT('hendel')));
   $('hendel').disabled = spinning;
   $('tab-toernooien').classList.toggle('locked', !TOURNEYS.some(tourneyUnlocked));
+  $('tab-smederij').classList.toggle('locked', state.jewels < 1 && !state.gems.length && !state.sockets.some(Boolean));
   $('chipbonus').textContent = state.chipBonus > 0 ? `🟡 Chipbonus +${Math.round(state.chipBonus * 100)}%` : '';
   document.querySelectorAll('.buymode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
 }
@@ -1136,6 +1292,7 @@ function load() {
     if (!raw) return null;
     const s = Object.assign(newState(), JSON.parse(raw));
     s.stats = Object.assign(newState().stats, s.stats);
+    migrateSockets(s);
     return s;
   } catch (e) { return null; }
 }
