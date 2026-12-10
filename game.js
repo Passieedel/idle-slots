@@ -91,6 +91,13 @@ const CONFIG = {
   spinAnimMs: 350,
 };
 
+// Instellingen: apart opgeslagen, blijven ook na "Alles wissen"
+const SETTINGS_KEY = 'idle-slots-settings';
+let settings = Object.assign({ sound: true, volume: 0.5, num: 'kort', tutDone: false }, (() => {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; }
+})());
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+
 // Toernooi-effecten op de kosten van de automaat
 for (const key of ['cellPrice', 'levelBase', 'speedCost', 'luckCost']) {
   const base = CONFIG[key];
@@ -422,6 +429,8 @@ const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'D
 function fmt(n) {
   if (!isFinite(n)) return '∞';
   if (n < 1000) return (n < 10 && n % 1 ? n.toFixed(1) : Math.floor(n)).toString();
+  if (settings.num === 'wet' && n >= 1e6) return n.toExponential(2).replace('+', '');
+  if (settings.num === 'vol' && n < 1e15) return Math.floor(n).toLocaleString('nl-NL');
   const tier = Math.floor(Math.log10(n) / 3);
   if (tier >= SUFFIXES.length) return n.toExponential(2).replace('+', '');
   const scaled = n / Math.pow(1000, tier);
@@ -746,6 +755,7 @@ function resolveSpin(show, manual = false, k = 1) {
       state.stats.jackpots++;
       state.rouletteSpins = Math.min(CONFIG.rouletteCap, state.rouletteSpins + 1);
       flash(`${def.name}! +${j} juweel en een roulettespin`);
+      if (show) sfx('jackpot');
     }
     if (show) showRowResult(r, syms, combo, win);
     return syms;
@@ -754,6 +764,7 @@ function resolveSpin(show, manual = false, k = 1) {
   state.stats.spins++;
   if (lots) addMeter(lots * CONFIG.freeSpinPts * k);
   logSpin(total, results, free, k);
+  if (show) { const bm = Math.max(...results.map((s) => CONFIG.combos[scoreRow(s).key].mult)); if (bm >= (manual ? 6 : 20) && bm < CONFIG.combos.jackpot.mult) sfx('win', bm); }
   if (lots >= 3) {
     const n = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (lots - 3);
     if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.fshop, 'bonus')) + achBoost('free');
@@ -862,6 +873,7 @@ function chooseCard(c) {
   save();
 }
 function takeCard(c) {
+  sfx('card');
   const before = bestHand(handCards());
   state.cards.push(c);
   let msg;
@@ -997,6 +1009,7 @@ function buyShop(shop, items, currency, id) {
   if (state[currency] < cost) return;
   state[currency] -= cost;
   state[shop][id] = l + 1;
+  sfx('buy');
   save(); render();
 }
 
@@ -1131,6 +1144,7 @@ function cashout() {
   if (!confirm(`Cash-out: je winlijnen, niveaus, upgrades en kaarten van deze run gaan weg.${t ? `\nHiermee eindigt ook het toernooi ${t.name}.` : ''}\nJe krijgt ${fmt(f)} chips. Doorgaan?`)) return;
   state.chips += f;
   state.chipsThisVip += f;
+  sfx('cash');
   state.stats.cashouts++;
   let extra = '';
   if (state.rounds > 0) { state.frames = (state.frames || 0) + state.rounds + (hasRung('lijst') ? 1 : 0); extra += ` en ${state.rounds} lijst${state.rounds > 1 ? 'en' : ''} om een kaart in te lijsten`; }
@@ -1401,6 +1415,7 @@ function grantReward(id, n) {
 function spinRoulette() {
   if (rouletteBusy || state.rouletteSpins < 1 || !rouletteOpen()) return;
   rouletteBusy = true;
+  sfx('wheel');
   const n = Math.min(spinsPerDraw(), state.rouletteSpins);
   state.rouletteSpins -= n;
   state.stats.wheelSpins = (state.stats.wheelSpins || 0) + n;
@@ -1477,6 +1492,7 @@ function render() {
   renderOffer();
   if (tab === 'erelijst') renderAch();
   if (tab === 'dagelijks') renderDaily();
+  if (tab === 'instellingen') renderSettings();
   updateUI();
 }
 
@@ -1928,11 +1944,12 @@ function save() {
   state.lastSeen = Date.now();
   localStorage.setItem(CONFIG.saveKey, JSON.stringify(state));
 }
-function load() {
+function load(raw = localStorage.getItem(CONFIG.saveKey)) {
   try {
-    const raw = localStorage.getItem(CONFIG.saveKey);
     if (!raw) return null;
-    const s = Object.assign(newState(), JSON.parse(raw));
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.rows) || !data.stats) return null;
+    const s = Object.assign(newState(), data);
     s.stats = Object.assign(newState().stats, s.stats);
     // oude pechkaart-id's (52..99) naar de nieuwe nummering
     s.cards = (s.cards || []).map((c) => (c >= 52 && c < 100 ? c + 48 : c));
@@ -1973,6 +1990,118 @@ function toast(msg) {
 }
 
 // ===========================================================================
+// Geluid: eigen korte toontjes met de Web Audio API (geen geluidsbestanden)
+// ===========================================================================
+let audio = null;
+function tone(freq, dur = 0.08, type = 'sine', when = 0, gain = 1) {
+  if (!settings.sound || settings.volume <= 0) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t = audio.currentTime + when;
+    const o = audio.createOscillator(), v = audio.createGain();
+    o.type = type; o.frequency.value = freq;
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.15 * settings.volume * gain, t + 0.01);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(v).connect(audio.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) { /* geen geluid beschikbaar */ }
+}
+const SOUNDS = {
+  lever: () => { tone(180, 0.06, 'square', 0, 0.5); tone(120, 0.08, 'square', 0.05, 0.4); },
+  win: (m) => { const n = m >= 50 ? 4 : m >= 10 ? 3 : 2; for (let i = 0; i < n; i++) tone(523 * Math.pow(1.26, i), 0.12, 'triangle', i * 0.08); },
+  jackpot: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.18, 'triangle', i * 0.09)),
+  card: () => { tone(900, 0.04, 'triangle'); tone(1200, 0.05, 'triangle', 0.04); },
+  cash: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.2, 'sine', i * 0.07)),
+  buy: () => tone(660, 0.05, 'sine', 0, 0.5),
+  wheel: () => { for (let i = 0; i < 6; i++) tone(700 - i * 60, 0.03, 'square', i * 0.06, 0.3); },
+};
+function sfx(name, ...a) { if (SOUNDS[name]) SOUNDS[name](...a); }
+
+// ===========================================================================
+// Instellingen, opslag exporteren en importeren
+// ===========================================================================
+function exportSave() {
+  save();
+  return btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+}
+function importSave(code) {
+  let raw;
+  try { raw = decodeURIComponent(escape(atob(code.trim()))); } catch (e) { return false; }
+  const s = load(raw);
+  if (!s) return false;
+  state = s; results = [];
+  save(); render(); scheduleSpin();
+  return true;
+}
+function renderSettings() {
+  const p = $('settings-panel');
+  p.innerHTML = `<div class="reset-box"><h3>🔊 Geluid</h3>
+      <label><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Geluidseffecten aan</label>
+      <label>Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label></div>
+    <div class="reset-box"><h3>🔢 Getallen</h3>
+      ${[['kort', 'Kort (1.23M, 4.56B)'], ['wet', 'Wetenschappelijk (1.23e6)'], ['vol', 'Voluit (1.234.567)']].map(([k, t]) =>
+        `<label><input type="radio" name="set-num" value="${k}" ${settings.num === k ? 'checked' : ''}> ${t}</label>`).join('')}
+      <p class="hint">Voorbeeld: ${fmt(1234567)} · ${fmt(9.87e21)}</p></div>
+    <div class="reset-box"><h3>💾 Opslag</h3>
+      <p class="hint">Kopieer je code om je spel te bewaren of op een ander apparaat verder te spelen. Plak een code en klik op Importeren om hem te laden.</p>
+      <textarea id="save-code" rows="4" spellcheck="false" placeholder="Je opslagcode"></textarea>
+      <div class="forge-actions"><button id="save-export">Exporteren</button><button id="save-copy">Kopiëren</button><button id="save-import">Importeren</button></div>
+      <p class="hint" id="save-msg"></p></div>
+    <div class="reset-box"><h3>📖 Uitleg</h3><p class="hint">Bekijk de korte rondleiding nog een keer.</p>
+      <button id="tut-again">Rondleiding starten</button></div>`;
+  $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
+  $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 10); });
+  p.querySelectorAll('input[name="set-num"]').forEach((r) => r.addEventListener('change', () => { settings.num = r.value; saveSettings(); render(); }));
+  $('save-export').addEventListener('click', () => { $('save-code').value = exportSave(); $('save-msg').textContent = 'Je opslagcode staat hierboven.'; });
+  $('save-copy').addEventListener('click', () => {
+    if (!$('save-code').value) $('save-code').value = exportSave();
+    $('save-code').select();
+    (navigator.clipboard ? navigator.clipboard.writeText($('save-code').value) : Promise.reject()).then(
+      () => { $('save-msg').textContent = 'Gekopieerd.'; }, () => { $('save-msg').textContent = 'Selecteer de code en kopieer hem zelf.'; });
+  });
+  $('save-import').addEventListener('click', () => {
+    const code = $('save-code').value;
+    if (!code.trim()) { $('save-msg').textContent = 'Plak eerst een opslagcode.'; return; }
+    if (!confirm('Importeren vervangt je huidige spel. Doorgaan?')) return;
+    const ok = importSave(code);
+    renderSettings();
+    $('save-msg').textContent = ok ? 'Geladen!' : 'Die code klopt niet.';
+  });
+  $('tut-again').addEventListener('click', () => startTutorial());
+}
+
+// ===========================================================================
+// Rondleiding: een paar korte stappen bij de eerste keer spelen
+// ===========================================================================
+const TUTORIAL = [
+  { tab: 'slots', title: 'Welkom aan tafel!', text: 'Trek aan de hendel om te spinnen. Elke winlijn betaalt voor de symbolen die je rolt, en meer van hetzelfde geeft een combo.' },
+  { tab: 'slots', title: 'Groeien', text: 'Koop extra rollen en winlijnen, en geef elke rol niveaus. Met de Snelheid-upgrade draait je automaat vanzelf.' },
+  { tab: 'slots', title: 'Vergulden', text: 'Bereikt een rol zijn plafond, dan verguld je hem: ×2 winst, een hoger plafond en punten voor de kaartmeter.' },
+  { tab: 'kaarten', title: 'Kaarten', text: 'Een volle kaartmeter geeft een kaart. Je hand telt als pokerhand en elke kleur geeft een eigen bonus.' },
+  { tab: 'chips', title: 'Cash-out', text: 'Heb je genoeg niveaus, dan wissel je je run in voor chips. Daarmee koop je blijvende upgrades en open je de chip-ladder.' },
+  { tab: 'slots', title: 'Veel plezier!', text: 'Later komen roulette, toernooien, de smederij en de smeltoven erbij. Deze uitleg vind je terug bij ⚙️ Instellingen.' },
+];
+let tutStep = -1;
+function startTutorial() { tutStep = 0; showTutorial(); }
+function showTutorial() {
+  const box = $('tutorial');
+  if (tutStep < 0 || tutStep >= TUTORIAL.length) {
+    box.classList.remove('show');
+    if (tutStep >= TUTORIAL.length) { settings.tutDone = true; saveSettings(); tutStep = -1; }
+    return;
+  }
+  const s = TUTORIAL[tutStep];
+  tab = s.tab; render();
+  box.innerHTML = `<div class="tut-card"><small>${tutStep + 1}/${TUTORIAL.length}</small><h3>${s.title}</h3><p>${s.text}</p>
+    <div class="forge-actions"><button id="tut-skip">Overslaan</button><button id="tut-next" class="big-btn">${tutStep === TUTORIAL.length - 1 ? 'Spelen' : 'Volgende'}</button></div></div>`;
+  box.classList.add('show');
+  $('tut-next').addEventListener('click', () => { tutStep++; showTutorial(); });
+  $('tut-skip').addEventListener('click', () => { tutStep = TUTORIAL.length; showTutorial(); });
+}
+
+// ===========================================================================
 // Start
 // ===========================================================================
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
@@ -1981,7 +2110,7 @@ document.querySelectorAll('.buymode').forEach((b) => b.addEventListener('click',
 }));
 $('buy-row').addEventListener('click', buyRow);
 $('spin-roulette').addEventListener('click', spinRoulette);
-$('hendel').addEventListener('click', () => spin(true));
+$('hendel').addEventListener('click', () => { sfx('lever'); spin(true); });
 $('gild-all').addEventListener('click', gildAll);
 $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; updateUI(); });
 $('reset').addEventListener('click', () => {
@@ -1998,6 +2127,7 @@ buildWheel();
 renderPaytable();
 render();
 scheduleSpin();
+if (!settings.tutDone && state.stats.spins === 0 && state.stats.cashouts === 0) startTutorial();
 let lastTick = Date.now();
 let ticks = 0;
 setInterval(() => {

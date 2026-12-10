@@ -26,6 +26,9 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    **Kleine gemakken:** rente op je munten (Spaarrekening in de chip-winkel, tot 10% per uur, afnemend boven een uur inkomen),
    multi-spin (sneller dan 2 spins per seconde draait de automaat trager maar telt elke spin meervoudig), 🍀 geluk per winlijn
    (bij elke winlijn, alleen voor die lijn, deze run) en een overzicht van je laatste 10 spins naast de automaat.
+   **⚙️ Instellingen:** geluidseffecten (eigen toontjes via Web Audio, aan/uit en volume), getalnotatie (kort, wetenschappelijk, voluit),
+   opslag exporteren en importeren als code, en een korte rondleiding die bij de eerste keer spelen opent.
+   Instellingen staan apart in `localStorage` (`idle-slots-settings`).
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
