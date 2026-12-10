@@ -18,6 +18,8 @@ Voortgang wordt opgeslagen in `localStorage` (sleutel `idle-slots-save-v2`).
    **Casinokaarten** (12 stuks) komen in je deck zodra je ze vrijspeelt (cash-outs, jackpots, vergulden, free spins, omsmelten).
    Ze werken bij trekken (roulettespins, munten, free spins, extra keuze), zolang ze in je hand zitten (7️⃣ ×3, meer jokers of loten,
    meer chips, dubbele kaartpunten bij vergulden), per minuut (Pitboss) of bij een full house of beter. Je kunt ze uit je deck halen.
+   **Pechkaarten** (vanaf de 3e ronde door het deck, 2 per ronde) kun je uit je hand weggooien voor jetons (25, daarna steeds ×2 per run);
+   ze komen die ronde niet terug. De **Gelukstalisman** in de chip-winkel haalt er 1 per ronde weg per niveau (max 2: geen pech meer).
 3. **Roulettewiel**: elke 60 seconden (en bij elke jackpot) krijg je een spin die altijd uitbetaalt. De 36 vakken zijn verdeeld over
    munten, kaartpunten, jetons, turbo (tijdelijk hoger inkomen) en chipbonus (meer chips bij je volgende cash-out); de nul geeft een juweel.
    Met **jetons** maak je vakken groter of sterker, koop je multispin, een grotere bak en een croupier die automatisch draait.
