@@ -153,7 +153,7 @@ h3 small { color: #f6efd9; font-family: system-ui; font-weight: 400; font-size: 
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); opacity: 0;
   background: #2a0a0f; border: 2px solid #d4a017; padding: 12px 18px; border-radius: 12px;
-  transition: opacity .3s; pointer-events: none; max-width: 90vw;
+  transition: opacity .3s; pointer-events: none; max-width: 90vw; white-space: pre-line; z-index: 30;
 }
 .toast.show { opacity: 1; }
 @media (max-width: 600px) {

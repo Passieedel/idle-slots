@@ -723,7 +723,7 @@ function spin(manual = false, k = 1) {
     spinning = false;
     // gratis extra spin?
     const p = 1 - Math.pow(0.97, lvl(state.fshop, 'respin'));
-    if (p > 0 && Math.random() < p) { flash('Gratis spin!'); setTimeout(spin, 150); }
+    if (p > 0 && Math.random() < p) setTimeout(spin, 150); // gratis extra spin, zonder melding
   }, CONFIG.spinAnimMs);
 }
 
@@ -874,7 +874,7 @@ function chooseCard(c) {
   save();
 }
 function takeCard(c) {
-  sfx('card');
+  if (!cardBatch.length) sfx('card');
   const before = bestHand(handCards());
   state.cards.push(c);
   let msg;
@@ -884,8 +884,7 @@ function takeCard(c) {
     const isNew = !state.album.includes(c);
     if (isNew) state.album.push(c);
     const after = bestHand(handCards());
-    msg = `Kaart getrokken: ${cardLabel(c)}${isNew ? ' (nieuw in je album)' : ''}`;
-    if (after.mult > before.mult) msg += ` · Je hand is nu ${after.name} ×${after.mult}`;
+    noteCard(cardLabel(c), isNew, after.mult > before.mult ? after : null);
   }
   if (deckLeft().length === 0) {
     // ronde rond: effecten van deze hand stapelen op, de kaarten gaan terug in het deck
@@ -899,8 +898,26 @@ function takeCard(c) {
     msg = `🃏 Deck rond (ronde ${state.rounds})! Kleureffecten stapelen op, inkomen +25%. Bij je cash-out mag je een kaart inlijsten.`
       + (pechInDeck() ? ` Er zitten nu ${pechInDeck()} pechkaarten in het deck.` : '');
   }
-  flash(msg);
+  if (msg) flash(msg);
   if (tab === 'kaarten') renderCards();
+}
+// Getrokken kaarten worden samengevoegd tot één melding, zodat er geen regen van meldingen komt
+let cardBatch = [], cardBatchNew = 0, cardBatchHand = null, cardBatchTimer = null;
+function noteCard(label, isNew, hand) {
+  cardBatch.push(label);
+  if (isNew) cardBatchNew++;
+  if (hand) cardBatchHand = hand;
+  clearTimeout(cardBatchTimer);
+  cardBatchTimer = setTimeout(flushCards, 1200);
+}
+function flushCards() {
+  const n = cardBatch.length;
+  if (!n) return;
+  let msg = n === 1 ? `🃏 ${cardBatch[0]}` : `🃏 ${n} kaarten: ${cardBatch.slice(0, 4).join(' ')}${n > 4 ? ' …' : ''}`;
+  if (cardBatchHand) msg += ` · je hand is nu ${cardBatchHand.name} ×${cardBatchHand.mult}`;
+  else if (cardBatchNew) msg += ` · ${cardBatchNew} nieuw in je album`;
+  cardBatch = []; cardBatchNew = 0; cardBatchHand = null;
+  flash(msg);
 }
 // Trigger 'bij trekken' van casinokaarten; geeft de tekst voor de melding terug
 function onSpecialDraw(id) {
@@ -2082,11 +2099,21 @@ function flash(msg) {
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => el.classList.remove('show'), 2500);
 }
+// Toasts komen in een rij en worden niet over elkaar heen getoond; staan er veel klaar, dan worden ze samengevoegd
+let toastQueue = [], toastBusy = false;
 function toast(msg) {
+  toastQueue.push(msg);
+  if (!toastBusy) nextToast();
+}
+function nextToast() {
   const t = $('toast');
+  if (!toastQueue.length) { toastBusy = false; t.classList.remove('show'); return; }
+  toastBusy = true;
+  let msg = toastQueue.shift();
+  if (toastQueue.length >= 2) { msg = [msg, ...toastQueue].join('\n'); toastQueue = []; }
   t.textContent = msg;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 6000);
+  setTimeout(() => { t.classList.remove('show'); setTimeout(nextToast, 400); }, 4500);
 }
 
 // ===========================================================================
