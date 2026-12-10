@@ -3,37 +3,94 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Idle Slots</title>
+  <title>Idle Slots Casino</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>Idle Slots</h1>
+    <h1>🎰 Idle Slots <span>Casino</span></h1>
     <div class="money"><span id="money">0</span> <small>munten</small></div>
-    <div class="rate"><span id="rate">0</span> / sec</div>
+    <div class="rate"><span id="rate">0</span> / sec · inkomen ×<span id="h-mult">1</span></div>
+    <div class="wallet">
+      <span title="Chips (uit cash-outs)">🟡 <b id="h-chips">0</b> chips</span>
+      <span title="Goudstaven (uit de VIP-lounge)">🪙 <b id="h-bars">0</b> goudstaven</span>
+      <span title="Juwelen">💠 <b id="h-jewels">0</b> juwelen</span>
+    </div>
   </header>
 
+  <nav class="tabs">
+    <button class="tab" data-tab="slots">🎰 Slots</button>
+    <button class="tab" data-tab="kaarten">🃏 Kaarten</button>
+    <button class="tab" id="tab-roulette" data-tab="roulette">🎡 Roulette</button>
+    <button class="tab" id="tab-chips" data-tab="chips">🟡 Cash-out</button>
+    <button class="tab" data-tab="vip">👑 VIP &amp; kluis</button>
+    <button class="tab" data-tab="info">📜 Uitbetalingen</button>
+  </nav>
+
+  <div class="meter"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
+
   <main>
-    <section class="machine">
-      <div id="grid" class="grid"></div>
-      <button id="buy-row" class="buy-row"></button>
+    <section id="panel-slots" class="panel">
+      <div class="slots-layout">
+        <div class="machine">
+          <div class="marquee">★ ★ ★ JACKPOT ★ ★ ★</div>
+          <div id="grid" class="grid"></div>
+          <button id="buy-row" class="buy-row"></button>
+        </div>
+        <aside class="side">
+          <h2>Niveaus kopen</h2>
+          <div class="buymodes">
+            <button class="buymode" data-mode="1">×1</button>
+            <button class="buymode" data-mode="10">×10</button>
+            <button class="buymode" data-mode="max">Max</button>
+          </div>
+          <p class="hint">Elke 50 niveaus wordt een winlijn een gouden rol: ×2.</p>
+          <h2>Upgrades</h2>
+          <div id="globals"></div>
+        </aside>
+      </div>
     </section>
 
-    <aside class="side">
-      <h2>Upgrades</h2>
-      <div id="globals"></div>
+    <section id="panel-kaarten" class="panel"><div id="cards"></div></section>
 
-      <h2>Uitbetalingen</h2>
-      <table class="paytable" id="paytable"></table>
-      <p class="hint">Rij-winst = som van de symbolen × combo-bonus × rij-niveau.</p>
-      <table class="paytable" id="combotable"></table>
-
-      <div class="footer-buttons">
-        <button id="reset" class="danger">Opnieuw beginnen</button>
+    <section id="panel-roulette" class="panel">
+      <div class="roulette">
+        <div class="wheel-wrap">
+          <div class="pointer">▼</div>
+          <div id="wheel" class="wheel"></div>
+        </div>
+        <div class="roulette-side">
+          <p>Roulettespins: <b id="roulette-spins">0</b> · <span id="roulette-next"></span></p>
+          <p>Inzet per spin: <b id="roulette-stake">0</b> munten (30 seconden inkomen). Winst = inzet × (uitbetaling + 1).</p>
+          <div id="bets" class="bets"></div>
+          <button id="spin-roulette" class="big-btn">Draai het wiel</button>
+          <p id="roulette-result" class="roulette-result"></p>
+          <p class="hint">Valt de bal op de nul, dan geeft het huis je altijd 1 juweel. Eén getal raden geeft ook een juweel.</p>
+        </div>
       </div>
-    </aside>
+    </section>
+
+    <section id="panel-chips" class="panel"><div id="chips-panel"></div></section>
+    <section id="panel-vip" class="panel"><div id="vip-panel"></div></section>
+
+    <section id="panel-info" class="panel">
+      <div class="info">
+        <div><h2>Symbolen</h2><table class="paytable" id="paytable"></table></div>
+        <div><h2>Combo's per winlijn</h2><table class="paytable" id="combotable"></table>
+          <p class="hint">Winst per lijn = som van de symbolen × combo × niveau × juweel × inkomen-multiplier.
+          Een straat is een reeks opeenvolgende symbolen (bijv. 🍒🍋🍇🔔). Vijf keer 7️⃣ is de mega jackpot.</p></div>
+        <div><h2>Lagen</h2>
+          <p class="hint"><b>Run</b>: koop winlijnen, rollen en niveaus.<br>
+          <b>Cash-out</b>: vanaf 250 niveaus wissel je je run in voor chips.<br>
+          <b>VIP-lounge</b>: vanaf 5000 verdiende chips ruil je die in voor goudstaven.<br>
+          <b>Juwelen</b>: zeldzaam, blijven altijd, versterken één winlijn.<br>
+          <b>Offline</b>: je automaat draait door (mediaan van je laatste 10 spins), standaard tot 4 uur.</p>
+          <button id="reset" class="danger">Alles wissen</button></div>
+      </div>
+    </section>
   </main>
 
+  <div id="flash" class="flash"></div>
   <div id="toast" class="toast"></div>
   <script src="game.js"></script>
 </body>
