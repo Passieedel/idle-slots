@@ -106,6 +106,28 @@ t('mechanic', () => {
   g('state.money = 1e12'); g('tickMechanic(4)'); assert.ok(g('totalLevels()') > l0);
   g('state.mechanicOff = true'); assert.equal(g('tickMechanic(4)'), 0); g('state.mechanicOff = false');
 });
+t('deck building', () => {
+  g('state.deck = null; state.deckSeen = []; state.specOff = {}; state.chipShop = {}; state.vault = {}; state.stats.cashouts = 60; state.stats.smelts = 0');
+  g('syncDeck()'); assert.equal(g('state.deck.length'), g('deckSlots()'), 'deck fills up to its slots');
+  assert.equal(g('deckSlots()'), 3);
+  const out = g('SPECIALS.find((sp) => specUnlocked(sp) && !inDeck(sp.id)).id');
+  assert.ok(!g(`toggleDeck("${out}")`), 'full deck refuses a card');
+  const first = g('state.deck[0]'); assert.ok(g(`toggleDeck("${first}")`)); assert.ok(g(`toggleDeck("${out}")`));
+  assert.ok(g(`deckIds().includes(specId("${out}"))`) && !g(`deckIds().includes(specId("${first}"))`));
+  g('state.chipShop.sleeves = 1'); assert.equal(g('deckSlots()'), 4);
+  g('state.stats.smelts = 1'); const fresh = g('syncDeck().map((x) => x.id)'); assert.ok(fresh.includes('key'), 'new unlocks are reported');
+  assert.ok(g('state.deck.length <= deckSlots()'));
+  assert.ok(!g('toggleDeck("heirloom")'), 'locked cards cannot be added');
+});
+t('new card effects', () => {
+  g('state.hand = []; state.chipBonus = 0; state.tokens = 0');
+  const v0 = g('symValue(0)'); g('state.hand = [specId("cherry")]'); assert.equal(g('symValue(0)'), v0 * 5);
+  g('state.hand = []'); const m0 = g('meterMult()'); g('state.hand = [specId("magnet")]'); assert.ok(Math.abs(g('meterMult()') / m0 - 1.5) < 1e-9);
+  g('state.hand = [specId("jester"), JINX]'); assert.equal(g('burnCost()'), 0);
+  g('state.hand = []'); g('onSpecialDraw("sidebet"); onSpecialDraw("jar")'); assert.equal(g('state.chipBonus'), 0.05); assert.equal(g('state.tokens'), 10);
+  g('state.rows = [{ reels: [5, 95], gold: [0, 0] }]'); g('onSpecialDraw("leaf")'); assert.deepEqual(g('state.rows[0].reels'), [15, 100]);
+  for (const sp of g('SPECIALS.map((x) => x.id)')) assert.equal(typeof g(`onSpecialDraw("${sp}")`), 'string', sp);
+});
 t('ads and crowns', () => {
   g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');
   const n = g('rewardAd()'); assert.ok(n >= 5 && n <= 40); assert.ok(!g('adReady()'), 'cooldown after an ad');

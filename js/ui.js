@@ -639,6 +639,7 @@ hooks.round = (e) => {
   toast(`Deck complete (round ${state.rounds})! Suit bonuses stack and income gets +${CONFIG.roundBonus * 100}%.${e.key ? ' Vault Key: +1 gold.' : ''}${jinxInDeck() ? ` ${jinxInDeck()} jinx cards are now in the deck.` : ''}`, '🃏');
 };
 hooks.offer = () => renderOffer();
+hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : 'Your deck is full: add it in Cards.'}`, sp.icon); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
@@ -682,14 +683,20 @@ function renderCards() {
     }
     html += '</div>';
   }
-  html += '</div><h3>Casino cards</h3><p class="small muted">Special cards join your deck once unlocked. Click an unlocked card to take it out of the deck or put it back.</p><div class="grid-cards">';
-  SPECIALS.forEach((sp, i) => {
-    const open = specUnlocked(sp), off = state.specOff[sp.id], inh = state.hand.includes(SPEC + i);
-    html += `<div class="tile ${open ? '' : 'locked'} ${off ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-spec="${sp.id}"` : ''}>
+  syncDeck();
+  const owned = SPECIALS.filter(specUnlocked), locked = SPECIALS.filter((sp) => !specUnlocked(sp));
+  const specTile = (sp) => {
+    const open = specUnlocked(sp), on = inDeck(sp.id), inh = state.hand.includes(specId(sp.id));
+    return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !on ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-deck="${sp.id}"` : ''}>
       <div class="tile-title">${sp.icon} ${esc(sp.name)}${inh ? ' <span class="tag">in hand</span>' : ''}</div><div class="small">${esc(sp.desc)}</div>
-      <div class="small muted">${open ? (off ? 'Out of deck' : 'In deck') : `🔒 After ${sp.unlock.n} ${sp.unlock.what} (${state.stats[sp.unlock.stat] || 0})`}</div></div>`;
-  });
-  html += `</div><h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
+      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`}</div></div>`;
+  };
+  html += `</div><h3>Deck builder <small class="muted">${state.deck.length}/${deckSlots()} casino card slots · ${owned.length}/${SPECIALS.length} collected</small></h3>
+    <p class="small muted">Your deck holds ${52 - state.cut.length} number cards plus the casino cards you choose. Pick the ones that fit your plan; changes count from the next draw. More slots: Card Sleeves (chips) and Deck Box (gold).</p>
+    <div class="deck-slots">${Array.from({ length: deckSlots() }, (_, i) => { const sp = specById(state.deck[i]); return sp ? `<button class="slot full" data-deck="${sp.id}" title="Take out">${sp.icon}<small>${esc(sp.name)}</small></button>` : '<div class="slot empty">empty</div>'; }).join('')}</div>
+    <div class="grid-cards">${owned.filter((sp) => !inDeck(sp.id)).map(specTile).join('') || '<p class="small muted">Every card you own is in your deck.</p>'}</div>
+    ${locked.length ? `<details class="locked-cards"><summary>${locked.length} cards still to unlock</summary><div class="grid-cards">${locked.map(specTile).join('')}</div></details>` : ''}`;
+  html += `<h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
     <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p>`;
   const p = $('panel-cards');
   p.innerHTML = html;
@@ -697,7 +704,9 @@ function renderCards() {
   if ($('cut-mode')) $('cut-mode').addEventListener('click', () => { cutMode = !cutMode; renderCards(); });
   p.querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.frame; if (frameCard(c)) { sfx('gild'); flash(`🖼️ ${cardLabel(c)} framed: permanent bonus`); save(); renderCards(); } }));
   p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else sfx('error'); }));
-  p.querySelectorAll('[data-spec]').forEach((el) => el.addEventListener('click', () => { toggleSpecial(el.dataset.spec); save(); renderCards(); }));
+  p.querySelectorAll('[data-deck]').forEach((el) => el.addEventListener('click', () => {
+    if (toggleDeck(el.dataset.deck)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(`Your deck is full (${deckSlots()} slots). Take a card out first.`); }
+  }));
 }
 
 function renderCashout() {
@@ -944,7 +953,7 @@ function renderGuide() {
   html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
     + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
-      <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br>
+      <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> casino cards unlock into your collection; choose which fill your deck slots on the Cards tab.<br>
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
@@ -1072,6 +1081,7 @@ function init() {
     trackChallenge();
     checkTrophies();
     if (hasRung('autogild') && gildReady()) { gildAll(); }
+    if (ticks % 8 === 0) syncDeck();
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();

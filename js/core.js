@@ -30,7 +30,7 @@ function newState() {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0,
     gold: 0, vault: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
-    album: [], framed: {}, frames: 0, cut: [], specOff: {},
+    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
@@ -228,7 +228,32 @@ const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
 const jinxInDeck = () => Math.max(0, state.rounds - 1) * jinxPerRound();
 const cutSlots = () => 4 * lvl(state.vault, 'scissors');
 const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
-const specsInDeck = () => SPECIALS.map((sp, i) => SPEC + i).filter((c) => specUnlocked(specOf(c)) && !state.specOff[specOf(c).id]);
+// Deck building: unlocked casino cards go into your collection; only deckSlots() of them fit in the deck
+const deckSlots = () => CONFIG.deckSlots + lvl(state.chipShop, 'sleeves') + lvl(state.vault, 'deckbox');
+const specById = (id) => SPECIALS.find((x) => x.id === id);
+const inDeck = (id) => (state.deck || []).includes(id);
+const specsInDeck = () => (state.deck || []).filter((id) => specById(id) && specUnlocked(specById(id))).map(specId);
+// Adds newly unlocked cards (while there is room) and trims the deck when slots shrink. Returns new unlocks.
+function syncDeck() {
+  if (!Array.isArray(state.deck)) {
+    state.deck = SPECIALS.filter((sp) => specUnlocked(sp) && !state.specOff[sp.id]).map((sp) => sp.id).slice(0, deckSlots());
+    state.deckSeen = SPECIALS.filter(specUnlocked).map((sp) => sp.id);
+  }
+  const fresh = SPECIALS.filter((sp) => specUnlocked(sp) && !state.deckSeen.includes(sp.id));
+  for (const sp of fresh) { state.deckSeen.push(sp.id); if (state.deck.length < deckSlots()) state.deck.push(sp.id); }
+  if (state.deck.length > deckSlots()) state.deck = state.deck.slice(0, deckSlots());
+  if (fresh.length) hook('cardUnlock', fresh);
+  return fresh;
+}
+function toggleDeck(id) {
+  const sp = specById(id);
+  if (!sp || !specUnlocked(sp)) return false;
+  syncDeck();
+  if (inDeck(id)) { state.deck = state.deck.filter((x) => x !== id); return true; }
+  if (state.deck.length >= deckSlots()) return false;
+  state.deck.push(id);
+  return true;
+}
 function deckIds() {
   const cut = new Set(state.cut);
   const ids = [];
@@ -243,7 +268,7 @@ function deckLeft() {
   return deckIds().filter((c) => !held.has(c));
 }
 const jinxLeft = () => deckLeft().filter(isJinx).length;
-const burnCost = () => 25 * Math.pow(2, state.burnCount);
+const burnCost = () => (inHand('jester') ? 0 : 25 * Math.pow(2, state.burnCount));
 const choiceCount = () => 1 + (hasRung('choice2') ? 1 : 0) + (hasRung('choice3') ? 1 : 0) + (state.extraChoice > 0 ? 1 : 0);
 
 function handSuitSum(suit) {
@@ -301,6 +326,7 @@ function addMeterRaw(pts) {
 }
 const cardScore = (c) => (isJinx(c) ? -1 : isSpec(c) ? 20 : cardRank(c));
 function processDraws() {
+  syncDeck();
   let guard = 0;
   while (state.pendingDraws > 0 && !state.offer && guard++ < 60) {
     const left = deckLeft();
@@ -336,13 +362,14 @@ function takeCard(c) {
   }
   if (deckLeft().length === 0) {
     state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
-    const key = inHand('key');
+    const key = inHand('key'), heir = inHand('heirloom');
     state.rounds++;
     state.hand = [];
     state.burned = [];
     state.pitSec = 0;
     if (key) state.gold += 1;
-    hook('round', { key });
+    if (heir) state.frames += 1;
+    hook('round', { key, heir });
   }
 }
 function onSpecialDraw(id) {
@@ -353,7 +380,25 @@ function onSpecialDraw(id) {
     case 'tablecash':
       state.freeMult = state.freeSpins ? Math.max(state.freeMult, 3) : 3;
       state.freeSpins += 3; scheduleSpin(); return '3 free spins at ×3';
-    default: return SPECIALS.find((x) => x.id === id).desc;
+    case 'shuffle': state.meter += 0.5 * cardNeed(); return 'card meter +50%';
+    case 'burner': state.turboUntil = Math.max(Date.now(), state.turboUntil) + 60e3; return `turbo ×${turboMult().toFixed(1)} for 60s`;
+    case 'mint': { const v = Math.max(100, incomePerSec() * 180); state.money += v; return `+${fmt(v)} coins`; }
+    case 'sidebet': state.chipBonus += 0.05; return '+5% chips on your next cash-out';
+    case 'jar': state.tokens += 10; return '+10 tokens';
+    case 'spinner': state.wheelSpins = Math.min(wheelCap() + 4, state.wheelSpins + 4); return '+4 wheel spins';
+    case 'encore':
+      state.freeMult = state.freeSpins ? Math.max(state.freeMult, 2) : 2;
+      state.freeSpins += 5; scheduleSpin(); return '5 free spins at ×2';
+    case 'leaf': {
+      let n = 0;
+      state.rows.forEach((row, r) => row.reels.forEach((l, c) => {
+        const k = Math.max(0, Math.min(10, reelCap(r, c) - l));
+        if (k) { row.reels[c] += k; n += k; milestoneReached(r, c, milestonesAt(l + k) - milestonesAt(l)); }
+      }));
+      return `+${n} free levels`;
+    }
+    case 'cutter': state.shards += 1; return '+1 gem shard';
+    default: return specById(id).desc;
   }
 }
 const pitBonus = () => (inHand('pitboss') ? Math.min(0.4, 0.02 * Math.floor(state.pitSec / 60)) : 0);
@@ -366,7 +411,6 @@ function burnJinx() {
   state.burned.push(c);
   return true;
 }
-function toggleSpecial(id) { state.specOff[id] = !state.specOff[id]; }
 function toggleCut(c) {
   if (state.cut.includes(c)) { state.cut = state.cut.filter((x) => x !== c); return true; }
   if (state.cut.length >= cutSlots() || state.hand.includes(c) || deckLeft().length <= 1) return false;
@@ -399,6 +443,8 @@ function incomeFactors() {
     ['Gem traits', 1 + traitSum('coin')],
     ['Trophies', 1 + trophyBoost('income')],
     ['Pit Boss', 1 + pitBonus()],
+    ['Night Banker', inHand('banker') ? 1 + Math.min(0.6, 0.03 * state.hand.length) : 1],
+    ['Royal Seal', inHand('seal') && !inC('sleeve') ? 1.5 : 1],
     ['Golden Day', eventOn('golden') ? 1.5 : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
@@ -408,7 +454,7 @@ const globalMult = () => incomeFactors().reduce((a, [, v]) => a * v, 1);
 function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
-  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1);
+  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1);
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -416,7 +462,7 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck');
+  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0);
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -441,7 +487,7 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
-const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1);
+const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1);
 
 function chipsOnCashout() {
   const L = totalLevels();
@@ -474,7 +520,8 @@ function rollReel(w) {
   if (x < wildChance() + scatterChance()) return SCATTER;
   return rollSymbol(w);
 }
-const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1);
+const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1)
+  * (x === 0 && inHand('cherry') ? 5 : 1) * (x === 3 && inHand('bell') ? 4 : 1) * (x === 5 && inHand('eye') ? 3 : 1);
 
 function findRun(syms, len) {
   const set = new Set(syms);
