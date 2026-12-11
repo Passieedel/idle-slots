@@ -1,0 +1,12 @@
+{
+  "name": "Idle Slots",
+  "short_name": "Idle Slots",
+  "description": "A pocket casino that plays itself.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#13071f",
+  "theme_color": "#1a0b2e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

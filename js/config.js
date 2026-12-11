@@ -46,14 +46,20 @@ const CONFIG = {
   reelPrice: (g) => (g === 0 ? 0 : 10 * Math.pow(6, g) * (g % 5 === 0 ? 3 : 1)),
   reelValue: (g) => Math.pow(2.5, g),
   levelBase: (g) => 20 * Math.pow(7, g),
-  levelGrowth: 1.12,
-  // Gilding: a reel at its level cap can be gilded: ×2 power, card points, and the cap rises by 75.
-  goldCap: (n) => 75 * (n + 1),
+  levelGrowth: 1.15,
+  // Gilding: a reel at its level cap can be gilded: ×2 power, card points, and the cap rises by 100.
+  goldCap: (n) => 100 * (n + 1),
   goldMult: 2,
   goldCardPts: 10,
+  // Milestones: every reel's power doubles at these levels, then every 50 levels after the last one
+  milestones: [10, 25, 50],
+  milestoneEvery: 50,
+  milestoneMult: 2,
+  // Mechanic: a coin upgrade that buys the cheapest upgrade for you every 2 seconds
+  mechanicCost: 3e7,
 
   // Speed: level 0 = pull the lever yourself; level 1 turns on autospin.
-  speedCost: (l) => (l === 0 ? 20 : 60 * Math.pow(4, l - 1)),
+  speedCost: (l) => (l === 0 ? 10 : 60 * Math.pow(4, l - 1)),
   speedInterval: (l) => 1600 * Math.pow(0.9, Math.max(0, l - 1)),
   speedMaxLevel: 16,
   minInterval: 200,
@@ -61,10 +67,10 @@ const CONFIG = {
   luckDecay: 0.96, // luck = 1 + 2 × (1 − 0.96^points)
 
   // Cash out (prestige 1) for chips
-  cashoutMinLevels: 250,
+  cashoutMinLevels: 200,
   chipsFor: (levels) => Math.floor(levels / 5),
   // Smelt (prestige 2) for gold and a forged gem
-  smeltMinChips: 4000,
+  smeltMinChips: 10000,
   goldFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
 
   // Cards
@@ -78,7 +84,68 @@ const CONFIG = {
   wheelMultiPower: 0.85,
 
   offlineBaseHours: 6,
+
+  // Strategy modes: switch any time, with a short cooldown
+  modeCooldown: 30,
+
+  // Missions: short goals with a reward you claim
+  missionSlots: 3,
+
+  // Crowns: premium currency from optional rewarded ads (no purchases)
+  adCrowns: [[5, 40], [8, 30], [12, 18], [20, 9], [40, 3]], // [amount, weight]
+  adsPerDay: 10,
+  adCooldown: 120, // seconds between ads
 };
+
+// Strategy modes: a real trade-off, not a free bonus
+const MODES = [
+  { id: 'steady', icon: '⚖️', name: 'Steady',      desc: 'No bonus, no penalty' },
+  { id: 'rush',   icon: '💰', name: 'Coin Rush',   desc: 'Income ×1.6, card meter ×0.3' },
+  { id: 'hunt',   icon: '🃏', name: 'Card Hunt',   desc: 'Card meter ×2.5, income ×0.6' },
+  { id: 'roller', icon: '🎲', name: 'High Roller', desc: '+15 luck (rare symbols), spins 50% slower' },
+];
+
+// Missions. need(k) scales with how many missions you have finished.
+const MISSIONS = [
+  { id: 'levels', text: (n) => `Buy ${n} reel levels`,            need: (k) => 15 + 5 * k,                    ok: () => true },
+  { id: 'spins',  text: (n) => `Spin ${n} times`,                 need: (k) => 40 + 10 * k,                   ok: () => true },
+  { id: 'pairs',  text: (n) => `Hit ${n} Pairs or better`,        need: (k) => 15 + 3 * k,                    ok: () => true },
+  { id: 'three',  text: (n) => `Hit ${n} Three of a Kind or better`, need: (k) => 3 + Math.floor(k / 3),      ok: () => reelCount() >= 3 },
+  { id: 'reel',   text: (n) => `Buy ${n} new reel${n > 1 ? 's' : ''}`, need: () => 1,                          ok: () => !!nextReel() },
+  { id: 'gild',   text: (n) => `Gild ${n} reel${n > 1 ? 's' : ''}`, need: (k) => 1 + Math.floor(k / 4),       ok: () => state.stats.gilds > 0 || totalLevels() > 40 },
+  { id: 'card',   text: (n) => `Draw ${n} card${n > 1 ? 's' : ''}`, need: (k) => 1 + Math.floor(k / 5),       ok: () => state.album.length > 0 },
+  { id: 'wheel',  text: (n) => `Spin the wheel ${n} times`,        need: (k) => 2 + Math.floor(k / 5),         ok: () => wheelOpen() },
+  { id: 'free',   text: () => 'Trigger free spins',                need: () => 1,                              ok: () => state.stats.freeRounds > 0 },
+];
+const MISSION_REWARDS = [
+  { id: 'coins',  ok: () => true,                        text: () => '90s of income',   give: () => { const v = missionCoins(); state.money += v; return `+${fmt(v)} coins`; } },
+  { id: 'wheel',  ok: () => wheelOpen(),                 text: () => '2 wheel spins',   give: () => { state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 2); return '+2 wheel spins'; } },
+  { id: 'card',   ok: () => state.album.length > 0,      text: () => '½ card draw',     give: () => { addMeterRaw(0.5 * cardNeed()); return 'card meter +50%'; } },
+  { id: 'tokens', ok: () => state.stats.wheelSpins > 0,  text: () => '5 tokens',        give: () => { state.tokens += 5; return '+5 tokens'; } },
+  { id: 'crowns', ok: () => true,                        text: () => '3 crowns',        give: () => { state.crowns += 3; return '+3 crowns'; }, weight: 0.4 },
+];
+
+// Crown shop: convenience and looks. Nothing here is needed to progress.
+const CROWN_SHOP = [
+  { id: 'warp1',  icon: '⏩', name: 'Time Warp 1h',  desc: 'Get 1 hour of autospin income now',      cost: 15, use: () => timeWarp(3600) },
+  { id: 'warp4',  icon: '⏭️', name: 'Time Warp 4h',  desc: 'Get 4 hours of autospin income now',     cost: 45, use: () => timeWarp(4 * 3600) },
+  { id: 'turbo',  icon: '🔥', name: 'Turbo 30 min',  desc: 'Income ×2 for 30 minutes',                cost: 20, use: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 1800e3; state.turboCrown = true; return 'Turbo ×2 for 30 minutes'; } },
+  { id: 'wheel',  icon: '🎡', name: 'Fill the Tray', desc: 'Your wheel tray fills up to the top',      cost: 12, use: () => { state.wheelSpins = wheelCap(); return 'Wheel tray full'; }, ok: () => wheelOpen() },
+  { id: 'draw',   icon: '🃏', name: 'Instant Draw',  desc: 'Draw a card right now',                    cost: 8,  use: () => { addMeterRaw(cardNeed() - state.meter + 1e-9); return 'Card drawn'; }, ok: () => state.album.length > 0 },
+  { id: 'reroll', icon: '🔄', name: 'New Missions',  desc: 'Replace all open missions',                cost: 5,  use: () => { state.missions = []; fillMissions(); return 'New missions'; } },
+];
+const CROWN_UPGRADES = [
+  { id: 'slot',    icon: '📋', name: 'Mission Board', desc: '+1 mission slot',               cost: (l) => 60 * (l + 1), max: 2 },
+  { id: 'night',   icon: '🌙', name: 'Night Owl',     desc: '+3 hours of offline time',      cost: (l) => 50 * (l + 1), max: 4 },
+  { id: 'adboost', icon: '📺', name: 'Fan Club',      desc: 'Ads give +25% crowns',          cost: (l) => 80 * (l + 1), max: 4 },
+];
+const SKINS = [
+  { id: 'classic', name: 'Classic Red',  cost: 0,   c1: '#5b1a2c', c2: '#2a0816', trim: '#c98a1b' },
+  { id: 'emerald', name: 'Emerald Club', cost: 60,  c1: '#0f4d33', c2: '#06231a', trim: '#d8b04a' },
+  { id: 'neon',    name: 'Neon Night',   cost: 100, c1: '#2b0f5c', c2: '#0c0424', trim: '#3ff2ff' },
+  { id: 'royal',   name: 'Royal Blue',   cost: 100, c1: '#123a7a', c2: '#071a3a', trim: '#ffd34d' },
+  { id: 'gold',    name: 'Solid Gold',   cost: 200, c1: '#7a5600', c2: '#3a2400', trim: '#fff0a8' },
+];
 
 // Challenges modify a few costs
 for (const key of ['reelPrice', 'levelBase', 'speedCost', 'luckCost']) {
@@ -86,14 +153,14 @@ for (const key of ['reelPrice', 'levelBase', 'speedCost', 'luckCost']) {
   CONFIG[key] = (...a) => base(...a) * (inC('tight') ? 10 : 1) * (key === 'levelBase' && hasC('tight') ? 0.8 : 1);
 }
 
-// Chip ladder: one-time unlocks bought in order. Resets when you smelt.
+// Chip ladder: one-time unlocks bought in order, each 10× the last. Resets when you smelt.
 const LADDER = [
-  { id: 'choice2',  name: 'Card Choice',     desc: 'Pick from 2 cards on every draw',                         cost: 10 },
-  { id: 'autobuy',  name: 'Mechanic',        desc: 'Automatically buys the cheapest level, reel or speed',    cost: 30 },
-  { id: 'autogild', name: 'Goldsmith',       desc: 'Reels that hit their cap are gilded automatically',       cost: 120 },
-  { id: 'choice3',  name: 'Wide Choice',     desc: 'Pick from 3 cards on every draw',                         cost: 1500 },
-  { id: 'framer',   name: 'Framer',          desc: '+1 frame on every cash-out where you went through the deck', cost: 40000 },
-  { id: 'autopick', name: 'Card Reader',     desc: 'Instantly picks the best card from every offer',          cost: 320000 },
+  { id: 'choice2',  name: 'Card Choice',     desc: 'Pick from 2 cards on every draw',                         cost: 25 },
+  { id: 'autobuy',  name: 'Mechanic Contract', desc: 'Every run starts with the Mechanic hired, and he works 3× faster', cost: 250 },
+  { id: 'autogild', name: 'Goldsmith',       desc: 'Reels that hit their cap are gilded automatically',       cost: 2500 },
+  { id: 'choice3',  name: 'Wide Choice',     desc: 'Pick from 3 cards on every draw',                         cost: 25000 },
+  { id: 'framer',   name: 'Framer',          desc: '+1 frame on every cash-out where you went through the deck', cost: 250000 },
+  { id: 'autopick', name: 'Card Reader',     desc: 'Instantly picks the best card from every offer',          cost: 2.5e6 },
 ];
 
 // Chip shop: kept through cash-outs, reset when you smelt
@@ -199,7 +266,7 @@ const DAILY = [
   { icon: '⚡', text: '15 minutes of turbo',           give: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 15 * 60 * 1000; } },
   { icon: '🟡', text: '+25% chips on your next cash-out', give: () => { state.chipBonus += 0.25; } },
   { icon: '💠', text: '5 gem shards',                  give: () => { state.shards += 5; } },
-  { icon: '🎰', text: '10 free spins (×5) and 1 gold', give: () => { state.freeSpins += 10; state.freeMult = Math.max(state.freeMult, 5); state.gold += 1; scheduleSpin(); } },
+  { icon: '🎰', text: '10 free spins (×5), 1 gold and 10 crowns', give: () => { state.freeSpins += 10; state.freeMult = Math.max(state.freeMult, 5); state.gold += 1; state.crowns += 10; scheduleSpin(); } },
 ];
 
 // Daily events: one per day by date, plus one on weekends

@@ -22,6 +22,7 @@ function freshRun(s) {
     pitSec: 0,
     meter: 0,
     chipBonus: s ? s.chipBonus : 0,
+    mechanic: !!(s && s.ladder >= 2),
     runStart: Date.now(),
   };
 }
@@ -40,6 +41,9 @@ function newState() {
     trophies: {},
     daily: { last: '', streak: 0 },
     tabsSeen: {},
+    mode: 'steady', modeAt: 0,
+    missions: [], missionsDone: 0,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, mechanicOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -86,7 +90,20 @@ const autoOn = () => state.speedLvl > 0 && !inC('lever');
 const reelGold = (r, c) => state.rows[r].gold[c] || 0;
 const reelCap = (r, c) => CONFIG.goldCap(reelGold(r, c));
 const canGild = (r, c) => state.rows[r].reels[c] >= reelCap(r, c);
-const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(CONFIG.goldMult, reelGold(r, c));
+function milestonesAt(l) {
+  const m = CONFIG.milestones, last = m[m.length - 1];
+  let n = m.filter((x) => l >= x).length;
+  if (l > last) n += Math.floor((l - last) / CONFIG.milestoneEvery);
+  return n;
+}
+function nextMilestone(l) {
+  const m = CONFIG.milestones, last = m[m.length - 1];
+  const nx = m.find((x) => x > l);
+  if (nx) return nx;
+  return last + CONFIG.milestoneEvery * (Math.floor((l - last) / CONFIG.milestoneEvery) + 1);
+}
+function prevMilestone(l) { const m = [0, ...CONFIG.milestones].filter((x) => x <= l); const last = CONFIG.milestones[CONFIG.milestones.length - 1]; return l > last ? last + CONFIG.milestoneEvery * Math.floor((l - last) / CONFIG.milestoneEvery) : m[m.length - 1]; }
+const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(CONFIG.goldMult, reelGold(r, c)) * Math.pow(CONFIG.milestoneMult, milestonesAt(state.rows[r].reels[c]));
 const totalLevels = () => state.rows.reduce((a, row) => a + row.reels.reduce((x, l) => x + l, 0), 0);
 const rowCap = () => CONFIG.maxRows + lvl(state.vault, 'payline');
 const maxRows = () => (inC('bandit') ? 1 : rowCap());
@@ -96,6 +113,7 @@ function gild(r, c) {
   if (!canGild(r, c)) return false;
   state.rows[r].gold[c] = reelGold(r, c) + 1;
   state.stats.gilds++;
+  missionEvent('gild', 1);
   addMeter(CONFIG.goldCardPts * gemMult(r, 'emerald') * (inHand('finch') ? 2 : 1));
   hook('gild', r, c);
   return true;
@@ -116,6 +134,7 @@ function addReel() {
   const nr = nextReel();
   if (nr.c === 0) state.rows.push({ reels: [1], gold: [0] });
   else { state.rows[nr.r].reels.push(1); state.rows[nr.r].gold.push(0); }
+  missionEvent('reel', 1);
 }
 const nextReelCost = () => { const nr = nextReel(); return nr ? CONFIG.reelPrice(gIndex(nr.r, nr.c)) : Infinity; };
 
@@ -143,6 +162,7 @@ function buyLevels(r, c, mode) {
   if (!k) return false;
   if (!spend(levelCost(gIndex(r, c), state.rows[r].reels[c], k))) return false;
   state.rows[r].reels[c] += k;
+  missionEvent('levels', k);
   return true;
 }
 function buyReel() {
@@ -168,7 +188,7 @@ function cheapestBuy() {
   let best = null;
   const consider = (cost, fn) => { if (!best || cost < best.cost) best = { cost, fn }; };
   state.rows.forEach((row, r) => row.reels.forEach((l, c) => {
-    if (l < reelCap(r, c)) consider(levelCost(gIndex(r, c), l, 1), () => { state.rows[r].reels[c]++; });
+    if (l < reelCap(r, c)) consider(levelCost(gIndex(r, c), l, 1), () => { state.rows[r].reels[c]++; missionEvent('levels', 1); });
   }));
   if (nextReel()) consider(nextReelCost(), addReel);
   if (state.speedLvl < CONFIG.speedMaxLevel && !inC('lever')) consider(speedCost(), () => { state.speedLvl++; scheduleSpin(); });
@@ -314,6 +334,8 @@ function chooseCard(c) {
 function takeCard(c) {
   const before = bestHand(normalHand());
   state.hand.push(c);
+  missionEvent('card', 1);
+  if (wheelOpen()) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
   if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
   else if (isSpec(c)) hook('card', { special: true, label: cardLabel(c), text: onSpecialDraw(specOf(c).id) });
   else {
@@ -388,6 +410,8 @@ function incomeFactors() {
     ['Trophies', 1 + trophyBoost('income')],
     ['Pit Boss', 1 + pitBonus()],
     ['Golden Day', eventOn('golden') ? 1.5 : 1],
+    ['Coin Rush mode', state.mode === 'rush' ? 1.6 : 1],
+    ['Card Hunt mode', state.mode === 'hunt' ? 0.6 : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
@@ -396,7 +420,7 @@ const globalMult = () => incomeFactors().reduce((a, [, v]) => a * v, 1);
 function spinInterval() {
   const base = CONFIG.speedInterval(state.speedLvl) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
-  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1);
+  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (state.mode === 'roller' ? 1.5 : 1);
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -404,7 +428,7 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return state.luckLvl + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck');
+  return state.luckLvl + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (state.mode === 'roller' ? 15 : 0);
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -429,7 +453,7 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
-const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1);
+const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (state.mode === 'rush' ? 0.3 : state.mode === 'hunt' ? 2.5 : 1);
 
 function chipsOnCashout() {
   const L = totalLevels();
@@ -545,12 +569,16 @@ function resolveSpin(manual = false, k = 1) {
   });
   state.money += total;
   state.stats.spins++;
+  missionEvent('spins', 1);
+  missionEvent('pairs', lines.filter((l) => CONFIG.combos[l.combo.key].mult >= 2).length);
+  missionEvent('three', lines.filter((l) => CONFIG.combos[l.combo.key].mult >= CONFIG.combos.three.mult).length);
   let freeStarted = 0;
   if (scatters >= 3) {
     freeStarted = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (scatters - 3);
     if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.chipShop, 'bonus')) + trophyBoost('free');
     state.freeSpins += freeStarted;
     state.stats.freeRounds++;
+    missionEvent('free', 1);
     addMeter(CONFIG.freeSpinCardPts);
   }
   if (!free) { state.lastRolls.push(total); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
@@ -792,6 +820,7 @@ function spinWheel() {
   const n = Math.min(spinsPerTurn(), state.wheelSpins);
   state.wheelSpins -= n;
   state.stats.wheelSpins += n;
+  missionEvent('wheel', n);
   const number = rand(37);
   let text, prize;
   if (number === 0) { state.shards += n; text = `+${n} gem shard${n > 1 ? 's' : ''}`; prize = null; }
@@ -865,6 +894,7 @@ function load(raw) {
     const base = newState();
     const s = Object.assign(base, data);
     s.stats = Object.assign(newState().stats, data.stats);
+    s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
     for (const row of s.rows) { row.gold = row.gold || []; while (row.gold.length < row.reels.length) row.gold.push(0); }
     return s;
   } catch (e) { return null; }
@@ -879,7 +909,7 @@ function importSave(code) {
   return true;
 }
 function applyOffline() {
-  const maxSecs = (CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night')) * 3600;
+  const maxSecs = offlineHours() * 3600;
   const away = (Date.now() - state.lastSeen) / 1000;
   const secs = Math.min(maxSecs, away);
   if (secs < 30) return null;
@@ -889,6 +919,132 @@ function applyOffline() {
   const before = state.wheelSpins;
   tickWheel(secs);
   return { secs, away, capped: away > maxSecs, earned, spins, wheel: state.wheelSpins - before, maxSecs };
+}
+
+// ---------------------------------------------------------------------------
+// Offline time
+// ---------------------------------------------------------------------------
+const offlineHours = () => CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night') + 3 * lvl(state.crownUps, 'night');
+
+// ---------------------------------------------------------------------------
+// Strategy modes
+// ---------------------------------------------------------------------------
+const modesOpen = () => reelCount() >= 3 || state.stats.cashouts > 0;
+const modeWait = () => Math.max(0, CONFIG.modeCooldown - (Date.now() - state.modeAt) / 1000);
+function setMode(id) {
+  if (!modesOpen() || id === state.mode || !MODES.some((m) => m.id === id) || modeWait() > 0) return false;
+  state.mode = id; state.modeAt = Date.now();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Mechanic: buys the cheapest upgrade for you
+// ---------------------------------------------------------------------------
+const mechanicOpen = () => reelCount() >= 5 || state.mechanic || state.stats.cashouts > 0;
+const mechanicCost = () => CONFIG.mechanicCost * (inC('tight') ? 10 : 1);
+function hireMechanic() {
+  if (state.mechanic || !mechanicOpen() || !spend(mechanicCost())) return false;
+  state.mechanic = true;
+  return true;
+}
+const mechanicWorking = () => state.mechanic && !state.mechanicOff;
+// Called every tick by the UI with the seconds passed; returns purchases made
+let mechanicClock = 0;
+function tickMechanic(dt) {
+  if (!mechanicWorking()) return 0;
+  mechanicClock += dt;
+  const every = hasRung('autobuy') ? 2 / 3 : 2;
+  let n = 0;
+  while (mechanicClock >= every) { mechanicClock -= every; n += buyCheapest(hasRung('autobuy') ? 25 : 5); }
+  return n;
+}
+
+// ---------------------------------------------------------------------------
+// Missions
+// ---------------------------------------------------------------------------
+const missionSlots = () => CONFIG.missionSlots + lvl(state.crownUps, 'slot');
+function missionCoins() {
+  const ips = incomePerSec();
+  return Math.max(25, ips * 90, medianRoll() * 40);
+}
+function pickReward() {
+  const opts = MISSION_REWARDS.filter((r) => r.ok());
+  const tot = opts.reduce((a, r) => a + (r.weight || 1), 0);
+  let x = Math.random() * tot;
+  for (const r of opts) { x -= r.weight || 1; if (x <= 0) return r.id; }
+  return 'coins';
+}
+function newMission() {
+  const taken = new Set(state.missions.map((m) => m.id));
+  const opts = MISSIONS.filter((m) => !taken.has(m.id) && m.ok());
+  if (!opts.length) return null;
+  const m = opts[rand(opts.length)];
+  return { id: m.id, need: m.need(state.missionsDone), have: 0, reward: pickReward() };
+}
+function fillMissions() {
+  state.missions = state.missions.filter((m) => MISSIONS.some((x) => x.id === m.id));
+  while (state.missions.length < missionSlots()) { const m = newMission(); if (!m) break; state.missions.push(m); }
+}
+function missionEvent(kind, n) {
+  if (!n || !state.missions) return;
+  for (const m of state.missions) if (m.id === kind && m.have < m.need) { m.have = Math.min(m.need, m.have + n); if (m.have >= m.need) hook('missionReady', m); }
+}
+const missionText = (m) => MISSIONS.find((x) => x.id === m.id).text(m.need);
+const missionsReady = () => state.missions.filter((m) => m.have >= m.need).length;
+function claimMission(i) {
+  const m = state.missions[i];
+  if (!m || m.have < m.need) return null;
+  const rw = MISSION_REWARDS.find((r) => r.id === m.reward) || MISSION_REWARDS[0];
+  const text = rw.give();
+  state.missionsDone++;
+  state.missions.splice(i, 1);
+  const nm = newMission();
+  if (nm) state.missions.splice(i, 0, nm);
+  fillMissions();
+  return { text, mission: m };
+}
+
+// ---------------------------------------------------------------------------
+// Crowns (premium currency) and rewarded ads
+// ---------------------------------------------------------------------------
+function adsLeft() {
+  if (state.ads.day !== dayKey()) return CONFIG.adsPerDay;
+  return Math.max(0, CONFIG.adsPerDay - state.ads.n);
+}
+const adWait = () => Math.max(0, CONFIG.adCooldown - (Date.now() - state.ads.last) / 1000);
+const adReady = () => adsLeft() > 0 && adWait() <= 0;
+// Called after the ad finished playing. Returns the random amount of crowns.
+function rewardAd() {
+  if (!adReady()) return 0;
+  if (state.ads.day !== dayKey()) state.ads = { day: dayKey(), n: 0, last: 0 };
+  state.ads.n++; state.ads.last = Date.now();
+  const tot = CONFIG.adCrowns.reduce((a, [, w]) => a + w, 0);
+  let x = Math.random() * tot, amount = CONFIG.adCrowns[0][0];
+  for (const [a, w] of CONFIG.adCrowns) { x -= w; if (x <= 0) { amount = a; break; } }
+  amount = Math.round(amount * (1 + 0.25 * lvl(state.crownUps, 'adboost')));
+  state.crowns += amount;
+  return amount;
+}
+function timeWarp(secs) {
+  const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
+  const v = spins * medianRoll();
+  state.money += v;
+  tickWheel(secs);
+  return `+${fmt(v)} coins`;
+}
+function useCrownItem(id) {
+  const it = CROWN_SHOP.find((x) => x.id === id);
+  if (!it || (it.ok && !it.ok()) || state.crowns < it.cost) return null;
+  state.crowns -= it.cost;
+  return it.use();
+}
+function buyCrownUpgrade(id) { return buyShop('crownUps', CROWN_UPGRADES, 'crowns', id); }
+function buySkin(id) {
+  const sk = SKINS.find((x) => x.id === id);
+  if (!sk) return false;
+  if (!state.skins.includes(id)) { if (state.crowns < sk.cost) return false; state.crowns -= sk.cost; state.skins.push(id); }
+  state.skin = id;
+  return true;
 }
 
 // The UI registers handlers for game events (gild, card, round, offer, trophy, challengeDone)
