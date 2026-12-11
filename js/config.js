@@ -46,7 +46,7 @@ const CONFIG = {
   reelPrice: (g) => (g === 0 ? 0 : 10 * Math.pow(6, g) * (g % 5 === 0 ? 3 : 1)),
   reelValue: (g) => Math.pow(2.5, g),
   levelBase: (g) => 20 * Math.pow(7, g),
-  levelGrowth: 1.15,
+  levelGrowth: 1.16,
   // Gilding: a reel at its level cap can be gilded: ×2 power, card points, and the cap rises by 100.
   goldCap: (n) => 100 * (n + 1),
   goldMult: 2,
@@ -55,6 +55,7 @@ const CONFIG = {
   milestones: [10, 25, 50],
   milestoneEvery: 50,
   milestoneMult: 2,
+  milestoneCardPts: 1, // card meter points for each milestone reached (first card after a minute or two)
   // Mechanic: a coin upgrade that buys the cheapest upgrade for you every 2 seconds
   mechanicCost: 3e7,
 
@@ -140,11 +141,11 @@ const CROWN_UPGRADES = [
   { id: 'adboost', icon: '📺', name: 'Fan Club',      desc: 'Ads give +25% crowns',          cost: (l) => 80 * (l + 1), max: 4 },
 ];
 const SKINS = [
-  { id: 'classic', name: 'Classic Red',  cost: 0,   c1: '#5b1a2c', c2: '#2a0816', trim: '#c98a1b' },
-  { id: 'emerald', name: 'Emerald Club', cost: 60,  c1: '#0f4d33', c2: '#06231a', trim: '#d8b04a' },
-  { id: 'neon',    name: 'Neon Night',   cost: 100, c1: '#2b0f5c', c2: '#0c0424', trim: '#3ff2ff' },
-  { id: 'royal',   name: 'Royal Blue',   cost: 100, c1: '#123a7a', c2: '#071a3a', trim: '#ffd34d' },
-  { id: 'gold',    name: 'Solid Gold',   cost: 200, c1: '#7a5600', c2: '#3a2400', trim: '#fff0a8' },
+  { id: 'classic', name: 'Tomato Red',   cost: 0,   c1: '#c8402a', c2: '#8f2a1c', trim: '#e0a412' },
+  { id: 'emerald', name: 'Card Table',   cost: 60,  c1: '#2e6b4f', c2: '#1d4634', trim: '#e0a412' },
+  { id: 'neon',    name: 'Plum Press',   cost: 100, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
+  { id: 'royal',   name: 'Ink Blue',     cost: 100, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
+  { id: 'gold',    name: 'Newsprint',    cost: 200, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
 ];
 
 // Challenges modify a few costs
@@ -195,9 +196,9 @@ const VAULT_SHOP = [
 
 // Gems: socket one per payline
 const GEM_TYPES = {
-  ruby:     { icon: 'ruby',     name: 'Ruby',     color: '#ff4d6d', desc: (l) => `line payout ×${1 + l}` },
-  sapphire: { icon: 'sapphire', name: 'Sapphire', color: '#4d8dff', desc: (l) => `+${3 * l} luck on this line` },
-  emerald:  { icon: 'emerald',  name: 'Emerald',  color: '#2ed47a', desc: (l) => `card points from this line ×${(1 + 0.5 * l).toFixed(1)}` },
+  ruby:     { icon: 'ruby',     name: 'Ruby',     color: '#d9412b', desc: (l) => `line payout ×${1 + l}` },
+  sapphire: { icon: 'sapphire', name: 'Sapphire', color: '#2a6f9e', desc: (l) => `+${3 * l} luck on this line` },
+  emerald:  { icon: 'emerald',  name: 'Emerald',  color: '#2e7d4f', desc: (l) => `card points from this line ×${(1 + 0.5 * l).toFixed(1)}` },
 };
 const FORGE = {
   cutCost: 2,
@@ -205,11 +206,11 @@ const FORGE = {
   chestBase: 12,
   breakRefund: 1,
   tiers: [
-    { name: 'Rough',     lvl: 1,  power: 1,   color: '#9aa5a0' },
-    { name: 'Cut',       lvl: 3,  power: 2.5, color: '#5dade2' },
-    { name: 'Brilliant', lvl: 7,  power: 6,   color: '#c08bff' },
-    { name: 'Royal',     lvl: 15, power: 15,  color: '#f5b041' },
-    { name: 'Legendary', lvl: 30, power: 40,  color: '#ff5fa2' },
+    { name: 'Rough',     lvl: 1,  power: 1,   color: '#8a8270' },
+    { name: 'Cut',       lvl: 3,  power: 2.5, color: '#2a6f9e' },
+    { name: 'Brilliant', lvl: 7,  power: 6,   color: '#7a4fa0' },
+    { name: 'Royal',     lvl: 15, power: 15,  color: '#c98a0a' },
+    { name: 'Legendary', lvl: 30, power: 40,  color: '#c8402a' },
   ],
 };
 const TRAITS = {
@@ -320,11 +321,11 @@ const HANDS = [
 // Prize wheel: 36 numbered pockets shared by these prizes; 0 always gives a gem shard
 const WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
 const PRIZES = [
-  { id: 'coins',  icon: '💰', name: 'Coins',       color: '#e0a526', base: 12, desc: (s) => `${fmt(45 * s)} seconds of income` },
-  { id: 'card',   icon: '🎴', name: 'Card Points', color: '#3d7bff', base: 8,  desc: (s) => `${Math.round(20 * s)}% of a card draw` },
-  { id: 'tokens', icon: '🎟️', name: 'Tokens',      color: '#a35cff', base: 8,  desc: (s) => `${fmt(Math.floor(3 * s))} tokens` },
-  { id: 'turbo',  icon: '🔥', name: 'Turbo',       color: '#ff7a1a', base: 4,  desc: (s) => `income ×${turboMult().toFixed(1)} for ${Math.round(30 * Math.min(s, 20))}s` },
-  { id: 'chips',  icon: '🟡', name: 'Chip Bonus',  color: '#1fbf75', base: 4,  desc: (s) => `+${(5 * Math.min(s, 20)).toFixed(0)}% chips on your next cash-out` },
+  { id: 'coins',  icon: '💰', name: 'Coins',       color: '#e0a412', base: 12, desc: (s) => `${fmt(45 * s)} seconds of income` },
+  { id: 'card',   icon: '🎴', name: 'Card Points', color: '#2a6f9e', base: 8,  desc: (s) => `${Math.round(20 * s)}% of a card draw` },
+  { id: 'tokens', icon: '🎟️', name: 'Tokens',      color: '#7a4fa0', base: 8,  desc: (s) => `${fmt(Math.floor(3 * s))} tokens` },
+  { id: 'turbo',  icon: '🔥', name: 'Turbo',       color: '#d9412b', base: 4,  desc: (s) => `income ×${turboMult().toFixed(1)} for ${Math.round(30 * Math.min(s, 20))}s` },
+  { id: 'chips',  icon: '🟡', name: 'Chip Bonus',  color: '#2e7d4f', base: 4,  desc: (s) => `+${(5 * Math.min(s, 20)).toFixed(0)}% chips on your next cash-out` },
 ];
 const MIN_COIN_POCKETS = 4;
 // Token shop: wheel upgrades

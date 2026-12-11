@@ -26,6 +26,19 @@ const TABS = [
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
 ];
 
+// The bottom bar shows groups, so a phone never needs more than 6 buttons
+const NAV = [
+  { id: 'machine',  icon: '🎰', name: 'Machine',  tabs: ['machine'] },
+  { id: 'cards',    icon: '🃏', name: 'Cards',    tabs: ['cards'] },
+  { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
+  { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
+  { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['rewards', 'guide'] },
+];
+const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
+const tabSeen = (id) => id === 'machine' || id === 'guide' || !!state.tabsSeen[id];
+const lastSub = {};
+
 // ---------------------------------------------------------------------------
 // Flash messages, toasts, modals
 // ---------------------------------------------------------------------------
@@ -75,31 +88,67 @@ function modal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = n
 // ---------------------------------------------------------------------------
 function renderTabs() {
   const nav = $('tabs');
-  nav.innerHTML = TABS.map((t) => `<button class="tab" data-tab="${t.id}" role="tab"><span class="ti">${t.icon}</span><span class="tn">${t.name}</span></button>`).join('');
-  nav.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  nav.innerHTML = NAV.map((n) => `<button class="tab" data-nav="${n.id}" role="tab"><svg class="ti" viewBox="0 0 32 32" aria-hidden="true"><use href="#i-${n.id}"/></svg><span class="tn">${n.name}</span></button>`).join('');
+  nav.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+    const n = NAV.find((x) => x.id === b.dataset.nav);
+    const vis = n.tabs.filter(tabSeen);
+    switchTab(vis.includes(lastSub[n.id]) ? lastSub[n.id] : vis[0]);
+  }));
 }
 function switchTab(id) {
   tab = id;
-  const b = document.querySelector(`.tab[data-tab="${id}"]`);
-  if (b) b.classList.remove('new');
+  const n = navOf(id);
+  if (n) lastSub[n.id] = id;
+  state.tabsNew = state.tabsNew || {};
+  delete state.tabsNew[id];
   renderAll();
+  window.scrollTo(0, 0);
+}
+// Why a tab deserves attention right now (drives the dots)
+function tabAlert(id) {
+  if (state.tabsNew && state.tabsNew[id]) return 'new';
+  if (id === 'cashout') return cashoutWorthIt() ? 'glow' : '';
+  if (id === 'rewards') return dailyReady() ? 'glow' : '';
+  if (id === 'shop') return adReady() && state.tabsSeen.shop ? 'glow' : '';
+  if (id === 'cards') return state.offer ? 'glow' : '';
+  if (id === 'wheel') return state.wheelSpins >= wheelCap() && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
+  if (id === 'smelter') return canSmelt() ? 'glow' : '';
+  return '';
+}
+function cashoutWorthIt() {
+  const f = chipsOnCashout();
+  if (f <= 0) return false;
+  const rung = LADDER[state.ladder];
+  return state.stats.cashouts === 0 ? state.stats.gilds > 0 : f >= state.chips || (rung && state.chips < rung.cost && state.chips + f >= rung.cost);
 }
 function updateTabs() {
+  state.tabsNew = state.tabsNew || {};
   for (const t of TABS) {
-    const b = document.querySelector(`.tab[data-tab="${t.id}"]`);
-    if (!b) continue;
     if (!state.tabsSeen[t.id] && t.open()) {
       state.tabsSeen[t.id] = true;
-      if (t.id !== 'machine' && t.id !== 'guide') { b.classList.add('new'); toast(`New: ${t.name}`, t.icon); }
+      if (t.id !== 'machine' && t.id !== 'guide') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
     }
-    b.classList.toggle('hidden', !state.tabsSeen[t.id] && t.id !== 'machine' && t.id !== 'guide');
-    b.classList.toggle('active', tab === t.id);
-    b.setAttribute('aria-selected', tab === t.id);
   }
-  const co = document.querySelector('.tab[data-tab="cashout"]');
-  if (co) co.classList.toggle('glow', chipsOnCashout() > 0 && chipsOnCashout() >= Math.max(10, state.chips));
-  const rw = document.querySelector('.tab[data-tab="rewards"]');
-  if (rw) rw.classList.toggle('glow', dailyReady() && state.tabsSeen.rewards);
+  for (const n of NAV) {
+    const b = document.querySelector(`.tab[data-nav="${n.id}"]`);
+    if (!b) continue;
+    const vis = n.tabs.filter(tabSeen);
+    b.classList.toggle('hidden', !vis.length);
+    const on = n.tabs.includes(tab);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on);
+    const alerts = vis.map(tabAlert);
+    b.classList.toggle('glow', alerts.includes('glow'));
+    b.classList.toggle('new', !alerts.includes('glow') && alerts.includes('new'));
+  }
+  // sub-tabs inside a group
+  const n = navOf(tab), sub = $('subnav');
+  const vis = n ? n.tabs.filter(tabSeen) : [];
+  if (vis.length > 1) {
+    const html = vis.map((id) => { const t = TABS.find((x) => x.id === id); const a = tabAlert(id); return `<button class="sub ${id === tab ? 'active' : ''} ${a}" data-sub="${id}">${t.icon} ${t.name}</button>`; }).join('');
+    if (sub.dataset.h !== html) { sub.dataset.h = html; sub.innerHTML = html; sub.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.sub))); }
+    sub.classList.remove('hidden');
+  } else { sub.classList.add('hidden'); sub.dataset.h = ''; }
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
 }
 
@@ -242,7 +291,22 @@ function showResult(res) {
     else if (bestMult >= 77) { sfx('big'); bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); }
     else sfx('win', bestMult);
   } else if (bestMult >= (res.manual ? 2 : 6)) sfx('win', bestMult);
+  res.lines.forEach((line, r) => {
+    const def = CONFIG.combos[line.combo.key];
+    if (def.mult >= 6 || (res.manual && line.win > 0)) floatWin(document.querySelector(`.line[data-row="${r}"]`), line.win, def.mult >= 6 ? def.name : '');
+  });
+  if (res.total > 0) pulse($('money'));
+  if (res.manual) buzz(10);
   logSpin(res);
+}
+// Rising "+amount" and a combo stamp over a payline
+function floatWin(el, amount, label) {
+  if (!el || reducedMotion() || document.hidden) return;
+  const f = document.createElement('div');
+  f.className = 'float-win' + (label ? ' stamp' : '');
+  f.innerHTML = `${label ? `<b>${esc(label)}</b>` : ''}<span>+${fmt(amount)}</span>`;
+  el.appendChild(f);
+  setTimeout(() => f.remove(), 1300);
 }
 function bigWin(title, sub, amount) {
   const b = $('bigwin');
@@ -285,6 +349,8 @@ function renderSpinLog() {
 // ---------------------------------------------------------------------------
 function nextGoal() {
   const L = totalLevels();
+  if (state.stats.cashouts > 0 && cashoutWorthIt()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'This run is worth more chips than you have now. Cash out and come back stronger.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
+  if (state.offer) return { title: 'Pick a card', text: 'A card is waiting for you. Each one boosts this run.', p: 1, cta: 'Show cards', act: () => renderOffer(), hot: true };
   if (state.speedLvl === 0) return { title: 'Turn on autospin', text: 'Pull the lever to win coins, then buy Speed so the machine spins on its own.', p: state.money / speedCost(), cta: 'Pull the lever', act: () => pullLever() };
   if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
   if (state.stats.gilds === 0) {
@@ -294,7 +360,8 @@ function nextGoal() {
   if (!state.mechanic && mechanicOpen()) return { title: 'Hire the Mechanic', text: 'He buys the cheapest upgrade for you every 2 seconds, so you can focus on cards and missions.', p: state.money / mechanicCost() };
   if (state.stats.cashouts === 0) {
     if (L < CONFIG.cashoutMinLevels) return { title: `Reach ${fmt(CONFIG.cashoutMinLevels)} levels`, text: `Your reels have ${L} levels in total. At ${fmt(CONFIG.cashoutMinLevels)} you can cash out for chips: a permanent boost for every run after.`, p: L / CONFIG.cashoutMinLevels };
-    return { title: 'Cash out for chips', text: `You can cash out now for ${fmt(chipsOnCashout())} chips. Chips buy permanent upgrades.`, p: 1, cta: 'Go to Cash Out', act: () => switchTab('cashout') };
+    if (!state.stats.gilds) return { title: 'Gild a reel, then cash out', text: `You could cash out for ${fmt(chipsOnCashout())} chips, but a gilded reel and a few cards first make it worth much more.`, p: Math.max(...state.rows.flatMap((row) => row.reels)) / CONFIG.goldCap(0) };
+    return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Chips buy permanent upgrades and unlock new systems on the chip ladder. Your next run will be much faster.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
   }
   const rung = LADDER[state.ladder];
   if (rung && state.ladder < 3) {
@@ -368,6 +435,19 @@ function updateUI() {
   updateTabs();
 }
 
+// Phone dock: the next goal and ready missions, always in reach of a thumb
+function renderDock(g) {
+  const d = $('dock'), ready = missionsReady();
+  const key = g.title + '|' + (g.cta || '') + '|' + ready + '|' + !!g.hot;
+  if (d.dataset.k !== key) {
+    d.dataset.k = key;
+    d.innerHTML = `<div class="dock-goal ${g.hot ? 'hot' : ''}" id="dock-goal"><div class="dock-title">${esc(g.title)}</div><div class="progress thin"><i></i></div></div>
+      ${ready ? `<button class="btn gold small" id="dock-missions">${ready} ready</button>` : `<button class="btn small ghost" id="dock-missions">Missions</button>`}`;
+    $('dock-goal').addEventListener('click', () => { if (g.cta) g.act(); else modal({ title: esc(g.title), body: `<p>${esc(g.text)}</p>` }); });
+    $('dock-missions').addEventListener('click', () => $('missions-card').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }
+  d.querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
+}
 const lastMs = {};
 function milestonePop(wrap, l) {
   sparkle(wrap);
@@ -417,6 +497,7 @@ function updateMachine() {
   const manual = !autoOn() || hasC('lever');
   $('lever').classList.toggle('hidden', !manual);
   $('lever').classList.toggle('hint', manual && state.stats.spins < 20);
+  $('spin-hint').classList.toggle('hidden', !(manual && state.stats.spins < 3 && state.stats.cashouts === 0));
   const gr = gildReady();
   $('gild-all').classList.toggle('hidden', gr < 2);
   $('gild-all').textContent = `✨ Gild all (${gr})`;
@@ -457,6 +538,7 @@ function updateMachine() {
     if (g.cta) $('goal-btn').addEventListener('click', g.act);
   }
   $('goal').querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
+  renderDock(g);
   // income breakdown
   const f = incomeFactors();
   const fh = f.length ? f.map(([n, v]) => `<div class="kv"><span>${esc(n)}</span><b>×${v >= 100 ? fmt(v) : v.toFixed(2)}</b></div>`).join('') : '<p class="small muted">No multipliers yet. Cards, chips and gold add them.</p>';
@@ -589,6 +671,7 @@ function noteCard(label, isNew, hand) {
 
 // Game event handlers
 hooks.gild = () => {};
+hooks.milestone = (r, c) => { const w = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`); if (w && tab === 'machine') { const wrap = w.closest('.reel-wrap'); lastMs[r + ',' + c] = milestonesAt(state.rows[r].reels[c]); milestonePop(wrap); } };
 hooks.card = (e) => {
   if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
   else if (e.special) { sfx('card'); flash(`${e.label}: ${e.text}`); }
@@ -802,18 +885,18 @@ function buildWheel() {
   const svg = $('wheel-svg');
   if (!svg) return;
   const R = 150, cx = 160, cy = 160, n = 37;
-  let out = `<circle cx="${cx}" cy="${cy}" r="${R + 8}" fill="#3a1d05" stroke="#ffd34d" stroke-width="4"/>`;
+  let out = `<circle cx="${cx}" cy="${cy}" r="${R + 8}" fill="#211c16"/>`;
   WHEEL_ORDER.forEach((num, i) => {
     const a0 = ((i - 0.5) / n) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
     const p = (a, r) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
     const prize = num === 0 ? null : PRIZES.find((z) => z.id === pocketMap[num]);
-    const col = num === 0 || inC('closed') ? (num === 0 ? '#0f8a4a' : '#444') : prize.color;
-    out += `<path d="M${cx},${cy} L${p(a0, R)} A${R},${R} 0 0 1 ${p(a1, R)} Z" fill="${col}" stroke="#2a1200" stroke-width="1"/>`;
+    const col = num === 0 || inC('closed') ? (num === 0 ? '#2e7d4f' : '#444') : prize.color;
+    out += `<path d="M${cx},${cy} L${p(a0, R)} A${R},${R} 0 0 1 ${p(a1, R)} Z" fill="${col}" stroke="#211c16" stroke-width="2"/>`;
     const am = (a0 + a1) / 2;
     out += `<text x="${cx + (R - 16) * Math.cos(am)}" y="${cy + (R - 16) * Math.sin(am)}" fill="#fff" font-size="10" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${(am * 180) / Math.PI + 90} ${cx + (R - 16) * Math.cos(am)} ${cy + (R - 16) * Math.sin(am)})">${num}</text>`;
     out += `<text x="${cx + (R - 42) * Math.cos(am)}" y="${cy + (R - 42) * Math.sin(am)}" font-size="11" text-anchor="middle" dominant-baseline="middle">${num === 0 ? '💠' : prize.icon}</text>`;
   });
-  out += `<circle cx="${cx}" cy="${cy}" r="34" fill="url(#g-gold)" stroke="#8a5300" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="10" fill="#8a5300"/>`;
+  out += `<circle cx="${cx}" cy="${cy}" r="34" fill="#e0a412" stroke="#211c16" stroke-width="4"/><circle cx="${cx}" cy="${cy}" r="9" fill="#211c16"/>`;
   svg.innerHTML = out;
   svg.style.transform = `rotate(${wheelAngle}deg)`;
 }
@@ -826,7 +909,7 @@ function renderWheel() {
     ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
     <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
-    <div class="kv"><span><i class="dot" style="background:#0f8a4a"></i>💠 Zero</span><b>1 gem shard</b></div></div>
+    <div class="kv"><span><i class="dot" style="background:#2e7d4f"></i>💠 Zero</span><b>1 gem shard</b></div></div>
     <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays.</p>
     <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens')}</div></div>`;
   const panel = $('panel-wheel');
@@ -909,7 +992,7 @@ function renderGuide() {
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Missions:</b> short tasks with a reward; claim them on the Machine tab.<br>
       <b>Modes:</b> Coin Rush, Card Hunt and High Roller each trade one thing for another.<br>
-      <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–9 = tabs.</p></div>`;
+      <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–6 = tabs.</p></div>`;
   html += `<div><h2>Settings</h2><label class="set"><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Sound effects</label>
     <label class="set">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label>
     <label class="set"><input type="checkbox" id="set-motion" ${settings.reduceMotion ? 'checked' : ''}> Reduce motion</label>
@@ -993,7 +1076,7 @@ function init() {
   $('lever').addEventListener('click', pullLever);
   $('buy-all').addEventListener('click', () => {
     const g = gildAll(), n = buyCheapest(5000);
-    if (n || g) { sfx(g ? 'gild' : 'buy'); flash(`⚡ ${n} purchase${n === 1 ? '' : 's'}${g ? `, ${g} gilded` : ''}`); save(); renderMachine(); } else sfx('error');
+    if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
   });
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
   $('speed-btn').addEventListener('click', () => { if (buySpeed()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
@@ -1015,7 +1098,7 @@ function init() {
     if (e.code === 'Space') { e.preventDefault(); pullLever(); }
     else if (e.key === 'b' || e.key === 'B') $('buy-all').click();
     else if (e.key === 'g' || e.key === 'G') $('gild-all').click();
-    else if (/^[1-9]$/.test(e.key)) { const vis = TABS.filter((t) => state.tabsSeen[t.id] || t.id === 'machine' || t.id === 'guide'); const t = vis[+e.key - 1]; if (t) switchTab(t.id); }
+    else if (/^[1-6]$/.test(e.key)) { const vis = NAV.filter((n) => n.tabs.some(tabSeen)); const n = vis[+e.key - 1]; if (n) document.querySelector(`.tab[data-nav="${n.id}"]`).click(); }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   window.addEventListener('beforeunload', save);
@@ -1030,7 +1113,7 @@ function init() {
     modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
       <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>`, ok: 'Collect' })
       .then(() => { sfx('cash'); flyCoins($('cabinet'), $('money'), 12); });
-  } else if (!settings.tutorialDone && state.stats.spins === 0 && state.stats.cashouts === 0) startTutorial();
+  }
 
   let last = Date.now(), ticks = 0;
   setInterval(() => {

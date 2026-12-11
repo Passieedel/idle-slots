@@ -85,6 +85,8 @@ t('challenge', () => {
 t('milestones', () => {
   assert.equal(g('milestonesAt(9)'), 0); assert.equal(g('milestonesAt(10)'), 1); assert.equal(g('milestonesAt(50)'), 3);
   assert.equal(g('milestonesAt(150)'), 5); assert.equal(g('nextMilestone(26)'), 50); assert.equal(g('nextMilestone(120)'), 150); assert.equal(g('milestonesAt(100)'), 4);
+  g('state.meter = 0; state.drawsRun = 0; state.offer = null; state.pendingDraws = 0; state.rows = [{ reels: [9], gold: [0] }]; state.money = 1e9; buyLevels(0, 0, 1)');
+  assert.ok(g('state.meter > 0 || state.pendingDraws > 0 || state.drawsRun > 0'), 'a milestone gives card points');
 });
 t('modes', () => {
   g('state.modeAt = 0; state.stats.cashouts = 1');

@@ -103,6 +103,11 @@ function nextMilestone(l) {
   return last + CONFIG.milestoneEvery * (Math.floor((l - last) / CONFIG.milestoneEvery) + 1);
 }
 function prevMilestone(l) { const m = [0, ...CONFIG.milestones].filter((x) => x <= l); const last = CONFIG.milestones[CONFIG.milestones.length - 1]; return l > last ? last + CONFIG.milestoneEvery * Math.floor((l - last) / CONFIG.milestoneEvery) : m[m.length - 1]; }
+function milestoneReached(r, c, n) {
+  if (n <= 0) return;
+  addMeter(CONFIG.milestoneCardPts * n);
+  hook('milestone', r, c, n);
+}
 const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(CONFIG.goldMult, reelGold(r, c)) * Math.pow(CONFIG.milestoneMult, milestonesAt(state.rows[r].reels[c]));
 const totalLevels = () => state.rows.reduce((a, row) => a + row.reels.reduce((x, l) => x + l, 0), 0);
 const rowCap = () => CONFIG.maxRows + lvl(state.vault, 'payline');
@@ -161,8 +166,10 @@ function buyLevels(r, c, mode) {
   const k = levelsToBuy(r, c, mode);
   if (!k) return false;
   if (!spend(levelCost(gIndex(r, c), state.rows[r].reels[c], k))) return false;
+  const m0 = milestonesAt(state.rows[r].reels[c]);
   state.rows[r].reels[c] += k;
   missionEvent('levels', k);
+  milestoneReached(r, c, milestonesAt(state.rows[r].reels[c]) - m0);
   return true;
 }
 function buyReel() {
@@ -188,7 +195,7 @@ function cheapestBuy() {
   let best = null;
   const consider = (cost, fn) => { if (!best || cost < best.cost) best = { cost, fn }; };
   state.rows.forEach((row, r) => row.reels.forEach((l, c) => {
-    if (l < reelCap(r, c)) consider(levelCost(gIndex(r, c), l, 1), () => { state.rows[r].reels[c]++; missionEvent('levels', 1); });
+    if (l < reelCap(r, c)) consider(levelCost(gIndex(r, c), l, 1), () => { state.rows[r].reels[c]++; missionEvent('levels', 1); milestoneReached(r, c, milestonesAt(l + 1) - milestonesAt(l)); });
   }));
   if (nextReel()) consider(nextReelCost(), addReel);
   if (state.speedLvl < CONFIG.speedMaxLevel && !inC('lever')) consider(speedCost(), () => { state.speedLvl++; scheduleSpin(); });
