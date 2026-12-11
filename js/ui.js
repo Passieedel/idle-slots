@@ -1,0 +1,920 @@
+'use strict';
+// ===========================================================================
+// Interface: rendering, animation and input
+// ===========================================================================
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+let tab = 'machine';
+let buyMode = 'max';
+let spinning = false;
+let shown = [];          // symbol currently shown on each reel
+let machineKey = '';
+let gemSel = [];
+let cutMode = false;
+let wheelBusy = false, wheelAngle = 0;
+
+const TABS = [
+  { id: 'machine',    icon: '🎰', name: 'Machine',    open: () => true },
+  { id: 'cards',      icon: '🃏', name: 'Cards',      open: () => state.drawsRun > 0 || state.album.length > 0 || state.meter > 0 || state.stats.gilds > 0 },
+  { id: 'wheel',      icon: '🎡', name: 'Wheel',      open: () => wheelOpen() },
+  { id: 'cashout',    icon: '🟡', name: 'Cash Out',   open: () => totalLevels() >= 100 || state.stats.cashouts > 0 },
+  { id: 'challenges', icon: '🏆', name: 'Challenges', open: () => CHALLENGES.some(challengeUnlocked) },
+  { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.cashouts >= 3 || state.stats.smelts > 0 },
+  { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
+  { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
+  { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
+];
+
+// ---------------------------------------------------------------------------
+// Flash messages, toasts, modals
+// ---------------------------------------------------------------------------
+let flashTimer = null;
+function flash(msg) {
+  const el = $('flash');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+let toastQueue = [], toastBusy = false;
+function toast(msg, icon = '✨') {
+  toastQueue.push({ msg, icon });
+  if (!toastBusy) nextToast();
+}
+function nextToast() {
+  const t = $('toast');
+  if (!toastQueue.length) { toastBusy = false; t.classList.remove('show'); return; }
+  toastBusy = true;
+  let items = [toastQueue.shift()];
+  if (toastQueue.length >= 2) { items = items.concat(toastQueue); toastQueue = []; }
+  t.innerHTML = items.map((x) => `<div class="toast-line"><span>${x.icon}</span><span>${esc(x.msg)}</span></div>`).join('');
+  t.classList.add('show');
+  setTimeout(() => { t.classList.remove('show'); setTimeout(nextToast, 350); }, 4200);
+}
+// Modal dialogs replace browser confirm() popups
+function modal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = null }) {
+  return new Promise((resolve) => {
+    const m = $('modal');
+    m.innerHTML = `<div class="modal-card ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">${title}</h2><div class="modal-body">${body}</div>
+      <div class="modal-actions">${cancel ? `<button class="btn ghost" data-r="0">${cancel}</button>` : ''}<button class="btn primary" data-r="1">${ok}</button></div></div>`;
+    m.classList.add('show');
+    const done = (v) => { m.classList.remove('show'); m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+    document.addEventListener('keydown', onKey);
+    m.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => done(b.dataset.r === '1')));
+    m.onclick = (e) => { if (e.target === m && cancel) done(false); };
+    if (onOpen) onOpen(m);
+    m.querySelector('.btn.primary').focus();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+function renderTabs() {
+  const nav = $('tabs');
+  nav.innerHTML = TABS.map((t) => `<button class="tab" data-tab="${t.id}" role="tab"><span class="ti">${t.icon}</span><span class="tn">${t.name}</span></button>`).join('');
+  nav.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+}
+function switchTab(id) {
+  tab = id;
+  const b = document.querySelector(`.tab[data-tab="${id}"]`);
+  if (b) b.classList.remove('new');
+  renderAll();
+}
+function updateTabs() {
+  for (const t of TABS) {
+    const b = document.querySelector(`.tab[data-tab="${t.id}"]`);
+    if (!b) continue;
+    if (!state.tabsSeen[t.id] && t.open()) {
+      state.tabsSeen[t.id] = true;
+      if (t.id !== 'machine' && t.id !== 'guide') { b.classList.add('new'); toast(`New: ${t.name}`, t.icon); }
+    }
+    b.classList.toggle('hidden', !state.tabsSeen[t.id] && t.id !== 'machine' && t.id !== 'guide');
+    b.classList.toggle('active', tab === t.id);
+    b.setAttribute('aria-selected', tab === t.id);
+  }
+  const co = document.querySelector('.tab[data-tab="cashout"]');
+  if (co) co.classList.toggle('glow', chipsOnCashout() > 0 && chipsOnCashout() >= Math.max(10, state.chips));
+  const rw = document.querySelector('.tab[data-tab="rewards"]');
+  if (rw) rw.classList.toggle('glow', dailyReady() && state.tabsSeen.rewards);
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
+}
+
+// ---------------------------------------------------------------------------
+// The machine
+// ---------------------------------------------------------------------------
+function buildMachine() {
+  const grid = $('grid');
+  const lastFull = state.rows[state.rows.length - 1].reels.length === CONFIG.maxReels;
+  const showRows = Math.min(rowCap(), state.rows.length + (lastFull ? 1 : 0));
+  let html = '';
+  for (let r = 0; r < showRows; r++) {
+    const row = state.rows[r];
+    const sock = state.sockets[r];
+    shown[r] = shown[r] || [];
+    html += `<div class="line ${row ? '' : 'locked'}" data-row="${r}">
+      <button class="socket" data-sock="${r}" title="${sock ? esc(`${gemName(sock)}: ${GEM_TYPES[sock.type].desc(FORGE.tiers[sock.tier].lvl)}`) : 'Empty gem socket'}">${sock ? gemSvg(sock.type) : '<span class="sock-empty"></span>'}</button>
+      <div class="reels">`;
+    for (let c = 0; c < CONFIG.maxReels; c++) {
+      if (row && c < row.reels.length) {
+        if (shown[r][c] === undefined) shown[r][c] = rand(NSYM);
+        html += `<div class="reel-wrap"><div class="reel" data-r="${r}" data-c="${c}"><div class="strip"><div class="cell">${symSvg(shown[r][c])}</div></div></div>
+          <button class="lvl" data-r="${r}" data-c="${c}"><span class="lvl-top"></span><span class="lvl-cost"></span><span class="lvl-bar"><i></i></span></button></div>`;
+      } else if (row && c === row.reels.length || (!row && c === 0 && r === state.rows.length && state.rows[r - 1] && state.rows[r - 1].reels.length === CONFIG.maxReels)) {
+        html += `<div class="reel-wrap"><button class="reel buy" data-buyreel="1"><span class="plus">+</span><span class="buy-cost"></span></button><div class="lvl ghost"></div></div>`;
+      } else {
+        html += `<div class="reel-wrap"><div class="reel empty"></div><div class="lvl ghost"></div></div>`;
+      }
+    }
+    html += `</div><div class="line-info">${row ? `<div class="line-win"></div><div class="line-combo"></div><div class="line-lv"></div>` : `<div class="line-combo dim">Payline ${r + 1}</div>`}</div></div>`;
+  }
+  grid.innerHTML = html;
+  grid.querySelectorAll('.lvl[data-r]').forEach((b) => b.addEventListener('click', () => {
+    const r = +b.dataset.r, c = +b.dataset.c, gilding = canGild(r, c);
+    if (buyLevels(r, c, buyMode)) { sfx(gilding ? 'gild' : 'buy'); if (gilding) sparkle(b.closest('.reel-wrap')); save(); updateUI(); }
+    else sfx('error');
+  }));
+  grid.querySelectorAll('[data-buyreel]').forEach((b) => b.addEventListener('click', () => {
+    if (buyReel()) { sfx('buy'); save(); renderMachine(); } else sfx('error');
+  }));
+  grid.querySelectorAll('[data-sock]').forEach((b) => b.addEventListener('click', () => { if (state.tabsSeen.gems) switchTab('gems'); else flash('Gems unlock after your first jackpot or smelt'); }));
+  machineKey = structureKey();
+}
+const structureKey = () => state.rows.map((r) => r.reels.length).join(',') + '|' + rowCap() + '|' + state.sockets.map((g) => (g ? g.id : 0)).join(',');
+function renderMachine() { if (structureKey() !== machineKey) buildMachine(); updateUI(); }
+
+// Spin scheduling and animation
+let spinTimer = null;
+function scheduleSpin() {
+  clearTimeout(spinTimer);
+  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
+  if (!autoOn()) return;
+  spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, spinDelay());
+}
+function doSpin(manual, k = 1) {
+  if (spinning && !manual) return;
+  if (spinning) return;
+  if (structureKey() !== machineKey) buildMachine();
+  const res = resolveSpin(manual, k);
+  const respin = 1 - Math.pow(0.97, lvl(state.chipShop, 'respin'));
+  animateSpin(res);
+  if (respin > 0 && Math.random() < respin) setTimeout(() => doSpin(false), 260);
+  if (res.freeStarted) scheduleSpin();
+}
+function animateSpin(res) {
+  const pace = state.freeSpins > 0 || res.free ? 420 : res.manual ? 900 : spinDelay();
+  const fast = pace < 700 || reducedMotion() || document.hidden;
+  const base = fast ? Math.min(220, pace * 0.5) : res.manual ? 520 : 380;
+  const stagger = fast ? 0 : res.manual ? 120 : 70;
+  spinning = true;
+  let longest = 0;
+  const settlers = [];
+  document.querySelectorAll('.line').forEach((ln) => { ln.classList.remove('hit', 'big'); ln.querySelectorAll('.reel').forEach((x) => x.classList.remove('hit')); });
+  res.lines.forEach((line, r) => {
+    line.syms.forEach((sym, c) => {
+      const reel = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`);
+      if (!reel) return;
+      const strip = reel.querySelector('.strip');
+      const dur = base + c * stagger + r * (stagger / 3);
+      longest = Math.max(longest, dur);
+      const n = fast ? 4 : 8 + c * 2;
+      const seq = [shown[r][c] ?? 0];
+      for (let i = 1; i < n - 1; i++) seq.push(rand(NSYM));
+      seq.push(sym);
+      strip.innerHTML = seq.map((s) => `<div class="cell">${symSvg(s)}</div>`).join('');
+      shown[r][c] = sym;
+      const a = strip.animate([{ transform: 'translateY(0)' }, { transform: `translateY(-${100 * (n - 1)}%)` }],
+        { duration: dur, easing: fast ? 'linear' : 'cubic-bezier(.2,.6,.25,1.08)', fill: 'forwards' });
+      reel.classList.add('blur');
+      const settle = () => {
+        if (reel.dataset.settled === '1') return;
+        reel.dataset.settled = '1';
+        strip.innerHTML = `<div class="cell">${symSvg(sym)}</div>`;
+        a.cancel();
+        reel.classList.remove('blur');
+      };
+      reel.dataset.settled = '0';
+      a.onfinish = () => { if (reel.dataset.settled !== '1' && !fast) sfx('stop', c); settle(); };
+      settlers.push(settle);
+    });
+  });
+  setTimeout(() => { settlers.forEach((f) => f()); spinning = false; showResult(res); }, longest + 30);
+}
+function showResult(res) {
+  let bestMult = 1, bestLineEl = null;
+  res.lines.forEach((line, r) => {
+    const el = document.querySelector(`.line[data-row="${r}"]`);
+    if (!el) return;
+    const def = CONFIG.combos[line.combo.key];
+    line.syms.forEach((s, c) => {
+      if (def.mult > 1 && (line.combo.hit.includes(s) || s === SCATTER)) {
+        const reel = el.querySelector(`.reel[data-c="${c}"]`);
+        if (reel) reel.classList.add('hit');
+      } else if (s === SCATTER) { const reel = el.querySelector(`.reel[data-c="${c}"]`); if (reel) reel.classList.add('hit'); }
+    });
+    el.querySelector('.line-win').textContent = line.win > 0 ? '+' + fmt(line.win) : '';
+    el.querySelector('.line-combo').textContent = def.name ? `${def.name} ×${def.mult}` : '';
+    if (def.mult > 1) el.classList.add('hit');
+    if (def.mult > bestMult) { bestMult = def.mult; bestLineEl = el; }
+    if (line.shards) flash(`${def.name}! +${line.shards} gem shard${line.shards > 1 ? 's' : ''} and a wheel spin`);
+  });
+  if (res.freeStarted) { sfx('free'); bigWin('FREE SPINS', `${res.freeStarted} spins at ×${state.freeMult}`, 0); }
+  if (bestMult >= 20 && bestLineEl) {
+    bestLineEl.classList.add('big');
+    const n = bestMult >= 777 ? 18 : bestMult >= 77 ? 10 : 5;
+    flyCoins(bestLineEl, $('money'), n);
+    if (bestMult >= 7777) { sfx('jackpot'); bigWin('MEGA JACKPOT', '+' + fmt(res.total), res.total); confetti(220); shake(); }
+    else if (bestMult >= 777) { sfx('jackpot'); bigWin('JACKPOT', '+' + fmt(res.total), res.total); confetti(160); shake(); }
+    else if (bestMult >= 77) { sfx('big'); bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); }
+    else sfx('win', bestMult);
+  } else if (bestMult >= (res.manual ? 2 : 6)) sfx('win', bestMult);
+  logSpin(res);
+}
+function bigWin(title, sub, amount) {
+  const b = $('bigwin');
+  b.innerHTML = `<div class="bw-title">${title}</div><div class="bw-sub">${esc(sub)}</div>`;
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  clearTimeout(bigWin.t);
+  bigWin.t = setTimeout(() => b.classList.remove('show'), 2300);
+  if (amount > 0 && !reducedMotion()) {
+    const subEl = b.querySelector('.bw-sub');
+    const t0 = performance.now();
+    const step = (t) => { const p = Math.min(1, (t - t0) / 1100); subEl.textContent = '+' + fmt(amount * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+}
+function shake() { if (reducedMotion()) return; const m = $('cabinet'); m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); }
+function sparkle(el) {
+  if (!el || reducedMotion()) return;
+  const s = document.createElement('div'); s.className = 'sparkle'; el.appendChild(s);
+  setTimeout(() => s.remove(), 900);
+}
+
+// Recent spins: a small bar chart
+let spinLog = [];
+function logSpin(res) {
+  const best = res.lines.map((l) => l.combo.key).sort((a, b) => CONFIG.combos[b].mult - CONFIG.combos[a].mult)[0] || 'none';
+  spinLog.unshift({ total: res.total, best, free: res.free, k: res.k });
+  if (spinLog.length > 12) spinLog.length = 12;
+  if (tab === 'machine') renderSpinLog();
+}
+function renderSpinLog() {
+  const el = $('spin-log');
+  if (!spinLog.length) { el.innerHTML = '<p class="muted small">Your recent spins will show here.</p>'; return; }
+  const max = Math.max(...spinLog.map((x) => x.total), 1);
+  el.innerHTML = '<div class="bars">' + spinLog.slice().reverse().map((x) => `<div class="bar-col" title="${esc(fmt(x.total) + (CONFIG.combos[x.best].name ? ' · ' + CONFIG.combos[x.best].name : ''))}"><i class="${x.free ? 'free' : CONFIG.combos[x.best].mult >= 20 ? 'big' : ''}" style="height:${Math.max(4, 100 * x.total / max)}%"></i></div>`).join('') + '</div>'
+    + `<div class="small muted">Last: <b>${fmt(spinLog[0].total)}</b>${CONFIG.combos[spinLog[0].best].name ? ` · ${CONFIG.combos[spinLog[0].best].name}` : ''}${spinLog[0].k > 1 ? ` · ×${spinLog[0].k} multi-spin` : ''}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Next goal: always tells the player what to aim for
+// ---------------------------------------------------------------------------
+function nextGoal() {
+  const L = totalLevels();
+  if (state.speedLvl === 0) return { title: 'Turn on autospin', text: 'Pull the lever to win coins, then buy Speed so the machine spins on its own.', p: state.money / speedCost(), cta: 'Pull the lever', act: () => pullLever() };
+  if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
+  if (state.stats.gilds === 0) {
+    const best = Math.max(...state.rows.flatMap((row) => row.reels));
+    return { title: 'Gild your first reel', text: 'Level a reel to 75, then gild it: ×2 power, a higher cap and card points.', p: best / 75 };
+  }
+  if (state.stats.cashouts === 0) {
+    if (L < CONFIG.cashoutMinLevels) return { title: 'Reach 250 levels', text: `Your reels have ${L} levels in total. At 250 you can cash out for chips.`, p: L / CONFIG.cashoutMinLevels };
+    return { title: 'Cash out for chips', text: `You can cash out now for ${fmt(chipsOnCashout())} chips. Chips buy permanent upgrades.`, p: 1, cta: 'Go to Cash Out', act: () => switchTab('cashout') };
+  }
+  const rung = LADDER[state.ladder];
+  if (rung && state.ladder < 3) {
+    return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rung.cost)} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rung.cost, cta: state.chips >= rung.cost ? 'Open ladder' : null, act: () => switchTab('cashout') };
+  }
+  if (state.stats.smelts === 0 || state.chipsThisSmelt > CONFIG.smeltMinChips * 0.25) {
+    if (canSmelt()) return { title: 'Smelt for gold', text: 'You have earned enough chips to smelt. Gold buys the strongest permanent upgrades.', p: 1, cta: 'Go to Smelter', act: () => switchTab('smelter') };
+    const total = state.chipsThisSmelt + chipsOnCashout();
+    return { title: 'Earn chips toward a smelt', text: `Smelting needs ${fmt(CONFIG.smeltMinChips)} chips earned since your last smelt. Each cash-out adds to it.`, p: total / CONFIG.smeltMinChips };
+  }
+  const ch = CHALLENGES.find((t) => challengeUnlocked(t) && !hasC(t.id));
+  if (ch) return { title: `Beat ${ch.name}`, text: `${ch.rule}. Reward: ${ch.reward.toLowerCase()}.`, p: ((state.challenges[ch.id] || {}).best || 0) / ch.goal, cta: 'Challenges', act: () => switchTab('challenges') };
+  return { title: 'Climb higher', text: 'Grow your machine, collect trophies and forge better gems.', p: trophyTotal() / trophyMax() };
+}
+function pullLever() {
+  if (autoOn() && state.freeSpins === 0 && !hasC('lever')) return;
+  sfx('lever');
+  const lv = $('lever'); lv.classList.remove('pull'); void lv.offsetWidth; lv.classList.add('pull');
+  doSpin(true);
+}
+
+// ---------------------------------------------------------------------------
+// Live update (4× per second)
+// ---------------------------------------------------------------------------
+let shownMoney = 0;
+function tickMoney() {
+  const target = state.money;
+  if (target < shownMoney || !isFinite(shownMoney)) shownMoney = target;
+  else shownMoney += (target - shownMoney) * 0.18;
+  if (target - shownMoney < Math.max(0.5, target * 1e-4)) shownMoney = target;
+  $('money').textContent = fmt(shownMoney);
+  requestAnimationFrame(tickMoney);
+}
+function pill(id, show, html) { const el = $(id); el.classList.toggle('hidden', !show); if (show) el.innerHTML = html; }
+
+function updateUI() {
+  const ips = incomePerSec(), intr = interestPerSec();
+  $('rate').textContent = `${fmt(ips + intr)}/s`;
+  $('mult').textContent = `×${fmt(globalMult())}`;
+  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `<b>${fmt(state.chips)}</b> chips`);
+  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `<b>${fmt(state.gold)}</b> gold`);
+  pill('w-shards', state.shards > 0 || state.gems.length > 0, `<b>${fmt(state.shards)}</b> shards`);
+  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `<b>${fmt(state.tokens)}</b> tokens`);
+  pill('w-spins', wheelOpen(), `<b>${state.wheelSpins}</b> wheel`);
+
+  // badges
+  const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
+  const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
+  const badges = [];
+  for (const e of eventsOn()) badges.push(`<span class="badge event" title="${esc(e.desc)}">${e.icon} ${e.name}</span>`);
+  if (turboLeft > 0) badges.push(`<span class="badge turbo">🔥 Turbo ×${turboMult().toFixed(1)} · ${fmtTime(turboLeft)}</span>`);
+  if (state.freeSpins > 0) badges.push(`<span class="badge free">🎟️ ${state.freeSpins} free spins · ×${state.freeMult}</span>`);
+  if (state.chipBonus > 0) badges.push(`<span class="badge chip">🟡 +${Math.round(state.chipBonus * 100)}% chips next cash-out</span>`);
+  if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${state.drawsRun}/${ch.goal}</span>`);
+  const bh = badges.join('');
+  if ($('badges').innerHTML !== bh) $('badges').innerHTML = bh;
+
+  // card meter
+  const need = cardNeed();
+  const showMeter = state.stats.gilds > 0 || state.tabsSeen.cards;
+  $('meter').classList.toggle('hidden', !showMeter);
+  if (showMeter) {
+    $('meter-fill').style.width = Math.min(100, (100 * state.meter) / need) + '%';
+    $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card!' : ''}`;
+  }
+  if (state.offer && Date.now() - (state.offerAt || 0) > 30000) chooseCard(state.offer[rand(state.offer.length)]);
+
+  // machine
+  if (tab === 'machine') updateMachine();
+  updateTabs();
+}
+
+function updateMachine() {
+  document.querySelectorAll('.lvl[data-r]').forEach((b) => {
+    const r = +b.dataset.r, c = +b.dataset.c;
+    if (!state.rows[r]) return;
+    const l = state.rows[r].reels[c], cap = reelCap(r, c), gold = reelGold(r, c);
+    const wrap = b.closest('.reel-wrap');
+    wrap.dataset.gold = Math.min(gold, 5);
+    if (canGild(r, c)) {
+      b.className = 'lvl gild';
+      b.querySelector('.lvl-top').textContent = `Lv ${l}`;
+      b.querySelector('.lvl-cost').textContent = '✨ Gild';
+      b.querySelector('.lvl-bar i').style.width = '100%';
+      b.disabled = false;
+      return;
+    }
+    const k = levelsToBuy(r, c, buyMode);
+    const cost = levelCost(gIndex(r, c), l, Math.max(1, k));
+    b.className = 'lvl' + (state.money >= cost ? ' can' : '');
+    b.querySelector('.lvl-top').textContent = `Lv ${l}/${cap}`;
+    b.querySelector('.lvl-cost').textContent = `${k > 1 ? `+${k} · ` : ''}${fmt(cost)}`;
+    b.querySelector('.lvl-bar i').style.width = Math.min(100, (100 * (l - (cap - 75))) / 75) + '%';
+    b.disabled = state.money < cost;
+  });
+  document.querySelectorAll('.reel.buy').forEach((b) => {
+    const cost = nextReelCost();
+    b.querySelector('.buy-cost').textContent = isFinite(cost) ? fmt(cost) : '';
+    b.classList.toggle('can', state.money >= cost);
+  });
+  document.querySelectorAll('.line[data-row]').forEach((ln) => {
+    const row = state.rows[+ln.dataset.row];
+    const el = ln.querySelector('.line-lv');
+    if (row && el) { const n = row.reels.reduce((a, l) => a + l, 0); el.textContent = `${n} level${n === 1 ? '' : 's'}`; }
+  });
+  // controls
+  const manual = !autoOn() || hasC('lever');
+  $('lever').classList.toggle('hidden', !manual);
+  $('lever').classList.toggle('hint', manual && state.stats.spins < 20);
+  const gr = gildReady();
+  $('gild-all').classList.toggle('hidden', gr < 2);
+  $('gild-all').textContent = `✨ Gild all (${gr})`;
+  const cb = cheapestBuy();
+  $('buy-all').disabled = !(gr > 0 || (cb && state.money >= cb.cost));
+  $('buy-all').classList.toggle('hidden', hasRung('autobuy') && hasRung('autogild'));
+  document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
+  // upgrades
+  const sMax = state.speedLvl >= CONFIG.speedMaxLevel;
+  $('speed-lvl').textContent = `Lv ${state.speedLvl}`;
+  $('speed-desc').textContent = inC('lever') ? 'Off in this challenge' : state.speedLvl === 0 ? 'Turns on autospin' : multiK() > 1 ? `Multi-spin: every ${(spinDelay() / 1000).toFixed(2)}s, each spin counts ×${multiK()}` : `A spin every ${(spinInterval() / 1000).toFixed(2)}s`;
+  $('speed-btn').textContent = sMax ? 'MAX' : fmt(speedCost());
+  $('speed-btn').disabled = sMax || inC('lever') || state.money < speedCost();
+  $('luck-lvl').textContent = `Lv ${state.luckLvl}`;
+  $('luck-desc').textContent = `Rare symbols ×${luckFactor(luckPoints(0)).toFixed(2)} more likely`;
+  $('luck-btn').textContent = fmt(CONFIG.luckCost(state.luckLvl));
+  $('luck-btn').disabled = state.money < CONFIG.luckCost(state.luckLvl);
+  // goal
+  const g = nextGoal();
+  const gk = g.title + g.text;
+  if ($('goal').dataset.k !== gk) {
+    $('goal').dataset.k = gk;
+    $('goal').innerHTML = `<div class="goal-label">Next goal</div><div class="goal-title">${esc(g.title)}</div><div class="goal-text">${esc(g.text)}</div>
+      <div class="progress"><i></i></div>${g.cta ? `<button class="btn small" id="goal-btn">${g.cta}</button>` : ''}`;
+    if (g.cta) $('goal-btn').addEventListener('click', g.act);
+  }
+  $('goal').querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
+  // income breakdown
+  const f = incomeFactors();
+  const fh = f.length ? f.map(([n, v]) => `<div class="kv"><span>${esc(n)}</span><b>×${v >= 100 ? fmt(v) : v.toFixed(2)}</b></div>`).join('') : '<p class="small muted">No multipliers yet. Cards, chips and gold add them.</p>';
+  if ($('breakdown').innerHTML !== fh) $('breakdown').innerHTML = fh;
+}
+
+// ---------------------------------------------------------------------------
+// Card offer
+// ---------------------------------------------------------------------------
+function cardHtml(c, extra = '', attrs = '') {
+  if (isJinx(c)) return `<div class="pcard jinx ${extra}" ${attrs}><div class="pc-mid">☠️</div><div class="pc-name">Jinx</div></div>`;
+  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${extra}" ${attrs}><div class="pc-mid">${sp.icon}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
+  const s = SUITS[cardSuit(c)];
+  return `<div class="pcard ${s.red ? 'red' : ''} ${extra}" ${attrs}><div class="pc-corner">${RANKS[c % 13]}<br>${s.icon}</div><div class="pc-mid">${s.icon}</div><div class="pc-corner br">${RANKS[c % 13]}<br>${s.icon}</div></div>`;
+}
+function cardEffect(c) {
+  if (isJinx(c)) return 'income ×0.8 until the deck comes around';
+  if (isSpec(c)) return specOf(c).desc;
+  const r = cardRank(c);
+  return [`income +${4 * r}%`, `+${(0.1 * r).toFixed(1)} luck`, `spins ${r}% faster`, `card meter +${3 * r}%`][cardSuit(c)];
+}
+function renderOffer() {
+  const el = $('offer');
+  if (!state.offer) { el.classList.remove('show'); el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="offer-card"><div class="offer-title">Pick a card${state.pendingDraws ? ` <small>(${state.pendingDraws} more to draw)</small>` : ''}</div><div class="offer-cards">`
+    + state.offer.map((c) => `<button class="offer-pick" data-card="${c}">${cardHtml(c, 'big')}<small>${esc(cardEffect(c))}</small></button>`).join('')
+    + '</div><div class="small muted">The croupier picks for you after 30 seconds.</div></div>';
+  el.classList.add('show');
+  el.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { sfx('card'); chooseCard(+b.dataset.card); save(); }));
+}
+
+// Batch card notifications into one message
+let cardBatch = [], cardBatchNew = 0, cardBatchHand = null, cardBatchTimer = null;
+function noteCard(label, isNew, hand) {
+  if (!cardBatch.length) sfx('card');
+  cardBatch.push(label);
+  if (isNew) cardBatchNew++;
+  if (hand) cardBatchHand = hand;
+  clearTimeout(cardBatchTimer);
+  cardBatchTimer = setTimeout(() => {
+    const n = cardBatch.length;
+    let msg = n === 1 ? `🃏 ${cardBatch[0]}` : `🃏 ${n} cards: ${cardBatch.slice(0, 4).join(' ')}${n > 4 ? ' …' : ''}`;
+    if (cardBatchHand) msg += ` · your hand is now ${cardBatchHand.name} ×${cardBatchHand.mult}`;
+    else if (cardBatchNew) msg += ` · ${cardBatchNew} new in your album`;
+    cardBatch = []; cardBatchNew = 0; cardBatchHand = null;
+    flash(msg);
+  }, 1100);
+}
+
+// Game event handlers
+hooks.gild = () => {};
+hooks.card = (e) => {
+  if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
+  else if (e.special) { sfx('card'); flash(`${e.label}: ${e.text}`); }
+  else noteCard(e.label, e.isNew, e.hand);
+  if (tab === 'cards') renderCards();
+};
+hooks.round = (e) => {
+  toast(`Deck complete (round ${state.rounds})! Suit bonuses stack and income gets +${CONFIG.roundBonus * 100}%.${e.key ? ' Vault Key: +1 gold.' : ''}${jinxInDeck() ? ` ${jinxInDeck()} jinx cards are now in the deck.` : ''}`, '🃏');
+};
+hooks.offer = () => renderOffer();
+hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
+hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+
+// ---------------------------------------------------------------------------
+// Panels
+// ---------------------------------------------------------------------------
+function shopHtml(items, shopKey, currency, unit) {
+  return '<div class="shop">' + items.map((it) => {
+    const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, cost = it.cost(l);
+    const blocked = it.canBuy && !it.canBuy();
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
+      <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>${unit}</small>`}</button></div>`;
+  }).join('') + '</div>';
+}
+function wireShop(root, items) {
+  root.querySelectorAll('button[data-shop]').forEach((b) => b.addEventListener('click', () => {
+    if (buyShop(b.dataset.shop, items, b.dataset.cur, b.dataset.id)) { sfx('buy'); save(); renderAll(); } else sfx('error');
+  }));
+}
+
+function renderCards() {
+  const hand = bestHand(normalHand());
+  const held = new Set(state.hand), album = new Set(state.album), cut = new Set(state.cut);
+  let html = `<div class="panel-head"><div><h2>Your hand: ${esc(hand.name)} <span class="accent">×${hand.mult} income</span></h2>
+    <p class="muted">Round ${state.rounds + 1} through the deck · ${deckLeft().length} cards left${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
+    ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
+  html += `<div class="hand">${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
+  if (state.frames > 0) html += `<div class="callout">🖼️ You have ${state.frames} frame${state.frames > 1 ? 's' : ''}. Click a card in your album to frame it: its suit bonus then applies forever.</div>`;
+  html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
+  html += `<h3>Album <small class="muted">${state.album.length}/52 · +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% income per card</small></h3>`;
+  if (cutSlots() > 0) html += `<p class="small">✂️ Card Scissors: ${state.cut.length}/${cutSlots()} cut (deck: ${deckSize()} cards). <button class="btn small" id="cut-mode">${cutMode ? 'Done cutting' : 'Cut cards'}</button></p>`;
+  html += '<div class="album">';
+  for (let si = 0; si < 4; si++) {
+    html += '<div class="album-row">';
+    for (let k = 0; k < 13; k++) {
+      const c = si * 13 + k, fr = state.framed[c] || 0;
+      const canFrame = !cutMode && state.frames > 0 && album.has(c);
+      const cls = `${held.has(c) ? 'held' : album.has(c) ? 'owned' : 'missing'} ${fr ? 'framed' : ''} ${cut.has(c) ? 'cut' : ''} ${canFrame || cutMode ? 'clickable' : ''}`;
+      html += cardHtml(c, 'xs ' + cls, `${cutMode ? `data-snip="${c}"` : canFrame ? `data-frame="${c}"` : ''} title="${esc(RANKS[k] + SUITS[si].icon + (fr ? ` · framed ×${fr}` : ''))}"`);
+    }
+    html += '</div>';
+  }
+  html += '</div><h3>Casino cards</h3><p class="small muted">Special cards join your deck once unlocked. Click an unlocked card to take it out of the deck or put it back.</p><div class="grid-cards">';
+  SPECIALS.forEach((sp, i) => {
+    const open = specUnlocked(sp), off = state.specOff[sp.id], inh = state.hand.includes(SPEC + i);
+    html += `<div class="tile ${open ? '' : 'locked'} ${off ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-spec="${sp.id}"` : ''}>
+      <div class="tile-title">${sp.icon} ${esc(sp.name)}${inh ? ' <span class="tag">in hand</span>' : ''}</div><div class="small">${esc(sp.desc)}</div>
+      <div class="small muted">${open ? (off ? 'Out of deck' : 'In deck') : `🔒 After ${sp.unlock.n} ${sp.unlock.what} (${state.stats[sp.unlock.stat] || 0})`}</div></div>`;
+  });
+  html += `</div><h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
+    <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p>`;
+  const p = $('panel-cards');
+  p.innerHTML = html;
+  if ($('burn')) $('burn').addEventListener('click', () => { if (burnJinx()) { sfx('buy'); flash('☠️ Jinx burned: it stays out until the deck comes around'); save(); renderCards(); } });
+  if ($('cut-mode')) $('cut-mode').addEventListener('click', () => { cutMode = !cutMode; renderCards(); });
+  p.querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.frame; if (frameCard(c)) { sfx('gild'); flash(`🖼️ ${cardLabel(c)} framed: permanent bonus`); save(); renderCards(); } }));
+  p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else sfx('error'); }));
+  p.querySelectorAll('[data-spec]').forEach((el) => el.addEventListener('click', () => { toggleSpecial(el.dataset.spec); save(); renderCards(); }));
+}
+
+function renderCashout() {
+  const f = chipsOnCashout(), L = totalLevels();
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips: 1 chip per 5 levels across all reels (now ${L}, minimum ${CONFIG.cashoutMinLevels}).
+    Reels, levels, speed, luck and your hand reset. Chips, the album, trophies and everything bought with chips stay.</p>
+    ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
+    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : 'levels to go'}</div>
+    <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+  html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
+    const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
+    const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < it.cost ? 'disabled' : ''}>${fmt(it.cost)} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(it.cost)}</span>`;
+    return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
+  }).join('') + '</div>';
+  html += `<h3>Chip shop <small class="muted">you have ${fmt(state.chips)} chips</small></h3>${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
+  const p = $('panel-cashout');
+  p.innerHTML = html;
+  $('cashout').addEventListener('click', confirmCashout);
+  if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
+  wireShop(p, CHIP_SHOP);
+}
+async function confirmCashout() {
+  const f = chipsOnCashout();
+  if (f <= 0) return;
+  const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
+  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Your reels, levels, speed, luck and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  if (!ok) return;
+  const res = cashOut();
+  if (!res) return;
+  sfx('cash'); confetti(90);
+  shown = []; machineKey = '';
+  bigWin('CASHED OUT', `+${fmt(res.chips)} chips`, 0);
+  if (res.frames) toast(`${res.frames} frame${res.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
+  save(); scheduleSpin(); switchTab('machine');
+}
+
+function renderChallenges() {
+  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward;
+    your best score in each challenge also gives +${CHALLENGE_BONUS_PER_DRAW * 100}% chips per draw above 5 (now ×${challengeChipMult().toFixed(2)}).
+    Starting a challenge cashes out your current run first. Smelting resets challenges.</p></div></div>`;
+  if (state.challenge) {
+    const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
+    html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${state.drawsRun} · best ${rec.best} · goal ${t.goal}${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
+  }
+  html += '<div class="grid-cards">';
+  for (const t of CHALLENGES) {
+    const open = challengeUnlocked(t), rec = state.challenges[t.id] || { best: 0, done: false };
+    const need = t.unlock.smelts ? `${t.unlock.smelts} smelt${t.unlock.smelts > 1 ? 's' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
+    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done ? '🏆 ' : ''}${esc(t.name)}</div>
+      <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
+      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws</div>
+      ${open ? (state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`) : `<div class="small muted">🔒 After ${need}</div>`}</div>`;
+  }
+  const p = $('panel-challenges');
+  p.innerHTML = html + '</div>';
+  if ($('quit')) $('quit').addEventListener('click', async () => {
+    const f = chipsOnCashout();
+    if (await modal({ title: 'Stop the challenge?', body: `<p>Your run ends${f > 0 ? ` and you cash out for ${fmt(f)} chips` : ' without chips'}. Your best score stays.</p>`, ok: 'Stop', cancel: 'Keep going' })) {
+      quitChallenge(); shown = []; machineKey = ''; save(); scheduleSpin(); renderAll();
+    }
+  });
+  p.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', async () => {
+    const t = CHALLENGES.find((x) => x.id === b.dataset.start), f = chipsOnCashout();
+    if (await modal({ title: `Start ${esc(t.name)}?`, body: `<p><b>Rule:</b> ${esc(t.rule)}.</p><p>Your current run ends${f > 0 ? ` and you cash out for ${fmt(f)} chips first` : ' without chips'}.</p>`, ok: 'Start', cancel: 'Cancel' })) {
+      startChallenge(t.id); shown = []; machineKey = ''; save(); scheduleSpin(); switchTab('machine'); flash(`Challenge started: ${t.name}`);
+    }
+  }));
+}
+
+function renderSmelter() {
+  const can = canSmelt(), full = state.gems.length >= chestSize();
+  const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
+  let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(CONFIG.smeltMinChips)} chips since your last smelt, melt everything down:
+    chips, the chip shop, the chip ladder, framed cards and challenges reset. You get gold for the vault and a forged gem (more chips, better gem).</p>
+    <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / CONFIG.smeltMinChips)}%"></i></div>
+    <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(CONFIG.smeltMinChips)} chips earned</p></div>
+    <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= CONFIG.smeltMinChips ? 'gem chest is full' : 'not enough chips yet'}</div>
+    <button id="smelt" class="btn primary big" ${can ? '' : 'disabled'}>Smelt</button></div></div>`;
+  html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
+  const p = $('panel-smelter');
+  p.innerHTML = html;
+  $('smelt').addEventListener('click', async () => {
+    if (!canSmelt()) return;
+    if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, chip ladder, framed cards, challenges and your run reset.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
+    const res = smelt();
+    if (!res) return;
+    sfx('jackpot'); confetti(200); shown = []; machineKey = '';
+    bigWin('SMELTED', `+${fmt(res.gold)} gold · ${gemName(res.gem)}`, 0);
+    save(); scheduleSpin(); renderAll();
+  });
+  wireShop(p, VAULT_SHOP);
+}
+
+function gemTile(g, extra = '') {
+  const t = FORGE.tiers[g.tier];
+  return `<div class="gem ${gemSel.includes(g.id) ? 'sel' : ''} ${extra}" data-gem="${g.id}" style="--tier:${t.color}">
+    <div class="gem-top">${gemSvg(g.type)}<div><b style="color:${t.color}">${t.name}</b><div class="small">${GEM_TYPES[g.type].name}</div></div></div>
+    <div class="small">${esc(GEM_TYPES[g.type].desc(t.lvl))}</div><div class="small muted">✦ ${TRAITS[g.trait].name}: ${esc(TRAITS[g.trait].desc(traitValue(g)))}</div></div>`;
+}
+function renderGems() {
+  const full = state.gems.length >= chestSize();
+  let html = `<div class="hero-card slim"><div><h2>Gems</h2><p>Cut gem shards (💠, from jackpots and the wheel's zero) into gems. Each gem boosts its payline and has a random trait that boosts your whole machine while socketed.
+    Merge ${FORGE.mergeCount} gems of the same type and tier into one of the next tier (${FORGE.tiers.map((t) => t.name).join(' → ')}); the best trait carries over.</p>
+    <div class="row-btns">${Object.entries(GEM_TYPES).map(([k, t]) => `<button class="btn" data-cut="${k}" ${state.shards < FORGE.cutCost || full ? 'disabled' : ''}>${gemSvg(k, 'sm')} Cut ${t.name} · ${FORGE.cutCost} 💠</button>`).join('')}
+    <button class="btn" id="automerge">🔥 Merge all</button></div></div></div>`;
+  html += '<h3>Sockets</h3><div class="sockets">';
+  for (let r = 0; r < rowCap(); r++) {
+    const g = state.sockets[r];
+    html += `<div class="sock-slot"><div class="small muted">Payline ${r + 1}${state.rows[r] ? '' : ' (locked)'}</div>${g ? gemTile(g, 'in') : '<div class="gem empty">empty</div>'}
+      <div class="row-btns"><button class="btn small" data-put="${r}" ${gemSel.length === 1 ? '' : 'disabled'}>Socket selected</button>${g ? `<button class="btn small" data-out="${r}" ${full ? 'disabled' : ''}>Remove</button>` : ''}</div></div>`;
+  }
+  const sel = gemSel.map(findGem).filter(Boolean);
+  html += `</div><h3>Gem chest <small class="muted">${state.gems.length}/${chestSize()}</small></h3>
+    <div class="row-btns"><button class="btn" id="merge" ${canMerge(gemSel) ? '' : 'disabled'}>Merge selected (${sel.length}/${FORGE.mergeCount})</button>
+    <button class="btn" id="break" ${sel.length === 1 ? '' : 'disabled'}>Break selected${sel.length === 1 ? ` (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, sel[0].tier)} 💠)` : ''}</button></div>
+    <p class="small muted">Click gems to select them: one to socket or break, three matching to merge.</p><div class="gem-grid">`;
+  const sorted = [...state.gems].sort((a, b) => b.tier - a.tier || a.type.localeCompare(b.type) || traitValue(b) - traitValue(a));
+  html += sorted.map((g) => gemTile(g)).join('') || '<p class="muted">Your chest is empty.</p>';
+  const p = $('panel-gems');
+  p.innerHTML = html + '</div>';
+  const done = () => { save(); renderGems(); };
+  p.querySelectorAll('[data-cut]').forEach((b) => b.addEventListener('click', () => { const g = cutGem(b.dataset.cut); if (g) { sfx('gild'); flash(`Cut: ${gemName(g)}`); done(); } }));
+  p.querySelectorAll('[data-put]').forEach((b) => b.addEventListener('click', () => { if (socketGem(+b.dataset.put, gemSel[0])) { gemSel = []; sfx('buy'); done(); } }));
+  p.querySelectorAll('[data-out]').forEach((b) => b.addEventListener('click', () => { if (unsocket(+b.dataset.out)) done(); }));
+  p.querySelectorAll('.gem-grid .gem[data-gem]').forEach((el) => el.addEventListener('click', () => {
+    const id = +el.dataset.gem;
+    if (gemSel.includes(id)) gemSel = gemSel.filter((x) => x !== id); else { gemSel.push(id); if (gemSel.length > FORGE.mergeCount) gemSel.shift(); }
+    renderGems();
+  }));
+  $('automerge').addEventListener('click', () => { const n = autoMerge(); gemSel = []; flash(n ? `Merged ${n} time${n > 1 ? 's' : ''}` : 'No three matching gems to merge'); if (n) sfx('gild'); done(); });
+  $('merge').addEventListener('click', () => { const g = mergeGems(gemSel); if (g) { gemSel = [g.id]; sfx('gild'); flash(`Merged: ${gemName(g)}`); done(); } });
+  $('break').addEventListener('click', async () => {
+    const g = findGem(gemSel[0]); if (!g) return;
+    if (g.tier > 0 && !(await modal({ title: `Break ${gemName(g)}?`, body: `<p>You get ${FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier)} gem shards back.</p>`, ok: 'Break', cancel: 'Keep' }))) return;
+    breakGem(g.id); gemSel = []; done();
+  });
+}
+
+// Prize wheel
+function buildWheel() {
+  buildPocketMap();
+  const svg = $('wheel-svg');
+  if (!svg) return;
+  const R = 150, cx = 160, cy = 160, n = 37;
+  let out = `<circle cx="${cx}" cy="${cy}" r="${R + 8}" fill="#3a1d05" stroke="#ffd34d" stroke-width="4"/>`;
+  WHEEL_ORDER.forEach((num, i) => {
+    const a0 = ((i - 0.5) / n) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
+    const p = (a, r) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
+    const prize = num === 0 ? null : PRIZES.find((z) => z.id === pocketMap[num]);
+    const col = num === 0 || inC('closed') ? (num === 0 ? '#0f8a4a' : '#444') : prize.color;
+    out += `<path d="M${cx},${cy} L${p(a0, R)} A${R},${R} 0 0 1 ${p(a1, R)} Z" fill="${col}" stroke="#2a1200" stroke-width="1"/>`;
+    const am = (a0 + a1) / 2;
+    out += `<text x="${cx + (R - 16) * Math.cos(am)}" y="${cy + (R - 16) * Math.sin(am)}" fill="#fff" font-size="10" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${(am * 180) / Math.PI + 90} ${cx + (R - 16) * Math.cos(am)} ${cy + (R - 16) * Math.sin(am)})">${num}</text>`;
+    out += `<text x="${cx + (R - 42) * Math.cos(am)}" y="${cy + (R - 42) * Math.sin(am)}" font-size="11" text-anchor="middle" dominant-baseline="middle">${num === 0 ? '💠' : prize.icon}</text>`;
+  });
+  out += `<circle cx="${cx}" cy="${cy}" r="34" fill="url(#g-gold)" stroke="#8a5300" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="10" fill="#8a5300"/>`;
+  svg.innerHTML = out;
+  svg.style.transform = `rotate(${wheelAngle}deg)`;
+}
+function renderWheel() {
+  const open = wheelOpen(), n = Math.min(spinsPerTurn(), Math.max(1, state.wheelSpins));
+  const p = pockets();
+  let html = `<div class="wheel-layout"><div class="wheel-col"><div class="wheel-wrap"><div class="pointer"></div><svg id="wheel-svg" viewBox="0 0 320 320"></svg></div>
+    <div class="wheel-status"><b>${state.wheelSpins}/${wheelCap()}</b> spins · <span id="wheel-next"></span></div>
+    <div class="row-btns center"><button id="spin-wheel" class="btn primary big" ${!open || wheelBusy || state.wheelSpins < 1 ? 'disabled' : ''}>${n > 1 ? `Spin ×${n}` : 'Spin the wheel'}</button>
+    ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
+    <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
+    <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
+    <div class="kv"><span><i class="dot" style="background:#0f8a4a"></i>💠 Zero</span><b>1 gem shard</b></div></div>
+    <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every jackpot adds one. Every spin pays.</p>
+    <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens')}</div></div>`;
+  const panel = $('panel-wheel');
+  panel.innerHTML = html;
+  buildWheel();
+  $('spin-wheel').addEventListener('click', doWheel);
+  if ($('auto-wheel')) $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; save(); renderWheel(); });
+  wireShop(panel, TOKEN_SHOP);
+  updateWheelStatus();
+}
+function updateWheelStatus() {
+  const el = $('wheel-next');
+  if (!el) return;
+  el.textContent = !wheelOpen() ? (inC('closed') ? 'locked in this challenge' : 'opens with your second payline') : state.wheelSpins >= wheelCap() ? 'tray full' : `next in ${fmtTime(wheelSecs() - state.wheelTimer)}`;
+}
+function doWheel() {
+  if (wheelBusy) return;
+  const res = spinWheel();
+  if (!res) return;
+  wheelBusy = true;
+  const idx = WHEEL_ORDER.indexOf(res.number);
+  const target = -(idx * 360) / 37;
+  const svg = $('wheel-svg');
+  const quick = tab !== 'wheel' || reducedMotion();
+  const turns = quick ? 0 : 4;
+  wheelAngle = wheelAngle - (((wheelAngle - target) % 360) + 360) % 360 + 360 * turns;
+  if (svg) { svg.style.transition = quick ? 'none' : 'transform 3.2s cubic-bezier(.12,.7,.15,1)'; svg.style.transform = `rotate(${wheelAngle}deg)`; }
+  if (!quick) { let t = 0; const iv = setInterval(() => { sfx('tick'); if (++t > 18) clearInterval(iv); }, 150); }
+  setTimeout(() => {
+    wheelBusy = false;
+    sfx('win', 8);
+    const label = `${res.number === 0 ? '💠 Zero' : `${res.prize.icon} ${res.prize.name}`} (${res.number})${res.n > 1 ? ` ×${res.n}` : ''}: ${res.text}`;
+    if ($('wheel-result')) $('wheel-result').textContent = label;
+    if (tab !== 'wheel') flash(`🎡 ${label}`);
+    save();
+    if (tab === 'wheel') renderWheel();
+  }, quick ? 60 : 3300);
+}
+function autoWheelTick() {
+  if (lvl(state.tokenShop, 'auto') && state.autoWheel && !wheelBusy && state.wheelSpins >= 1 && wheelOpen()) doWheel();
+}
+
+function renderRewards() {
+  const ready = dailyReady();
+  const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
+  let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day. Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
+    <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text)}</div></div>`).join('')}</div>
+    <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `Claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
+  html += '<h3>Events</h3><div class="grid-cards">';
+  for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
+  for (let k = 1; k <= 3; k++) {
+    const d = new Date(Date.now() + k * 86400000);
+    html += `<div class="tile"><div class="tile-title">${d.toLocaleDateString('en-US', { weekday: 'long' })}</div><div class="small">${eventsOn(d).map((e) => `${e.icon} ${e.name}`).join(' + ')}</div></div>`;
+  }
+  const boosts = Object.keys(TROPHY_BOOSTS).filter((k) => trophyBoost(k) > 0).map((k) => TROPHY_BOOSTS[k](+trophyBoost(k).toFixed(2)));
+  html += `</div><h3>Trophies <small class="muted">${trophyTotal()}/${trophyMax()} tiers${boosts.length ? ' · ' + boosts.join(', ') : ''}</small></h3><div class="grid-cards">`;
+  for (const a of TROPHIES) {
+    const n = state.trophies[a.id] || 0, next = a.tiers[n], cur = a.val();
+    html += `<div class="tile ${n === a.tiers.length ? 'on' : ''}"><div class="tile-title">${n ? '🏅 ' : ''}${a.name} ${n ? ROMAN[n - 1] : ''}</div>
+      <div class="pips">${a.tiers.map((t, i) => `<span class="pip ${i < n ? 'on' : ''}" title="${fmt(t)}"></span>`).join('')}</div>
+      <div class="small">${next ? `Next: ${fmt(next)} ${a.what} (${fmt(cur)})` : 'All tiers done'}</div>
+      <div class="progress"><i style="width:${next ? Math.min(100, (100 * cur) / next) : 100}%"></i></div><div class="small muted">Each tier: ${TROPHY_BOOSTS[a.boost](a.per)}</div></div>`;
+  }
+  const p = $('panel-rewards');
+  p.innerHTML = html + '</div>';
+  $('claim').addEventListener('click', () => { const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
+}
+
+function renderGuide() {
+  const w = rowWeights(0), tw = w.reduce((a, b) => a + b, 0);
+  let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${s.name}</span><b>${symValue(i)}</b><small class="muted">${(100 * w[i] / tw).toFixed(1)}%</small></div>`).join('')
+    + `<div class="pay"><span class="pay-sym">${symSvg(WILD)}</span><span>Wild</span><b>any</b><small class="muted">${pct(wildChance())}</small></div>
+       <div class="pay"><span class="pay-sym">${symSvg(SCATTER)}</span><span>Scatter</span><b>bonus</b><small class="muted">${pct(scatterChance())}</small></div></div>
+      <p class="small muted">A line pays the sum of each reel's symbol value × reel power, times the combo, gem and income multipliers. 3+ scatters in one spin (all lines together) start free spins.</p></div>`;
+  html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
+    + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
+      <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
+      <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br>
+      <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night')} hours.<br>
+      <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–9 = tabs.</p></div>`;
+  html += `<div><h2>Settings</h2><label class="set"><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Sound effects</label>
+    <label class="set">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label>
+    <label class="set"><input type="checkbox" id="set-motion" ${settings.reduceMotion ? 'checked' : ''}> Reduce motion</label>
+    <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
+    <h2>Save</h2><p class="small muted">Copy your save code to back up or move your game. Paste a code and press Import to load it.</p>
+    <textarea id="save-code" rows="3" spellcheck="false" placeholder="Save code"></textarea>
+    <div class="row-btns"><button class="btn" id="exp">Export</button><button class="btn" id="copy">Copy</button><button class="btn" id="imp">Import</button><button class="btn" id="tut">Replay tutorial</button></div>
+    <p class="small" id="save-msg"></p><button class="btn danger" id="reset">Reset everything</button></div></div>`;
+  const p = $('panel-guide');
+  p.innerHTML = html;
+  $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
+  $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
+  $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
+  p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
+  $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); $('save-msg').textContent = 'Your save code is above.'; });
+  $('copy').addEventListener('click', () => {
+    if (!$('save-code').value) $('save-code').value = exportSave();
+    $('save-code').select();
+    (navigator.clipboard ? navigator.clipboard.writeText($('save-code').value) : Promise.reject()).then(() => { $('save-msg').textContent = 'Copied.'; }, () => { $('save-msg').textContent = 'Select the code and copy it yourself.'; });
+  });
+  $('imp').addEventListener('click', async () => {
+    const code = $('save-code').value;
+    if (!code.trim()) { $('save-msg').textContent = 'Paste a save code first.'; return; }
+    if (!(await modal({ title: 'Import this save?', body: '<p>It replaces your current game.</p>', ok: 'Import', cancel: 'Cancel' }))) return;
+    const ok = importSave(code);
+    if (ok) { shown = []; machineKey = ''; save(); scheduleSpin(); renderAll(); }
+    if ($('save-msg')) $('save-msg').textContent = ok ? 'Loaded!' : 'That code is not valid.';
+  });
+  $('tut').addEventListener('click', startTutorial);
+  $('reset').addEventListener('click', async () => {
+    if (!(await modal({ title: 'Reset everything?', body: '<p>All progress is deleted: chips, gold, gems, album and trophies. This cannot be undone.</p>', ok: 'Delete everything', cancel: 'Cancel' }))) return;
+    try { localStorage.removeItem(CONFIG.saveKey); } catch (e) { /* ignore */ }
+    state = newState(); shown = []; machineKey = ''; spinLog = [];
+    save(); scheduleSpin(); switchTab('machine');
+  });
+}
+
+function renderAll() {
+  updateTabs();
+  if (tab === 'machine') { renderMachine(); renderSpinLog(); }
+  if (tab === 'cards') renderCards();
+  if (tab === 'wheel') renderWheel();
+  if (tab === 'cashout') renderCashout();
+  if (tab === 'challenges') renderChallenges();
+  if (tab === 'smelter') renderSmelter();
+  if (tab === 'gems') renderGems();
+  if (tab === 'rewards') renderRewards();
+  if (tab === 'guide') renderGuide();
+  renderOffer();
+  updateUI();
+}
+
+// ---------------------------------------------------------------------------
+// Tutorial
+// ---------------------------------------------------------------------------
+const TUTORIAL = [
+  ['Welcome to Idle Slots!', 'Pull the lever to spin. Every payline pays for the symbols on it, and matching symbols make combos.'],
+  ['Grow your machine', 'Buy reels and level them up. Buy Speed once and the machine spins by itself, even while you are away.'],
+  ['Gild at the cap', 'A reel that reaches its level cap can be gilded: ×2 power, a higher cap, and points toward a card.'],
+  ['Cards and chips', 'Cards form a poker hand that multiplies your income. Later you cash out the whole run for chips: permanent upgrades.'],
+  ['Follow the goal', 'The Next goal card always shows what to aim for. New tabs appear as you unlock them. Have fun!'],
+];
+async function startTutorial() {
+  for (let i = 0; i < TUTORIAL.length; i++) {
+    const ok = await modal({ title: TUTORIAL[i][0], body: `<p>${TUTORIAL[i][1]}</p><div class="steps">${TUTORIAL.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>`, ok: i === TUTORIAL.length - 1 ? "Let's play" : 'Next', cancel: 'Skip' });
+    if (!ok) break;
+  }
+  settings.tutorialDone = true;
+  saveSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+function init() {
+  document.body.insertAdjacentHTML('afterbegin', SPRITE);
+  renderTabs();
+  $('lever').addEventListener('click', pullLever);
+  $('buy-all').addEventListener('click', () => {
+    const g = gildAll(), n = buyCheapest(5000);
+    if (n || g) { sfx(g ? 'gild' : 'buy'); flash(`⚡ ${n} purchase${n === 1 ? '' : 's'}${g ? `, ${g} gilded` : ''}`); save(); renderMachine(); } else sfx('error');
+  });
+  $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
+  $('speed-btn').addEventListener('click', () => { if (buySpeed()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
+  $('luck-btn').addEventListener('click', () => { if (buyLuck()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
+  $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
+  document.addEventListener('keydown', (e) => {
+    if ($('modal').classList.contains('show') || e.target.matches('input, textarea')) return;
+    if (e.code === 'Space') { e.preventDefault(); pullLever(); }
+    else if (e.key === 'b' || e.key === 'B') $('buy-all').click();
+    else if (e.key === 'g' || e.key === 'G') $('gild-all').click();
+    else if (/^[1-9]$/.test(e.key)) { const vis = TABS.filter((t) => state.tabsSeen[t.id] || t.id === 'machine' || t.id === 'guide'); const t = vis[+e.key - 1]; if (t) switchTab(t.id); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  window.addEventListener('beforeunload', save);
+
+  const off = applyOffline();
+  buildPocketMap();
+  shownMoney = state.money;
+  renderAll();
+  scheduleSpin();
+  requestAnimationFrame(tickMoney);
+  if (off && off.earned > 0) {
+    modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
+      <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>`, ok: 'Collect' })
+      .then(() => { sfx('cash'); flyCoins($('cabinet'), $('money'), 12); });
+  } else if (!settings.tutorialDone && state.stats.spins === 0 && state.stats.cashouts === 0) startTutorial();
+
+  let last = Date.now(), ticks = 0;
+  setInterval(() => {
+    const now = Date.now(), dt = (now - last) / 1000;
+    last = now;
+    tickWheel(dt);
+    state.money += interestPerSec() * dt;
+    if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
+    trackChallenge();
+    checkTrophies();
+    if (hasRung('autogild') && gildReady()) { gildAll(); }
+    if (hasRung('autobuy') && ticks % 2 === 0) { if (buyCheapest(25) && structureKey() !== machineKey && tab === 'machine') buildMachine(); }
+    if (++ticks % 4 === 0) {
+      if (tab === 'wheel') updateWheelStatus();
+      if (tab === 'cards' && !document.querySelector('#panel-cards :hover')) renderCards();
+      if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards') { if (!document.querySelector(`#panel-${tab} :hover`)) renderAll(); }
+    }
+    if (ticks % 8 === 0) autoWheelTick();
+    updateUI();
+  }, 250);
+  setInterval(save, 5000);
+}
+init();

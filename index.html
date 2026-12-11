@@ -1,122 +1,84 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Idle Slots Casino</title>
+  <meta name="theme-color" content="#1a0b2e">
+  <title>Idle Slots</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>🎰 Idle Slots <span>Casino</span></h1>
-    <div class="money"><span id="money">0</span> <small>munten</small></div>
-    <div class="rate"><span id="rate">0</span> / sec · inkomen ×<span id="h-mult">1</span></div>
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <header class="top">
+    <div class="brand"><span class="logo">7</span><div><div class="brand-name">Idle Slots</div><div class="brand-sub">a pocket casino that plays itself</div></div></div>
+    <div class="bank">
+      <div class="money-row"><svg class="coin-ico" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-coin"/></svg><span id="money">0</span></div>
+      <div class="rate-row"><span id="rate">0/s</span> · income <span id="mult">×1</span></div>
+    </div>
     <div class="wallet">
-      <span title="Chips (uit cash-outs)">🟡 <b id="h-chips">0</b> chips</span>
-      <span title="Goudstaven (uit de smeltoven)">🪙 <b id="h-bars">0</b> goudstaven</span>
-      <span title="Juwelen">💠 <b id="h-jewels">0</b> juwelen</span>
-      <span title="Jetons (voor het roulettewiel)">🎟️ <b id="h-jetons">0</b> jetons</span>
-      <span title="Roulettespins">🎡 <b id="h-spins">0</b> spins</span>
+      <span id="w-chips" class="wpill chips hidden" title="Chips: earned by cashing out"></span>
+      <span id="w-gold" class="wpill gold hidden" title="Gold: earned by smelting"></span>
+      <span id="w-shards" class="wpill shards hidden" title="Gem shards: from jackpots and the wheel"></span>
+      <span id="w-tokens" class="wpill tokens hidden" title="Tokens: from the wheel, spend in the token shop"></span>
+      <span id="w-spins" class="wpill spins hidden" title="Wheel spins"></span>
     </div>
   </header>
 
-  <nav class="tabs">
-    <button class="tab" data-tab="slots">🎰 Slots</button>
-    <button class="tab" data-tab="kaarten">🃏 Kaarten</button>
-    <button class="tab" id="tab-roulette" data-tab="roulette">🎡 Roulette</button>
-    <button class="tab" id="tab-chips" data-tab="chips">🟡 Cash-out</button>
-    <button class="tab" id="tab-toernooien" data-tab="toernooien">🏆 Toernooien</button>
-    <button class="tab" id="tab-smederij" data-tab="smederij">⚒️ Smederij</button>
-    <button class="tab" data-tab="vip">🏦 Kluis</button>
-    <button class="tab" id="tab-dagelijks" data-tab="dagelijks">📅 Dagelijks</button>
-    <button class="tab" data-tab="erelijst">🎖️ Erelijst</button>
-    <button class="tab" data-tab="info">📜 Uitbetalingen</button>
-    <button class="tab" data-tab="instellingen">⚙️ Instellingen</button>
-  </nav>
-
-  <div class="boosts"><span id="turbo" class="boost hidden"></span><span id="chipbonus" class="boost chip"></span><span id="tourney-badge" class="boost tourney"></span><span id="free-badge" class="boost free"></span><span id="event-badge" class="boost event" title="Evenement van vandaag"></span></div>
-  <div class="meter"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
-  <div id="offer" class="offer hidden"></div>
+  <nav id="tabs" class="tabs" role="tablist"></nav>
+  <div id="badges" class="badges"></div>
+  <div id="meter" class="meter hidden"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
 
   <main>
-    <section id="panel-slots" class="panel">
-      <div class="slots-layout">
-        <div class="machine">
-          <div class="marquee">★ ★ ★ JACKPOT ★ ★ ★</div>
-          <div id="grid" class="grid"></div>
-          <button id="hendel" class="hendel">🕹️ Trek aan de hendel</button>
-          <button id="buy-all" class="buy-all">⚡ Alles kopen</button>
-          <button id="gild-all" class="gild-all hidden"></button>
-          <button id="buy-row" class="buy-row"></button>
-        </div>
-        <aside class="side">
-          <h2>Niveaus kopen</h2>
-          <div class="buymodes">
-            <button class="buymode" data-mode="1">×1</button>
-            <button class="buymode" data-mode="10">×10</button>
-            <button class="buymode" data-mode="max">Max</button>
+    <section id="panel-machine" class="panel active">
+      <div class="machine-layout">
+        <div class="machine-col">
+          <div id="cabinet" class="cabinet">
+            <div class="marquee"><div class="bulbs"></div><div class="marquee-title">IDLE ★ SLOTS</div><div class="bulbs"></div></div>
+            <div id="grid" class="grid"></div>
+            <div class="controls">
+              <div class="modes" title="How many levels one click buys">
+                <button class="mode" data-mode="1">×1</button><button class="mode" data-mode="10">×10</button><button class="mode" data-mode="25">×25</button><button class="mode" data-mode="max">Max</button>
+              </div>
+              <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">⚡ Buy all</button>
+              <button id="gild-all" class="btn gold hidden" title="Key G">✨ Gild all</button>
+            </div>
+            <button id="lever" class="lever" title="Pull the lever (Space)"><span class="lever-stick"></span><span class="lever-ball"></span><span class="lever-label">SPIN</span></button>
           </div>
-          <p class="hint" id="level-hint">Elke rol heeft eigen niveaus tot een plafond (75, 150, 225 ...). Daar verguld je hem zelf: ×2, kaartpunten, en het plafond gaat omhoog.</p>
-          <h2>Upgrades</h2>
-          <div id="globals"></div>
-          <div id="spin-log" class="spin-log"></div>
+          <div class="upgrades">
+            <div class="upg"><div class="upg-main"><div class="upg-name">⏱️ Speed <span id="speed-lvl" class="lv"></span></div><div id="speed-desc" class="small muted"></div></div><button id="speed-btn" class="btn buy"></button></div>
+            <div class="upg"><div class="upg-main"><div class="upg-name">🍀 Luck <span id="luck-lvl" class="lv"></span></div><div id="luck-desc" class="small muted"></div></div><button id="luck-btn" class="btn buy"></button></div>
+          </div>
+        </div>
+        <aside class="side-col">
+          <div id="goal" class="goal card"></div>
+          <div class="card"><h3>Recent spins</h3><div id="spin-log"></div></div>
+          <div id="breakdown-box" class="card breakdown-box">
+            <button id="breakdown-toggle" class="link-btn">Where does my income come from? ▾</button>
+            <div id="breakdown" class="breakdown"></div>
+          </div>
         </aside>
       </div>
     </section>
-
-    <section id="panel-kaarten" class="panel"><div id="cards"></div></section>
-
-    <section id="panel-roulette" class="panel">
-      <div class="roulette">
-        <div class="wheel-col">
-          <div class="wheel-wrap">
-            <div class="pointer">▼</div>
-            <div id="wheel" class="wheel"></div>
-          </div>
-          <p>Spins: <b id="roulette-spins">0</b> · <span id="roulette-next"></span></p>
-          <div class="wheel-buttons">
-            <button id="spin-roulette" class="big-btn">Draai het wiel</button>
-            <button id="auto-wheel" class="hidden"></button>
-          </div>
-          <p id="roulette-result" class="roulette-result"></p>
-          <p class="hint">Elke spin betaalt altijd uit: het vak waar de bal valt bepaalt de beloning.
-          Spins komen vanzelf binnen, en elke jackpot geeft er één extra. De nul geeft een juweel.</p>
-        </div>
-        <div class="roulette-side" id="jeton-panel"></div>
-      </div>
-    </section>
-
-    <section id="panel-chips" class="panel"><div id="chips-panel"></div></section>
-    <section id="panel-toernooien" class="panel"><div id="tourney-panel"></div></section>
-    <section id="panel-smederij" class="panel"><div id="forge-panel"></div></section>
-    <section id="panel-dagelijks" class="panel"><div id="daily-panel"></div></section>
-    <section id="panel-erelijst" class="panel"><div id="ach-panel"></div></section>
-    <section id="panel-instellingen" class="panel"><div id="settings-panel" class="settings"></div></section>
-    <section id="panel-vip" class="panel"><div id="vip-panel"></div></section>
-
-    <section id="panel-info" class="panel">
-      <div class="info">
-        <div><h2>Symbolen</h2><table class="paytable" id="paytable"></table></div>
-        <div><h2>Combo's per winlijn</h2><table class="paytable" id="combotable"></table>
-          <p class="hint">Winst per lijn = som van de symbolen × combo × niveau × juweel × inkomen-multiplier.
-          Een straat is een reeks opeenvolgende symbolen (bijv. 🍒🍋🍇🔔). Vijf keer 7️⃣ is de mega jackpot.</p></div>
-        <div><h2>Lagen</h2>
-          <p class="hint"><b>Run</b>: koop winlijnen, rollen en niveaus.<br>
-          <b>Cash-out</b>: vanaf 250 niveaus wissel je je run in voor chips.<br>
-          <b>Smeltoven</b>: vanaf 4000 verdiende chips smelt je alles om voor een edelsteen en goudstaven.<br>
-          <b>Juwelen</b>: zeldzaam, blijven altijd, versterken één winlijn.<br>
-          <b>Roulettewiel</b>: gratis spins met vaste beloningen; jetons kopen grotere en sterkere vakken.<br>
-          <b>Joker</b> 🃏 telt als het symbool dat de beste combo maakt. <b>Gratis lot</b> 🎟️: 3 of meer in één spin (over alle winlijnen) geven free spins met hogere winst.<br>
-          <b>Toernooien</b>: runs met een handicap voor blijvende beloningen en meer chips.<br>
-          <b>Offline</b>: je automaat draait door (mediaan van je laatste 10 spins), standaard tot 4 uur.</p>
-          <button id="reset" class="danger">Alles wissen</button></div>
-      </div>
-    </section>
+    <section id="panel-cards" class="panel"></section>
+    <section id="panel-wheel" class="panel"></section>
+    <section id="panel-cashout" class="panel"></section>
+    <section id="panel-challenges" class="panel"></section>
+    <section id="panel-smelter" class="panel"></section>
+    <section id="panel-gems" class="panel"></section>
+    <section id="panel-rewards" class="panel"></section>
+    <section id="panel-guide" class="panel"></section>
   </main>
 
-  <div id="flash" class="flash"></div>
-  <div id="toast" class="toast"></div>
-  <div id="tutorial" class="tutorial"></div>
-  <script src="game.js"></script>
+  <div id="offer" class="offer"></div>
+  <div id="bigwin" class="bigwin" aria-live="polite"></div>
+  <div id="flash" class="flash" aria-live="polite"></div>
+  <div id="toast" class="toast" aria-live="polite"></div>
+  <div id="modal" class="modal"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/ui.js"></script>
 </body>
 </html>
