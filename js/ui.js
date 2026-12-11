@@ -351,13 +351,11 @@ function nextGoal() {
   const L = totalLevels();
   if (state.stats.cashouts > 0 && cashoutWorthIt()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'This run is worth more chips than you have now. Cash out and come back stronger.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
   if (state.offer) return { title: 'Pick a card', text: 'A card is waiting for you. Each one boosts this run.', p: 1, cta: 'Show cards', act: () => renderOffer(), hot: true };
-  if (state.speedLvl === 0) return { title: 'Turn on autospin', text: 'Pull the lever to win coins, then buy Speed so the machine spins on its own.', p: state.money / speedCost(), cta: 'Pull the lever', act: () => pullLever() };
-  if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
+  if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: state.speedLvl === 0 ? `Pull the lever to win coins. Reel ${CONFIG.autospinAtReels} turns on autospin, so the machine spins by itself.` : 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
   if (state.stats.gilds === 0) {
     const best = Math.max(...state.rows.flatMap((row) => row.reels)), cap = CONFIG.goldCap(0);
     return { title: 'Gild your first reel', text: `Level a reel to ${cap}, then gild it: ×2 power, a higher cap and card points. Every reel also doubles at levels ${CONFIG.milestones.join(', ')}.`, p: best / cap };
   }
-  if (!state.mechanic && mechanicOpen()) return { title: 'Hire the Mechanic', text: 'He buys the cheapest upgrade for you every 2 seconds, so you can focus on cards and missions.', p: state.money / mechanicCost() };
   if (state.stats.cashouts === 0) {
     if (L < CONFIG.cashoutMinLevels) return { title: `Reach ${fmt(CONFIG.cashoutMinLevels)} levels`, text: `Your reels have ${L} levels in total. At ${fmt(CONFIG.cashoutMinLevels)} you can cash out for chips: a permanent boost for every run after.`, p: L / CONFIG.cashoutMinLevels };
     if (!state.stats.gilds) return { title: 'Gild a reel, then cash out', text: `You could cash out for ${fmt(chipsOnCashout())} chips, but a gilded reel and a few cards first make it worth much more.`, p: Math.max(...state.rows.flatMap((row) => row.reels)) / CONFIG.goldCap(0) };
@@ -435,16 +433,16 @@ function updateUI() {
   updateTabs();
 }
 
-// Phone dock: the next goal and ready missions, always in reach of a thumb
+// Phone dock: the next goal, always in reach of a thumb
 function renderDock(g) {
-  const d = $('dock'), ready = missionsReady();
-  const key = g.title + '|' + (g.cta || '') + '|' + ready + '|' + !!g.hot;
+  const d = $('dock');
+  const key = g.title + '|' + (g.cta || '') + '|' + !!g.hot;
   if (d.dataset.k !== key) {
     d.dataset.k = key;
     d.innerHTML = `<div class="dock-goal ${g.hot ? 'hot' : ''}" id="dock-goal"><div class="dock-title">${esc(g.title)}</div><div class="progress thin"><i></i></div></div>
-      ${ready ? `<button class="btn gold small" id="dock-missions">${ready} ready</button>` : `<button class="btn small ghost" id="dock-missions">Missions</button>`}`;
+      ${g.cta ? `<button class="btn gold small" id="dock-cta">${esc(g.cta)}</button>` : ''}`;
     $('dock-goal').addEventListener('click', () => { if (g.cta) g.act(); else modal({ title: esc(g.title), body: `<p>${esc(g.text)}</p>` }); });
-    $('dock-missions').addEventListener('click', () => $('missions-card').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    if (g.cta) $('dock-cta').addEventListener('click', (e) => { e.stopPropagation(); g.act(); });
   }
   d.querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
 }
@@ -504,30 +502,10 @@ function updateMachine() {
   const cb = cheapestBuy();
   $('buy-all').disabled = !(gr > 0 || (cb && state.money >= cb.cost));
   $('buy-all').classList.toggle('hidden', mechanicWorking() && hasRung('autogild'));
-  // mechanic
-  $('mech').classList.toggle('hidden', !mechanicOpen());
-  $('mech-desc').textContent = state.mechanic ? (state.mechanicOff ? 'Taking a break' : `Buys the cheapest upgrade every ${hasRung('autobuy') ? '⅔' : '2'}s`) : 'Buys the cheapest upgrade for you every 2s';
-  $('mech-btn').textContent = state.mechanic ? (state.mechanicOff ? 'Off' : 'On') : fmt(mechanicCost());
-  $('mech-btn').disabled = !state.mechanic && state.money < mechanicCost();
-  $('mech-btn').classList.toggle('on', state.mechanic && !state.mechanicOff);
-  // strategy modes
-  $('modes-box').classList.toggle('hidden', !modesOpen());
-  const mw = modeWait();
-  document.querySelectorAll('.smode').forEach((b) => { b.classList.toggle('active', b.dataset.m === state.mode); b.disabled = mw > 0 && b.dataset.m !== state.mode; });
-  const cur = MODES.find((m) => m.id === state.mode);
-  $('mode-desc').textContent = `${cur.name}: ${cur.desc}${mw > 0 ? ` · switch again in ${Math.ceil(mw)}s` : ''}`;
-  renderMissions();
+  $('mech-btn').classList.toggle('hidden', !hasRung('autobuy'));
+  $('mech-btn').textContent = state.mechanicOff ? 'Mechanic: off' : 'Mechanic: on';
+  $('mech-btn').classList.toggle('on', mechanicWorking());
   document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
-  // upgrades
-  const sMax = state.speedLvl >= CONFIG.speedMaxLevel;
-  $('speed-lvl').textContent = `Lv ${state.speedLvl}`;
-  $('speed-desc').textContent = inC('lever') ? 'Off in this challenge' : state.speedLvl === 0 ? 'Turns on autospin' : multiK() > 1 ? `Multi-spin: every ${(spinDelay() / 1000).toFixed(2)}s, each spin counts ×${multiK()}` : `A spin every ${(spinInterval() / 1000).toFixed(2)}s`;
-  $('speed-btn').textContent = sMax ? 'MAX' : fmt(speedCost());
-  $('speed-btn').disabled = sMax || inC('lever') || state.money < speedCost();
-  $('luck-lvl').textContent = `Lv ${state.luckLvl}`;
-  $('luck-desc').textContent = `Rare symbols ×${luckFactor(luckPoints(0)).toFixed(2)} more likely`;
-  $('luck-btn').textContent = fmt(CONFIG.luckCost(state.luckLvl));
-  $('luck-btn').disabled = state.money < CONFIG.luckCost(state.luckLvl);
   // goal
   const g = nextGoal();
   const gk = g.title + g.text;
@@ -544,28 +522,6 @@ function updateMachine() {
   const fh = f.length ? f.map(([n, v]) => `<div class="kv"><span>${esc(n)}</span><b>×${v >= 100 ? fmt(v) : v.toFixed(2)}</b></div>`).join('') : '<p class="small muted">No multipliers yet. Cards, chips and gold add them.</p>';
   if ($('breakdown').innerHTML !== fh) $('breakdown').innerHTML = fh;
 }
-
-// ---------------------------------------------------------------------------
-// Missions
-// ---------------------------------------------------------------------------
-function renderMissions() {
-  const el = $('missions');
-  const html = state.missions.map((m, i) => {
-    const done = m.have >= m.need, rw = MISSION_REWARDS.find((x) => x.id === m.reward) || MISSION_REWARDS[0];
-    return `<div class="mission ${done ? 'done' : ''}"><div class="m-main"><div class="m-text">${esc(missionText(m))}</div>
-      <div class="progress thin"><i style="width:${Math.min(100, (100 * m.have) / m.need)}%"></i></div><div class="small muted">${fmt(m.have)}/${fmt(m.need)} · ${esc(rw.text())}</div></div>
-      ${done ? `<button class="btn gold small" data-claim="${i}">Claim</button>` : ''}</div>`;
-  }).join('') || '<p class="small muted">New missions arrive soon.</p>';
-  if (el.dataset.h !== html) {
-    el.dataset.h = html; el.innerHTML = html;
-    el.querySelectorAll('[data-claim]').forEach((b) => b.addEventListener('click', () => {
-      const res = claimMission(+b.dataset.claim);
-      if (res) { sfx('cash'); flyCoins(b, $('money'), 6); flash(`📋 Mission done: ${res.text}`); buzz(30); save(); updateUI(); }
-    }));
-  }
-  $('missions-count').textContent = state.missionsDone ? `${state.missionsDone} done` : '';
-}
-hooks.missionReady = () => { if (!hooks.missionReady.t) { hooks.missionReady.t = setTimeout(() => { hooks.missionReady.t = 0; sfx('win', 8); }, 200); } };
 
 // Short vibration on phones
 function buzz(ms) { if (settings.vibrate !== false && navigator.vibrate && !reducedMotion()) { try { navigator.vibrate(ms); } catch (e) { /* not allowed */ } } }
@@ -594,7 +550,7 @@ async function watchAd() {
 }
 function renderShop() {
   const ready = adReady(), left = adsLeft(), wait = adWait();
-  let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40), finish missions, or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
+  let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40) or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
     <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today.</p></div>
     <div class="hero-side"><div class="big-num">${fmt(state.crowns)}</div><div class="small muted">crowns</div>
     <button id="watch-ad" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? '📺 Watch ad' : left ? `Next ad in ${fmtTime(wait)}` : 'Back tomorrow'}</button></div></div>`;
@@ -622,7 +578,7 @@ function renderShop() {
     const r = useCrownItem(it.id);
     if (r) { sfx('cash'); flash(`${it.icon} ${r}`); save(); renderAll(); }
   }));
-  p.querySelectorAll('[data-cup]').forEach((b) => b.addEventListener('click', () => { if (buyCrownUpgrade(b.dataset.cup)) { sfx('gild'); fillMissions(); save(); renderAll(); } }));
+  p.querySelectorAll('[data-cup]').forEach((b) => b.addEventListener('click', () => { if (buyCrownUpgrade(b.dataset.cup)) { sfx('gild'); save(); renderAll(); } }));
   p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => { if (buySkin(b.dataset.skin)) { sfx('gild'); applySkin(); save(); renderShop(); } }));
 }
 
@@ -671,6 +627,7 @@ function noteCard(label, isNew, hand) {
 
 // Game event handlers
 hooks.gild = () => {};
+hooks.autospin = () => { sfx('gild'); flash('🎰 Autospin is on: the machine now spins by itself'); buzz(30); };
 hooks.milestone = (r, c) => { const w = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`); if (w && tab === 'machine') { const wrap = w.closest('.reel-wrap'); lastMs[r + ',' + c] = milestonesAt(state.rows[r].reels[c]); milestonePop(wrap); } };
 hooks.card = (e) => {
   if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
@@ -746,7 +703,7 @@ function renderCards() {
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
   let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips: 1 chip per 5 levels across all reels (now ${L}, minimum ${CONFIG.cashoutMinLevels}).
-    Reels, levels, speed, luck and your hand reset. Chips, the album, trophies and everything bought with chips stay.</p>
+    Reels, levels and your hand reset. Chips, the album, trophies and everything bought with chips stay.</p>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : 'levels to go'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
@@ -755,7 +712,7 @@ function renderCashout() {
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < it.cost ? 'disabled' : ''}>${fmt(it.cost)} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(it.cost)}</span>`;
     return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
   }).join('') + '</div>';
-  html += `<h3>Chip shop <small class="muted">you have ${fmt(state.chips)} chips</small></h3>${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
+  html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
   const p = $('panel-cashout');
   p.innerHTML = html;
   $('cashout').addEventListener('click', confirmCashout);
@@ -766,7 +723,7 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Your reels, levels, speed, luck and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
   if (!ok) return;
   const res = cashOut();
   if (!res) return;
@@ -990,8 +947,7 @@ function renderGuide() {
       <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br>
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
-      <b>Missions:</b> short tasks with a reward; claim them on the Machine tab.<br>
-      <b>Modes:</b> Coin Rush, Card Hunt and High Roller each trade one thing for another.<br>
+      <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
       <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–6 = tabs.</p></div>`;
   html += `<div><h2>Settings</h2><label class="set"><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Sound effects</label>
     <label class="set">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label>
@@ -1053,7 +1009,7 @@ function renderAll() {
 // ---------------------------------------------------------------------------
 const TUTORIAL = [
   ['Welcome to Idle Slots!', 'Pull the lever to spin. Every payline pays for the symbols on it, and matching symbols make combos.'],
-  ['Grow your machine', 'Buy reels and level them up. Buy Speed once and the machine spins by itself, even while you are away.'],
+  ['Grow your machine', 'Buy reels and level them up. Pull the lever at first; with your 3rd reel the machine spins by itself, even while you are away.'],
   ['Gild at the cap', 'A reel that reaches its level cap can be gilded: ×2 power, a higher cap, and points toward a card.'],
   ['Cards and chips', 'Cards form a poker hand that multiplies your income. Later you cash out the whole run for chips: permanent upgrades.'],
   ['Follow the goal', 'The Next goal card always shows what to aim for. New tabs appear as you unlock them. Have fun!'],
@@ -1079,19 +1035,10 @@ function init() {
     if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
   });
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
-  $('speed-btn').addEventListener('click', () => { if (buySpeed()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
-  $('luck-btn').addEventListener('click', () => { if (buyLuck()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
-  $('mech-btn').addEventListener('click', () => {
-    if (state.mechanic) { state.mechanicOff = !state.mechanicOff; sfx('buy'); }
-    else if (hireMechanic()) { sfx('gild'); flash('🔧 The Mechanic is on the job'); } else { sfx('error'); return; }
-    save(); updateUI();
-  });
-  $('modes').innerHTML = MODES.map((m) => `<button class="smode" data-m="${m.id}" title="${esc(m.desc)}"><span>${m.icon}</span>${esc(m.name)}</button>`).join('');
-  document.querySelectorAll('.smode').forEach((b) => b.addEventListener('click', () => { if (setMode(b.dataset.m)) { sfx('buy'); save(); updateUI(); } }));
+  $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
-  fillMissions();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('keydown', (e) => {
     if ($('modal').classList.contains('show') || e.target.matches('input, textarea')) return;
@@ -1126,7 +1073,6 @@ function init() {
     checkTrophies();
     if (hasRung('autogild') && gildReady()) { gildAll(); }
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
-    if (ticks % 20 === 0) fillMissions();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();
       if (tab === 'cards' && !document.querySelector('#panel-cards :hover')) renderCards();

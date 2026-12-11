@@ -56,15 +56,10 @@ const CONFIG = {
   milestoneEvery: 50,
   milestoneMult: 2,
   milestoneCardPts: 1, // card meter points for each milestone reached (first card after a minute or two)
-  // Mechanic: a coin upgrade that buys the cheapest upgrade for you every 2 seconds
-  mechanicCost: 3e7,
-
-  // Speed: level 0 = pull the lever yourself; level 1 turns on autospin.
-  speedCost: (l) => (l === 0 ? 10 : 60 * Math.pow(4, l - 1)),
-  speedInterval: (l) => 1600 * Math.pow(0.9, Math.max(0, l - 1)),
-  speedMaxLevel: 16,
+  // Autospin speed: level 0 = pull the lever yourself (start of the first run); each chip level is 15% faster
+  autospinAtReels: 3, // first run only: autospin turns on with the 3rd reel
+  speedInterval: (l) => 650 * Math.pow(0.85, Math.max(0, l - 1)),
   minInterval: 200,
-  luckCost: (l) => 200 * Math.pow(2.8, l),
   luckDecay: 0.96, // luck = 1 + 2 × (1 − 0.96^points)
 
   // Cash out (prestige 1) for chips
@@ -86,45 +81,11 @@ const CONFIG = {
 
   offlineBaseHours: 6,
 
-  // Strategy modes: switch any time, with a short cooldown
-  modeCooldown: 30,
-
-  // Missions: short goals with a reward you claim
-  missionSlots: 3,
-
   // Crowns: premium currency from optional rewarded ads (no purchases)
   adCrowns: [[5, 40], [8, 30], [12, 18], [20, 9], [40, 3]], // [amount, weight]
   adsPerDay: 10,
   adCooldown: 120, // seconds between ads
 };
-
-// Strategy modes: a real trade-off, not a free bonus
-const MODES = [
-  { id: 'steady', icon: '⚖️', name: 'Steady',      desc: 'No bonus, no penalty' },
-  { id: 'rush',   icon: '💰', name: 'Coin Rush',   desc: 'Income ×1.6, card meter ×0.3' },
-  { id: 'hunt',   icon: '🃏', name: 'Card Hunt',   desc: 'Card meter ×2.5, income ×0.6' },
-  { id: 'roller', icon: '🎲', name: 'High Roller', desc: '+15 luck (rare symbols), spins 50% slower' },
-];
-
-// Missions. need(k) scales with how many missions you have finished.
-const MISSIONS = [
-  { id: 'levels', text: (n) => `Buy ${n} reel levels`,            need: (k) => 15 + 5 * k,                    ok: () => true },
-  { id: 'spins',  text: (n) => `Spin ${n} times`,                 need: (k) => 40 + 10 * k,                   ok: () => true },
-  { id: 'pairs',  text: (n) => `Hit ${n} Pairs or better`,        need: (k) => 15 + 3 * k,                    ok: () => true },
-  { id: 'three',  text: (n) => `Hit ${n} Three of a Kind or better`, need: (k) => 3 + Math.floor(k / 3),      ok: () => reelCount() >= 3 },
-  { id: 'reel',   text: (n) => `Buy ${n} new reel${n > 1 ? 's' : ''}`, need: () => 1,                          ok: () => !!nextReel() },
-  { id: 'gild',   text: (n) => `Gild ${n} reel${n > 1 ? 's' : ''}`, need: (k) => 1 + Math.floor(k / 4),       ok: () => state.stats.gilds > 0 || totalLevels() > 40 },
-  { id: 'card',   text: (n) => `Draw ${n} card${n > 1 ? 's' : ''}`, need: (k) => 1 + Math.floor(k / 5),       ok: () => state.album.length > 0 },
-  { id: 'wheel',  text: (n) => `Spin the wheel ${n} times`,        need: (k) => 2 + Math.floor(k / 5),         ok: () => wheelOpen() },
-  { id: 'free',   text: () => 'Trigger free spins',                need: () => 1,                              ok: () => state.stats.freeRounds > 0 },
-];
-const MISSION_REWARDS = [
-  { id: 'coins',  ok: () => true,                        text: () => '90s of income',   give: () => { const v = missionCoins(); state.money += v; return `+${fmt(v)} coins`; } },
-  { id: 'wheel',  ok: () => wheelOpen(),                 text: () => '2 wheel spins',   give: () => { state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 2); return '+2 wheel spins'; } },
-  { id: 'card',   ok: () => state.album.length > 0,      text: () => '½ card draw',     give: () => { addMeterRaw(0.5 * cardNeed()); return 'card meter +50%'; } },
-  { id: 'tokens', ok: () => state.stats.wheelSpins > 0,  text: () => '5 tokens',        give: () => { state.tokens += 5; return '+5 tokens'; } },
-  { id: 'crowns', ok: () => true,                        text: () => '3 crowns',        give: () => { state.crowns += 3; return '+3 crowns'; }, weight: 0.4 },
-];
 
 // Crown shop: convenience and looks. Nothing here is needed to progress.
 const CROWN_SHOP = [
@@ -133,10 +94,8 @@ const CROWN_SHOP = [
   { id: 'turbo',  icon: '🔥', name: 'Turbo 30 min',  desc: 'Income ×2 for 30 minutes',                cost: 20, use: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 1800e3; state.turboCrown = true; return 'Turbo ×2 for 30 minutes'; } },
   { id: 'wheel',  icon: '🎡', name: 'Fill the Tray', desc: 'Your wheel tray fills up to the top',      cost: 12, use: () => { state.wheelSpins = wheelCap(); return 'Wheel tray full'; }, ok: () => wheelOpen() },
   { id: 'draw',   icon: '🃏', name: 'Instant Draw',  desc: 'Draw a card right now',                    cost: 8,  use: () => { addMeterRaw(cardNeed() - state.meter + 1e-9); return 'Card drawn'; }, ok: () => state.album.length > 0 },
-  { id: 'reroll', icon: '🔄', name: 'New Missions',  desc: 'Replace all open missions',                cost: 5,  use: () => { state.missions = []; fillMissions(); return 'New missions'; } },
 ];
 const CROWN_UPGRADES = [
-  { id: 'slot',    icon: '📋', name: 'Mission Board', desc: '+1 mission slot',               cost: (l) => 60 * (l + 1), max: 2 },
   { id: 'night',   icon: '🌙', name: 'Night Owl',     desc: '+3 hours of offline time',      cost: (l) => 50 * (l + 1), max: 4 },
   { id: 'adboost', icon: '📺', name: 'Fan Club',      desc: 'Ads give +25% crowns',          cost: (l) => 80 * (l + 1), max: 4 },
 ];
@@ -149,7 +108,7 @@ const SKINS = [
 ];
 
 // Challenges modify a few costs
-for (const key of ['reelPrice', 'levelBase', 'speedCost', 'luckCost']) {
+for (const key of ['reelPrice', 'levelBase']) {
   const base = CONFIG[key];
   CONFIG[key] = (...a) => base(...a) * (inC('tight') ? 10 : 1) * (key === 'levelBase' && hasC('tight') ? 0.8 : 1);
 }
@@ -157,7 +116,7 @@ for (const key of ['reelPrice', 'levelBase', 'speedCost', 'luckCost']) {
 // Chip ladder: one-time unlocks bought in order, each 10× the last. Resets when you smelt.
 const LADDER = [
   { id: 'choice2',  name: 'Card Choice',     desc: 'Pick from 2 cards on every draw',                         cost: 25 },
-  { id: 'autobuy',  name: 'Mechanic Contract', desc: 'Every run starts with the Mechanic hired, and he works 3× faster', cost: 250 },
+  { id: 'autobuy',  name: 'Mechanic',        desc: 'Hires the Mechanic for every run: each second he buys the cheapest levels and reels for you', cost: 250 },
   { id: 'autogild', name: 'Goldsmith',       desc: 'Reels that hit their cap are gilded automatically',       cost: 2500 },
   { id: 'choice3',  name: 'Wide Choice',     desc: 'Pick from 3 cards on every draw',                         cost: 25000 },
   { id: 'framer',   name: 'Framer',          desc: '+1 frame on every cash-out where you went through the deck', cost: 250000 },
@@ -166,6 +125,8 @@ const LADDER = [
 
 // Chip shop: kept through cash-outs, reset when you smelt
 const CHIP_SHOP = [
+  { id: 'speed',    name: 'Spin Speed',      desc: 'Autospin runs 15% faster per level',                cost: (l) => 2 * Math.pow(2, l), max: 12 },
+  { id: 'luck',     name: 'Lucky Reels',     desc: '+1 luck per level: rare symbols land more often',   cost: (l) => 3 * Math.pow(1.6, l) },
   { id: 'house',    name: 'House Edge',      desc: 'All income ×1.5 per level',                         cost: (l) => 2 * Math.pow(3, l) },
   { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with 100 × 10^level coins',        cost: (l) => 2 * Math.pow(4, l) },
   { id: 'respin',   name: 'Free Respin',     desc: 'Chance of a free extra spin (1 − 0.97^level)',      cost: (l) => 3 * Math.pow(2.5, l) },

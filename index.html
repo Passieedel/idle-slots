@@ -49,21 +49,15 @@
               </div>
               <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">Buy all</button>
               <button id="gild-all" class="btn gold hidden" title="Key G">✨ Gild all</button>
+              <button id="mech-btn" class="btn small hidden" title="The Mechanic buys the cheapest levels and reels every second. Tap to give him a break.">Mechanic: on</button>
             </div>
             <div class="spin-track" title="Next spin"><i id="spin-bar"></i></div>
             <div id="spin-hint" class="spin-hint hidden">Tap SPIN to play!</div>
             <button id="lever" class="lever" title="Pull the lever (Space)"><span class="lever-stick"></span><span class="lever-ball"></span><span class="lever-label">SPIN</span></button>
           </div>
-          <div class="upgrades">
-            <div class="upg"><div class="upg-main"><div class="upg-name">⏱️ Speed <span id="speed-lvl" class="lv"></span></div><div id="speed-desc" class="small muted"></div></div><button id="speed-btn" class="btn buy"></button></div>
-            <div class="upg"><div class="upg-main"><div class="upg-name">🍀 Luck <span id="luck-lvl" class="lv"></span></div><div id="luck-desc" class="small muted"></div></div><button id="luck-btn" class="btn buy"></button></div>
-            <div class="upg hidden" id="mech"><div class="upg-main"><div class="upg-name">🔧 Mechanic</div><div id="mech-desc" class="small muted"></div></div><button id="mech-btn" class="btn buy"></button></div>
-          </div>
-          <div id="modes-box" class="modes-box hidden"><div class="upg-name">Strategy</div><div id="modes" class="smodes"></div><div id="mode-desc" class="small muted"></div></div>
         </div>
         <aside class="side-col">
           <div id="goal" class="goal card"></div>
-          <div class="card" id="missions-card"><h3>Missions <small id="missions-count" class="muted"></small></h3><div id="missions" class="missions"></div></div>
           <div class="card"><h3>Recent spins</h3><div id="spin-log"></div></div>
           <div id="breakdown-box" class="card breakdown-box">
             <button id="breakdown-toggle" class="link-btn">Where does my income come from? ▾</button>
