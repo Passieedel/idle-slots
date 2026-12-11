@@ -71,11 +71,51 @@ const SPRITE = `
 <symbol id="i-prestige" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><ellipse cx="16" cy="24" rx="10" ry="4"/><path d="M6 24 V19 M26 24 V19"/><ellipse cx="16" cy="19" rx="10" ry="4"/><ellipse cx="16" cy="11" rx="7" ry="3"/><path d="M9 11 V8 M23 11 V8"/><ellipse cx="16" cy="8" rx="7" ry="3"/></g></symbol>
 <symbol id="i-shop" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M5 11 L10 17 L16 7 L22 17 L27 11 L25 25 H7Z"/><path d="M8 21 H24"/><circle cx="16" cy="5" r="1.5" fill="currentColor"/></g></symbol>
 <symbol id="i-more" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 9 H26 M6 16.5 H23 M6 24 H25"/></g></symbol>
+<!-- Small ink icons used in text (instead of emoji) -->
+<symbol id="e-chip" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="5.5"/><path d="M16 5 V9 M16 23 V27 M5 16 H9 M23 16 H27"/></g></symbol>
+<symbol id="e-gold" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 24 L8 14 H24 L28 24Z"/><path d="M10 14 L12 9 H20 L22 14"/><path d="M8 19 H12"/></g></symbol>
+<symbol id="e-shard" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 7 H22 L27 13 L16 27 L5 13Z"/><path d="M5 13 H27 M12 7 L16 13 L20 7 M16 13 V26"/></g></symbol>
+<symbol id="e-ticket" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9 H28 V13 A3 3 0 0 0 28 19 V23 H4 V19 A3 3 0 0 0 4 13Z"/><path d="M20 9 V12 M20 15 V17 M20 20 V23"/></g></symbol>
+<symbol id="e-trophy" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5 H22 V12 A6 6 0 0 1 10 12Z"/><path d="M10 7 H5 V9 A4 4 0 0 0 10 13 M22 7 H27 V9 A4 4 0 0 1 22 13"/><path d="M16 18 V23 M11 27 H21 L20 23 H12Z"/></g></symbol>
+<symbol id="e-fire" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 28 C9 28 6 23 7 18 C8 14 11 12 11 7 C14 9 16 12 15 16 C17 14 18 12 18 9 C23 13 26 18 25 22 C24 26 20 28 16 28Z"/><path d="M16 28 C13 28 12 25 13 22 C14 20 16 19 16 17 C18 19 20 22 19 25"/></g></symbol>
+<symbol id="e-gift" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12 H27 V17 H5Z M7 17 V28 H25 V17 M16 12 V28"/><path d="M16 12 C12 4 6 7 9 11 C10 12 13 12 16 12 C19 12 22 12 23 11 C26 7 20 4 16 12Z"/></g></symbol>
+<symbol id="e-letter" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8 H28 V25 H4Z"/><path d="M4 8 L16 18 L28 8"/></g></symbol>
+<symbol id="e-book" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8 C12 5 7 5 4 7 V26 C7 24 12 24 16 27 C20 24 25 24 28 26 V7 C25 5 20 5 16 8Z"/><path d="M16 8 V27"/></g></symbol>
+<symbol id="e-gear" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="4.5"/><path d="M14 4 H18 L19 8 L22 9.5 L25.5 7.5 L28 11 L25 13.5 V18.5 L28 21 L25.5 24.5 L22 22.5 L19 24 L18 28 H14 L13 24 L10 22.5 L6.5 24.5 L4 21 L7 18.5 V13.5 L4 11 L6.5 7.5 L10 9.5 L13 8Z"/></g></symbol>
+<symbol id="e-spark" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3 L18.5 13.5 L29 16 L18.5 18.5 L16 29 L13.5 18.5 L3 16 L13.5 13.5Z"/></g></symbol>
+<symbol id="e-tv" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9 H28 V25 H4Z"/><path d="M11 3 L16 9 L21 3"/><path d="M13 13 L20 17 L13 21Z" fill="currentColor"/></g></symbol>
+<symbol id="e-skull" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4 C9 4 5 8 5 14 C5 18 7 20 9 21 V26 H23 V21 C25 20 27 18 27 14 C27 8 23 4 16 4Z"/><circle cx="11.5" cy="14" r="2.5" fill="currentColor"/><circle cx="20.5" cy="14" r="2.5" fill="currentColor"/><path d="M13 26 V23 M16 26 V23 M19 26 V23"/></g></symbol>
+<symbol id="e-frame" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5 H28 V27 H4Z M8 9 H24 V23 H8Z"/><path d="M8 23 L14 16 L18 20 L21 17 L24 21"/></g></symbol>
+<symbol id="e-scissors" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="23" r="4"/><circle cx="8" cy="9" r="4"/><path d="M11 21 L28 6 M11 11 L28 26"/></g></symbol>
+<symbol id="e-lock" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14 H26 V28 H6Z"/><path d="M10 14 V10 A6 6 0 0 1 22 10 V14"/><path d="M16 19 V23"/></g></symbol>
+<symbol id="e-bolt" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3 L6 18 H15 L13 29 L26 13 H17Z"/></g></symbol>
+<symbol id="e-moon" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4 A12 12 0 1 0 28 22 A10 10 0 0 1 21 4Z"/></g></symbol>
+<symbol id="e-bag" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 9 H21 L19 5 H13Z M11 9 C5 14 4 20 6 25 C7 27 9 28 12 28 H20 C23 28 25 27 26 25 C28 20 27 14 21 9"/><path d="M16 14 V24 M13 17 C13 15 19 15 19 18 C19 21 13 20 13 22 C13 25 19 24 19 22"/></g></symbol>
+<symbol id="e-auto" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M26 12 A11 11 0 0 0 6 11 M6 20 A11 11 0 0 0 26 21"/><path d="M26 5 V12 H19 M6 27 V20 H13"/></g></symbol>
+<symbol id="e-box" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 H28 V27 H4Z M4 11 L8 5 H24 L28 11"/><path d="M12 16 H20"/></g></symbol>
+<symbol id="e-medal" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 L14 13 M22 3 L18 13"/><circle cx="16" cy="20" r="7"/><path d="M16 16 V24"/></g></symbol>
+<symbol id="e-cherry" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="22" r="5"/><circle cx="22" cy="23" r="5"/><path d="M10 17 C12 10 16 6 21 4 M22 18 C20 12 20 8 21 4 L26 6"/></g></symbol>
+<symbol id="e-bell" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22 C9 18 8 10 16 8 C24 10 23 18 24 22Z M5 22 H27"/><circle cx="16" cy="26" r="2"/><path d="M16 5 V8"/></g></symbol>
 </svg>`;
 const SYM_IDS = ['cherry', 'lemon', 'grapes', 'bell', 'star', 'diamond', 'seven', 'wild', 'scatter'];
 const symSvg = (i) => `<svg class="sym" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-${SYM_IDS[i]}"/></svg>`;
 const coinSvg = () => '<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#s-coin"/></svg>';
 const gemSvg = (type, cls = '') => `<svg class="gem-ico ${cls}" viewBox="0 0 64 64" style="color:${GEM_TYPES[type].color}" aria-hidden="true"><use href="#s-gem"/></svg>`;
+// Ink icons instead of emoji: one line-drawn set that matches the print look.
+const INK = {
+  '🟡': 'e-chip', '🪙': 'e-gold', '💠': 'e-shard', '💎': 'e-shard', '🎟️': 'e-ticket', '🎫': 'e-ticket', '🏆': 'e-trophy', '🏅': 'e-medal',
+  '🔥': 'e-fire', '🎁': 'e-gift', '✉️': 'e-letter', '📜': 'e-letter', '📖': 'e-book', '⚙️': 'e-gear', '✨': 'e-spark', '🥂': 'e-spark',
+  '📺': 'e-tv', '☠️': 'e-skull', '🖼️': 'e-frame', '✂️': 'e-scissors', '🔒': 'e-lock', '⚡': 'e-bolt', '🚀': 'e-bolt', '🌙': 'e-moon',
+  '💰': 'e-bag', '💵': 'e-bag', '🤖': 'e-auto', '🔀': 'e-auto', '🌀': 'e-auto', '🗃️': 'e-box', '🫙': 'e-box', '🍒': 'e-cherry', '🔔': 'e-bell',
+  '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more',
+};
+const inkSvg = (id, cls = '') => `<svg class="ink ${cls}" viewBox="0 0 32 32" aria-hidden="true"><use href="#${id}"/></svg>`;
+const EMOJI_RE = /(?:\p{Extended_Pictographic}|[☰])️?(?:‍\p{Extended_Pictographic}️?)*/gu;
+const TYPO = new Set(['★', '✓', '✦', '♥', '♦', '♣', '♠', '©', '®', '™', '↔', '↕']);
+// Swap emoji for ink icons, only in text (never inside tags or attributes)
+function ink(html) {
+  return String(html).split(/(<[^>]*>)/).map((part) => (part[0] === '<' ? part : part.replace(EMOJI_RE, (m) => (TYPO.has(m) ? m : inkSvg(INK[m] || INK[m.replace(/️/g, '')] || 'e-spark'))))).join('');
+}
 const symName = (i) => (i === WILD ? 'Wild' : i === SCATTER ? 'Scatter' : CONFIG.symbols[i].name);
 
 // ---------------------------------------------------------------------------
