@@ -1,0 +1,896 @@
+'use strict';
+// ===========================================================================
+// Game state and rules (no DOM here, except calls into ui.js hooks)
+// ===========================================================================
+function freshRun(s) {
+  const extra = s ? (s.vault.headstart || 0) : 0;
+  const bank = s ? (s.chipShop.bankroll || 0) : 0;
+  return {
+    money: bank > 0 ? 100 * Math.pow(10, bank) : 0,
+    rows: [{ reels: Array(1 + extra).fill(1), gold: Array(1 + extra).fill(0) }],
+    speedLvl: s ? 1 : 0, // the very first run starts on the lever; after a cash-out autospin is on
+    luckLvl: 0,
+    hand: [],             // cards drawn this round through the deck
+    rounds: 0,            // full rounds through the deck this run
+    suitStack: [0, 0, 0, 0],
+    drawsRun: 0,
+    pendingDraws: 0,
+    offer: null,
+    burned: [],
+    burnCount: 0,
+    extraChoice: 0,
+    pitSec: 0,
+    meter: 0,
+    chipBonus: s ? s.chipBonus : 0,
+    runStart: Date.now(),
+  };
+}
+
+function newState() {
+  const s = {
+    chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0,
+    gold: 0, vault: {},
+    shards: 0, sockets: [], gems: [], gemSeq: 0,
+    album: [], framed: {}, frames: 0, cut: [], specOff: {},
+    wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
+    turboUntil: 0, chipBonus: 0,
+    freeSpins: 0, freeMult: 1,
+    challenge: null, challenges: {},
+    stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0 },
+    trophies: {},
+    daily: { last: '', streak: 0 },
+    tabsSeen: {},
+    lastRolls: [],
+    lastSeen: Date.now(),
+    created: Date.now(),
+  };
+  Object.assign(s, freshRun(null));
+  return s;
+}
+
+let settings = Object.assign({ sound: true, volume: 0.5, numbers: 'short', tutorialDone: false, reduceMotion: false }, (() => {
+  try { return JSON.parse(localStorage.getItem(CONFIG.settingsKey)) || {}; } catch (e) { return {}; }
+})());
+function saveSettings() { try { localStorage.setItem(CONFIG.settingsKey, JSON.stringify(settings)); } catch (e) { /* storage unavailable */ } }
+
+let state = load() || newState();
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc', 'UDc', 'DDc', 'TDc', 'QaDc', 'QiDc', 'SxDc', 'SpDc', 'OcDc', 'NoDc', 'Vg'];
+function fmt(n) {
+  if (!isFinite(n)) return '∞';
+  if (n < 0) return '-' + fmt(-n);
+  if (n < 1000) return (n < 10 && n % 1 ? n.toFixed(1) : Math.floor(n)).toString();
+  if (settings.numbers === 'sci' && n >= 1e6) return n.toExponential(2).replace('+', '');
+  if (settings.numbers === 'full' && n < 1e15) return Math.floor(n).toLocaleString('en-US');
+  const tier = Math.floor(Math.log10(n) / 3);
+  if (tier >= SUFFIXES.length) return n.toExponential(2).replace('+', '');
+  const scaled = n / Math.pow(1000, tier);
+  return scaled.toFixed(scaled < 10 ? 2 : scaled < 100 ? 1 : 0) + SUFFIXES[tier];
+}
+const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
+const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
+const lvl = (shop, id) => (shop && shop[id]) || 0;
+const inC = (id) => state.challenge === id;
+const hasC = (id) => !!(state.challenges[id] && state.challenges[id].done);
+const rand = (n) => Math.floor(Math.random() * n);
+
+// ---------------------------------------------------------------------------
+// Reels
+// ---------------------------------------------------------------------------
+const gIndex = (r, c) => r * CONFIG.maxReels + c;
+const reelCount = () => state.rows.reduce((a, row) => a + row.reels.length, 0);
+const autoOn = () => state.speedLvl > 0 && !inC('lever');
+const reelGold = (r, c) => state.rows[r].gold[c] || 0;
+const reelCap = (r, c) => CONFIG.goldCap(reelGold(r, c));
+const canGild = (r, c) => state.rows[r].reels[c] >= reelCap(r, c);
+const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(CONFIG.goldMult, reelGold(r, c));
+const totalLevels = () => state.rows.reduce((a, row) => a + row.reels.reduce((x, l) => x + l, 0), 0);
+const rowCap = () => CONFIG.maxRows + lvl(state.vault, 'payline');
+const maxRows = () => (inC('bandit') ? 1 : rowCap());
+const gildReady = () => state.rows.reduce((a, row, r) => a + row.reels.filter((_, c) => canGild(r, c)).length, 0);
+
+function gild(r, c) {
+  if (!canGild(r, c)) return false;
+  state.rows[r].gold[c] = reelGold(r, c) + 1;
+  state.stats.gilds++;
+  addMeter(CONFIG.goldCardPts * gemMult(r, 'emerald') * (inHand('finch') ? 2 : 1));
+  hook('gild', r, c);
+  return true;
+}
+function gildAll() {
+  let n = 0;
+  state.rows.forEach((row, r) => row.reels.forEach((_, c) => { if (gild(r, c)) n++; }));
+  return n;
+}
+
+function nextReel() {
+  const n = state.rows.length, last = state.rows[n - 1];
+  if (last.reels.length < CONFIG.maxReels) return { r: n - 1, c: last.reels.length };
+  if (n < maxRows()) return { r: n, c: 0 };
+  return null;
+}
+function addReel() {
+  const nr = nextReel();
+  if (nr.c === 0) state.rows.push({ reels: [1], gold: [0] });
+  else { state.rows[nr.r].reels.push(1); state.rows[nr.r].gold.push(0); }
+}
+const nextReelCost = () => { const nr = nextReel(); return nr ? CONFIG.reelPrice(gIndex(nr.r, nr.c)) : Infinity; };
+
+function levelCost(g, level, k) {
+  const gr = CONFIG.levelGrowth;
+  const c0 = CONFIG.levelBase(g) * Math.pow(gr, level - 1);
+  return c0 * (Math.pow(gr, k) - 1) / (gr - 1);
+}
+function levelsToBuy(r, c, mode) {
+  const room = reelCap(r, c) - state.rows[r].reels[c];
+  if (room <= 0) return 0;
+  if (mode !== 'max') return Math.min(mode, room);
+  const gr = CONFIG.levelGrowth;
+  const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].reels[c] - 1);
+  return Math.min(room, Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr))));
+}
+function spend(cost) {
+  if (!(state.money >= cost)) return false;
+  state.money -= cost;
+  return true;
+}
+function buyLevels(r, c, mode) {
+  if (canGild(r, c)) return gild(r, c);
+  const k = levelsToBuy(r, c, mode);
+  if (!k) return false;
+  if (!spend(levelCost(gIndex(r, c), state.rows[r].reels[c], k))) return false;
+  state.rows[r].reels[c] += k;
+  return true;
+}
+function buyReel() {
+  if (!nextReel() || !spend(nextReelCost())) return false;
+  addReel();
+  return true;
+}
+const speedCost = () => CONFIG.speedCost(state.speedLvl);
+function buySpeed() {
+  if (state.speedLvl >= CONFIG.speedMaxLevel || inC('lever')) return false;
+  if (!spend(speedCost())) return false;
+  state.speedLvl++;
+  scheduleSpin();
+  return true;
+}
+function buyLuck() {
+  if (!spend(CONFIG.luckCost(state.luckLvl))) return false;
+  state.luckLvl++;
+  return true;
+}
+// The cheapest useful purchase (level, next reel or speed)
+function cheapestBuy() {
+  let best = null;
+  const consider = (cost, fn) => { if (!best || cost < best.cost) best = { cost, fn }; };
+  state.rows.forEach((row, r) => row.reels.forEach((l, c) => {
+    if (l < reelCap(r, c)) consider(levelCost(gIndex(r, c), l, 1), () => { state.rows[r].reels[c]++; });
+  }));
+  if (nextReel()) consider(nextReelCost(), addReel);
+  if (state.speedLvl < CONFIG.speedMaxLevel && !inC('lever')) consider(speedCost(), () => { state.speedLvl++; scheduleSpin(); });
+  return best;
+}
+function buyCheapest(limit) {
+  let n = 0;
+  while (n < limit) {
+    const b = cheapestBuy();
+    if (!b || state.money < b.cost) break;
+    state.money -= b.cost; b.fn(); n++;
+  }
+  return n;
+}
+
+function buyShop(shopKey, items, currency, id) {
+  const it = items.find((i) => i.id === id);
+  const shop = state[shopKey];
+  const l = lvl(shop, id);
+  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy())) return false;
+  const cost = it.cost(l);
+  if (state[currency] < cost) return false;
+  state[currency] -= cost;
+  shop[id] = l + 1;
+  if (shopKey === 'tokenShop' && id.startsWith('slot_')) buildPocketMap();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cards
+// ---------------------------------------------------------------------------
+const JINX = 100, SPEC = 200;
+const cardSuit = (c) => Math.floor(c / 13);
+const cardRank = (c) => (c % 13) + 2;
+const isJinx = (c) => c >= JINX && c < SPEC;
+const isSpec = (c) => c >= SPEC;
+const isNormal = (c) => c >= 0 && c < 52;
+const specOf = (c) => SPECIALS[c - SPEC];
+const specId = (id) => SPEC + SPECIALS.findIndex((x) => x.id === id);
+const cardLabel = (c) => (isJinx(c) ? '☠️ Jinx' : isSpec(c) ? `${specOf(c).icon} ${specOf(c).name}` : RANKS[c % 13] + SUITS[cardSuit(c)].icon);
+const normalHand = () => state.hand.filter(isNormal);
+const jinxInHand = () => state.hand.filter(isJinx).length;
+const inHand = (id) => state.hand.includes(specId(id));
+const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.vault, 'dealer'));
+const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
+const jinxInDeck = () => Math.max(0, state.rounds - 1) * jinxPerRound();
+const cutSlots = () => 4 * lvl(state.vault, 'scissors');
+const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
+const specsInDeck = () => SPECIALS.map((sp, i) => SPEC + i).filter((c) => specUnlocked(specOf(c)) && !state.specOff[specOf(c).id]);
+function deckIds() {
+  const cut = new Set(state.cut);
+  const ids = [];
+  for (let c = 0; c < 52; c++) if (!cut.has(c)) ids.push(c);
+  ids.push(...specsInDeck());
+  for (let k = 0; k < jinxInDeck(); k++) ids.push(JINX + k);
+  return ids;
+}
+const deckSize = () => deckIds().length;
+function deckLeft() {
+  const held = new Set(state.hand.concat(state.burned));
+  return deckIds().filter((c) => !held.has(c));
+}
+const jinxLeft = () => deckLeft().filter(isJinx).length;
+const burnCost = () => 25 * Math.pow(2, state.burnCount);
+const choiceCount = () => 1 + (hasRung('choice2') ? 1 : 0) + (hasRung('choice3') ? 1 : 0) + (state.extraChoice > 0 ? 1 : 0);
+
+function handSuitSum(suit) {
+  let sum = 0, n = 0;
+  for (const c of state.hand) if (isNormal(c) && cardSuit(c) === suit) { sum += cardRank(c); n++; }
+  return n === 13 ? sum * 2 : sum; // a full suit in hand counts double
+}
+function suitSum(suit) {
+  if (inC('sleeve')) return 0;
+  let framed = 0;
+  for (const [c, n] of Object.entries(state.framed)) if (cardSuit(+c) === suit) framed += cardRank(+c) * n;
+  return handSuitSum(suit) + (state.suitStack[suit] || 0) + framed;
+}
+
+function hasStraight(ranks) {
+  const r = new Set(ranks);
+  if (r.has(14)) r.add(1);
+  for (let top = 14; top >= 5; top--) {
+    let ok = true;
+    for (let k = 0; k < 5; k++) if (!r.has(top - k)) { ok = false; break; }
+    if (ok) return top;
+  }
+  return 0;
+}
+function bestHand(cards) {
+  const H = (id) => HANDS.find((h) => h.id === id);
+  if (!cards.length) return H('high');
+  const bySuit = [[], [], [], []], rankCount = {};
+  for (const c of cards) { bySuit[cardSuit(c)].push(cardRank(c)); rankCount[cardRank(c)] = (rankCount[cardRank(c)] || 0) + 1; }
+  let sf = 0;
+  for (const ranks of bySuit) if (ranks.length >= 5) sf = Math.max(sf, hasStraight(ranks));
+  if (sf === 14) return H('royal');
+  if (sf) return H('sflush');
+  const counts = Object.values(rankCount).sort((a, b) => b - a);
+  if (counts[0] >= 4) return H('four');
+  if (counts[0] >= 3 && counts[1] >= 2) return H('full');
+  if (bySuit.some((s) => s.length >= 5)) return H('flush');
+  if (hasStraight(Object.keys(rankCount).map(Number))) return H('straight');
+  if (counts[0] >= 3) return H('three');
+  if (counts[0] >= 2 && counts[1] >= 2) return H('twopair');
+  if (counts[0] >= 2) return H('pair');
+  return H('high');
+}
+
+function addMeter(pts) { if (pts) addMeterRaw(pts * meterMult()); }
+function addMeterRaw(pts) {
+  state.meter += pts;
+  let guard = 0;
+  while (state.meter >= cardNeed() && guard++ < 60) {
+    state.meter -= cardNeed();
+    state.drawsRun++;
+    state.pendingDraws++;
+  }
+  processDraws();
+}
+const cardScore = (c) => (isJinx(c) ? -1 : isSpec(c) ? 20 : cardRank(c));
+function processDraws() {
+  let guard = 0;
+  while (state.pendingDraws > 0 && !state.offer && guard++ < 60) {
+    const left = deckLeft();
+    if (!left.length) { state.pendingDraws = 0; break; }
+    const k = Math.min(choiceCount(), left.length);
+    const pick = [];
+    while (pick.length < k) pick.push(left.splice(rand(left.length), 1)[0]);
+    state.pendingDraws--;
+    if (state.extraChoice > 0) state.extraChoice--;
+    if (k === 1 || pick.every(isJinx)) takeCard(pick[0]);
+    else if (hasRung('autopick')) takeCard(pick.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)));
+    else { state.offer = pick; state.offerAt = Date.now(); hook('offer'); }
+  }
+}
+function chooseCard(c) {
+  if (!state.offer || !state.offer.includes(c)) return;
+  state.offer = null;
+  takeCard(c);
+  processDraws();
+  hook('offer');
+}
+function takeCard(c) {
+  const before = bestHand(normalHand());
+  state.hand.push(c);
+  if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
+  else if (isSpec(c)) hook('card', { special: true, label: cardLabel(c), text: onSpecialDraw(specOf(c).id) });
+  else {
+    const isNew = !state.album.includes(c);
+    if (isNew) state.album.push(c);
+    const after = bestHand(normalHand());
+    hook('card', { label: cardLabel(c), card: c, isNew, hand: after.mult > before.mult ? after : null });
+  }
+  if (deckLeft().length === 0) {
+    state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
+    const key = inHand('key');
+    state.rounds++;
+    state.hand = [];
+    state.burned = [];
+    state.pitSec = 0;
+    if (key) state.gold += 1;
+    hook('round', { key });
+  }
+}
+function onSpecialDraw(id) {
+  switch (id) {
+    case 'croupier': state.wheelSpins = Math.min(wheelCap() + 2, state.wheelSpins + 2); return '+2 wheel spins';
+    case 'chip': { const v = Math.max(50, incomePerSec() * 60); state.money += v; return `+${fmt(v)} coins`; }
+    case 'generous': state.extraChoice += 3; return 'your next 3 draws offer 1 extra card';
+    case 'tablecash':
+      state.freeMult = state.freeSpins ? Math.max(state.freeMult, 3) : 3;
+      state.freeSpins += 3; scheduleSpin(); return '3 free spins at ×3';
+    default: return SPECIALS.find((x) => x.id === id).desc;
+  }
+}
+const pitBonus = () => (inHand('pitboss') ? Math.min(0.4, 0.02 * Math.floor(state.pitSec / 60)) : 0);
+function burnJinx() {
+  const c = state.hand.find(isJinx);
+  if (c === undefined || state.tokens < burnCost()) return false;
+  state.tokens -= burnCost();
+  state.burnCount++;
+  state.hand.splice(state.hand.indexOf(c), 1);
+  state.burned.push(c);
+  return true;
+}
+function toggleSpecial(id) { state.specOff[id] = !state.specOff[id]; }
+function toggleCut(c) {
+  if (state.cut.includes(c)) { state.cut = state.cut.filter((x) => x !== c); return true; }
+  if (state.cut.length >= cutSlots() || state.hand.includes(c) || deckLeft().length <= 1) return false;
+  state.cut.push(c);
+  return true;
+}
+function frameCard(c) {
+  if (!(state.frames > 0) || !isNormal(c) || !state.album.includes(c)) return false;
+  state.frames--;
+  state.framed[c] = (state.framed[c] || 0) + 1;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Multipliers
+// ---------------------------------------------------------------------------
+// Each income factor with a label, so the UI can explain where income comes from
+function incomeFactors() {
+  const albumPer = CONFIG.albumBonus * (1 + lvl(state.vault, 'album'));
+  const f = [
+    ['House Edge', Math.pow(1.5, lvl(state.chipShop, 'house'))],
+    ['Golden Reels', Math.pow(3, lvl(state.vault, 'golden'))],
+    ['Hearts', 1 + 0.04 * suitSum(0)],
+    [`Poker hand (${bestHand(normalHand()).name})`, inC('sleeve') ? 1 : bestHand(normalHand()).mult],
+    ['Deck rounds', 1 + CONFIG.roundBonus * state.rounds],
+    ['Jinx cards', Math.pow(0.8, jinxInHand())],
+    ['Album', 1 + albumPer * state.album.length],
+    ['Turbo', Date.now() < state.turboUntil ? turboMult() : 1],
+    ['Challenge', inC('house') ? 0.01 : 1],
+    ['Gem traits', 1 + traitSum('coin')],
+    ['Trophies', 1 + trophyBoost('income')],
+    ['Pit Boss', 1 + pitBonus()],
+    ['Golden Day', eventOn('golden') ? 1.5 : 1],
+  ];
+  return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
+}
+const globalMult = () => incomeFactors().reduce((a, [, v]) => a * v, 1);
+
+function spinInterval() {
+  const base = CONFIG.speedInterval(state.speedLvl) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
+  const tempo = 1 / (1 + traitSum('tempo'));
+  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1);
+}
+// Above 2 spins per second the machine spins slower, but every spin counts multiple times
+const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
+const spinDelay = () => spinInterval() * multiK();
+
+function luckPoints(r) {
+  const g = activeGem(r);
+  return state.luckLvl + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck');
+}
+const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
+function rowWeights(r) {
+  const luck = luckFactor(luckPoints(r));
+  const curse = inC('jinx') ? 0.55 : 1;
+  return CONFIG.symbols.map((s, i) => s.weight * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
+}
+function activeGem(r) {
+  const s = state.sockets[r];
+  if (!s || inC('nogems')) return null;
+  return { type: s.type, lvl: FORGE.tiers[s.tier].lvl * (hasC('nogems') ? 1.5 : 1) };
+}
+const traitValue = (g) => TRAITS[g.trait].base * g.q * FORGE.tiers[g.tier].power;
+function traitSum(k) {
+  if (inC('nogems')) return 0;
+  let v = 0;
+  for (const g of state.sockets) if (g && g.trait === k) v += traitValue(g);
+  return v;
+}
+function gemMult(r, type) {
+  const g = activeGem(r);
+  if (!g || g.type !== type) return 1;
+  return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
+}
+const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1);
+
+function chipsOnCashout() {
+  const L = totalLevels();
+  if (L < CONFIG.cashoutMinLevels) return 0;
+  return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
+    * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
+    * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1));
+}
+function challengeChipMult() {
+  let bonus = 0;
+  for (const t of CHALLENGES) { const r = state.challenges[t.id]; if (r) bonus += Math.max(0, r.best - 5) * CHALLENGE_BONUS_PER_DRAW; }
+  return 1 + bonus;
+}
+
+// ---------------------------------------------------------------------------
+// Rolling and scoring
+// ---------------------------------------------------------------------------
+const NSYM = 7, WILD = 7, SCATTER = 8;
+const wildChance = () => CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0);
+const scatterChance = () => CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0);
+function rollSymbol(w) {
+  const total = w.reduce((a, b) => a + b, 0);
+  let x = Math.random() * total;
+  for (let i = 0; i < w.length; i++) { x -= w[i]; if (x < 0) return i; }
+  return w.length - 1;
+}
+function rollReel(w) {
+  const x = Math.random();
+  if (x < wildChance()) return WILD;
+  if (x < wildChance() + scatterChance()) return SCATTER;
+  return rollSymbol(w);
+}
+const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1);
+
+function findRun(syms, len) {
+  const set = new Set(syms);
+  for (let start = NSYM - len; start >= 0; start--) {
+    let ok = true;
+    for (let k = 0; k < len; k++) if (!set.has(start + k)) { ok = false; break; }
+    if (ok) return Array.from({ length: len }, (_, k) => start + k);
+  }
+  return null;
+}
+function evalRow(syms) {
+  if (inC('bare')) return { key: 'none', hit: [] };
+  const counts = {};
+  for (const s of syms) counts[s] = (counts[s] || 0) + 1;
+  const groups = Object.entries(counts).map(([s, c]) => ({ s: +s, c })).sort((a, b) => b.c - a.c || b.s - a.s);
+  const c0 = groups[0] ? groups[0].c : 0, c1 = groups[1] ? groups[1].c : 0;
+  const sameOf = (k) => groups.filter((g) => g.c >= 2).slice(0, k).map((g) => g.s);
+  const cand = [{ key: 'none', hit: [] }];
+  if (c0 === 5) cand.push({ key: groups[0].s === 6 ? 'mega' : 'jackpot', hit: [groups[0].s] });
+  if (c0 >= 4) cand.push({ key: 'four', hit: [groups[0].s] });
+  if (c0 === 3 && c1 === 2) cand.push({ key: 'full', hit: sameOf(2) });
+  if (syms.length === 5) { const run = findRun(syms, 5); if (run) cand.push({ key: 'straight5', hit: run }); }
+  if (syms.length >= 4) { const run = findRun(syms, 4); if (run) cand.push({ key: 'straight4', hit: run }); }
+  if (c0 >= 3) cand.push({ key: 'three', hit: [groups[0].s] });
+  if (c0 >= 2 && c1 >= 2) cand.push({ key: 'twopair', hit: sameOf(2) });
+  if (c0 >= 2) cand.push({ key: 'pair', hit: [groups[0].s] });
+  cand.sort((a, b) => CONFIG.combos[b.key].mult - CONFIG.combos[a.key].mult);
+  return cand[0];
+}
+// Best result for a payline. Scatters don't count; each wild becomes the symbol that pays most.
+function scoreRow(syms) {
+  const reg = syms.filter((x) => x !== SCATTER);
+  const wilds = reg.filter((x) => x === WILD).length;
+  const plain = reg.filter((x) => x !== WILD);
+  const value = (arr) => arr.reduce((a, x) => a + symValue(x), 0);
+  if (!wilds) return { ...evalRow(plain), as: plain, fill: 0 };
+  let best = null;
+  const total = Math.pow(NSYM, wilds);
+  for (let n = 0; n < total; n++) {
+    const fill = []; let k = n;
+    for (let j = 0; j < wilds; j++) { fill.push(k % NSYM); k = Math.floor(k / NSYM); }
+    const arr = plain.concat(fill);
+    const c = evalRow(arr);
+    const score = value(arr) * CONFIG.combos[c.key].mult;
+    if (!best || score > best.score) best = { ...c, as: arr, score, fill: wilds };
+  }
+  best.hit = best.hit.concat([WILD]);
+  return best;
+}
+
+// One spin of the machine. Returns the full result for the UI to animate.
+function resolveSpin(manual = false, k = 1) {
+  const free = state.freeSpins > 0;
+  if (free) { state.freeSpins--; k = 1; }
+  const gm = globalMult() * (free ? state.freeMult : 1) * k;
+  let total = 0, scatters = 0;
+  const lines = state.rows.map((row, r) => {
+    const syms = row.reels.map(() => rollReel(rowWeights(r)));
+    scatters += syms.filter((x) => x === SCATTER).length;
+    const combo = scoreRow(syms);
+    const def = CONFIG.combos[combo.key];
+    const fill = combo.as.slice(combo.as.length - combo.fill);
+    let fi = 0, base = 0;
+    syms.forEach((x, c) => {
+      const v = x === SCATTER ? 0 : x === WILD ? symValue(fill[fi++] ?? 0) : symValue(x);
+      base += v * reelPower(r, c);
+    });
+    const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
+    const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 && hasC('bandit') ? 10 : 1) * (manual && hasC('lever') ? 3 : 1);
+    total += win;
+    if (def.mult >= CONFIG.combos.full.mult && inHand('houserule')) addMeterRaw(0.1 * cardNeed());
+    let shards = 0;
+    if (combo.key === 'jackpot' || combo.key === 'mega') {
+      shards = (combo.key === 'mega' ? 5 : 1) * (eventOn('gem') ? 2 : 1);
+      state.shards += shards;
+      state.stats.jackpots++;
+      state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1);
+    }
+    return { syms, combo, win, shards };
+  });
+  state.money += total;
+  state.stats.spins++;
+  let freeStarted = 0;
+  if (scatters >= 3) {
+    freeStarted = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (scatters - 3);
+    if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.chipShop, 'bonus')) + trophyBoost('free');
+    state.freeSpins += freeStarted;
+    state.stats.freeRounds++;
+    addMeter(CONFIG.freeSpinCardPts);
+  }
+  if (!free) { state.lastRolls.push(total); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
+  return { lines, total, free, k, scatters, freeStarted, manual };
+}
+
+function medianRoll() {
+  const a = [...state.lastRolls].sort((x, y) => x - y);
+  if (!a.length) return 0;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+const incomePerSec = () => (autoOn() ? medianRoll() / (spinDelay() / 1000) : 0);
+const interestRate = () => 0.02 * lvl(state.chipShop, 'interest');
+function interestPerSec() {
+  const rate = interestRate();
+  if (!rate || state.money <= 0) return 0;
+  const cap = Math.max(1, 3600 * incomePerSec());
+  return (rate / 3600) * state.money / (1 + state.money / cap);
+}
+
+// ---------------------------------------------------------------------------
+// Chip ladder, cash-out, challenges, smelting
+// ---------------------------------------------------------------------------
+const hasRung = (id) => LADDER.findIndex((x) => x.id === id) < state.ladder;
+function buyRung() {
+  const it = LADDER[state.ladder];
+  if (!it || state.chips < it.cost) return null;
+  state.chips -= it.cost;
+  state.ladder++;
+  return it;
+}
+function startingCards() {
+  if (!hasC('sleeve') || inC('sleeve')) return [];
+  const all = Array.from({ length: 52 }, (_, i) => i);
+  for (let i = all.length - 1; i > 0; i--) { const j = rand(i + 1); [all[i], all[j]] = [all[j], all[i]]; }
+  return all.slice(0, 5);
+}
+function newRun() {
+  Object.assign(state, freshRun(state));
+  state.chipBonus = 0;
+  state.lastRolls = [];
+  state.hand = startingCards();
+  for (const c of state.hand) if (!state.album.includes(c)) state.album.push(c);
+}
+function collectChips() {
+  const f = chipsOnCashout();
+  if (f > 0) { state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
+  return f;
+}
+function cashOut() {
+  const f = collectChips();
+  if (f <= 0) return null;
+  const frames = state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
+  state.frames += frames;
+  let shards = 0;
+  if (hasC('house')) { state.shards += 1; shards = 1; }
+  state.challenge = null;
+  newRun();
+  return { chips: f, frames, shards };
+}
+
+const challengeUnlocked = (t) => state.stats.cashouts >= (t.unlock.cashouts || 0) && state.stats.smelts >= (t.unlock.smelts || 0);
+function startChallenge(id) {
+  const t = CHALLENGES.find((x) => x.id === id);
+  if (!t || !challengeUnlocked(t) || state.challenge) return false;
+  collectChips();
+  state.challenge = id;
+  if (!state.challenges[id]) state.challenges[id] = { best: 0, done: false };
+  newRun();
+  return true;
+}
+function quitChallenge() {
+  if (!state.challenge) return false;
+  collectChips();
+  state.challenge = null;
+  newRun();
+  return true;
+}
+function trackChallenge() {
+  if (!state.challenge) return;
+  const t = CHALLENGES.find((x) => x.id === state.challenge);
+  const rec = state.challenges[t.id];
+  if (state.drawsRun > rec.best) rec.best = state.drawsRun;
+  if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; hook('challengeDone', t); }
+}
+
+const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
+const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / CONFIG.smeltMinChips)) / Math.log(8))));
+const canSmelt = () => state.chipsThisSmelt >= CONFIG.smeltMinChips && state.gems.length < chestSize();
+function smelt() {
+  if (!canSmelt()) return null;
+  const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
+  const types = Object.keys(GEM_TYPES);
+  const g = newGem(types[rand(types.length)], tier);
+  state.gems.push(g);
+  state.gold += gold;
+  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {}; state.ladder = lvl(state.vault, 'memory');
+  state.framed = {}; state.frames = 0;
+  state.challenges = {}; state.challenge = null;
+  state.stats.smelts++;
+  newRun();
+  return { gold, gem: g };
+}
+
+// ---------------------------------------------------------------------------
+// Gems
+// ---------------------------------------------------------------------------
+function newGem(type, tier = 0) {
+  const keys = Object.keys(TRAITS);
+  return { id: ++state.gemSeq, type, tier, trait: keys[rand(keys.length)], q: +(0.5 + Math.random()).toFixed(2) };
+}
+const gemName = (g) => `${FORGE.tiers[g.tier].name} ${GEM_TYPES[g.type].name}`;
+const findGem = (id) => state.gems.find((g) => g.id === id);
+function cutGem(type) {
+  if (state.shards < FORGE.cutCost || state.gems.length >= chestSize()) return null;
+  state.shards -= FORGE.cutCost;
+  const g = newGem(type);
+  state.gems.push(g);
+  return g;
+}
+function canMerge(ids) {
+  if (ids.length !== FORGE.mergeCount) return false;
+  const gs = ids.map(findGem);
+  if (gs.some((g) => !g)) return false;
+  return gs.every((g) => g.type === gs[0].type && g.tier === gs[0].tier) && gs[0].tier < FORGE.tiers.length - 1;
+}
+function mergeGems(ids) {
+  if (!canMerge(ids)) return null;
+  const gs = ids.map(findGem);
+  const best = gs.reduce((a, g) => (traitValue(g) > traitValue(a) ? g : a));
+  const out = { id: ++state.gemSeq, type: best.type, tier: best.tier + 1, trait: best.trait, q: +Math.min(2, best.q + 0.1).toFixed(2) };
+  state.gems = state.gems.filter((g) => !ids.includes(g.id));
+  state.gems.push(out);
+  return out;
+}
+function autoMerge() {
+  let n = 0;
+  for (let t = 0; t < FORGE.tiers.length - 1; t++) {
+    for (const type of Object.keys(GEM_TYPES)) {
+      const pool = () => state.gems.filter((g) => g.type === type && g.tier === t).sort((a, b) => traitValue(a) - traitValue(b));
+      let p = pool();
+      while (p.length >= FORGE.mergeCount) { mergeGems(p.slice(-FORGE.mergeCount).map((g) => g.id)); n++; p = pool(); }
+    }
+  }
+  return n;
+}
+function breakGem(id) {
+  const g = findGem(id);
+  if (!g) return 0;
+  const back = FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier);
+  state.gems = state.gems.filter((x) => x.id !== id);
+  state.shards += back;
+  return back;
+}
+function socketGem(r, id) {
+  const g = findGem(id);
+  if (!g) return false;
+  const old = state.sockets[r];
+  state.gems = state.gems.filter((x) => x.id !== g.id);
+  if (old) state.gems.push(old);
+  state.sockets[r] = g;
+  return true;
+}
+function unsocket(r) {
+  const old = state.sockets[r];
+  if (!old || state.gems.length >= chestSize()) return false;
+  state.gems.push(old);
+  state.sockets[r] = null;
+  return true;
+}
+function bestGemTier() {
+  let t = 0;
+  for (const g of state.gems.concat(state.sockets)) if (g && g.tier > t) t = g.tier;
+  return Math.max(t, state.stats.bestGemTier || 0);
+}
+
+// ---------------------------------------------------------------------------
+// Prize wheel
+// ---------------------------------------------------------------------------
+const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1);
+const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray');
+const wheelOpen = () => !inC('closed') && (state.rows.length >= 2 || state.stats.cashouts > 0);
+function tickWheel(dt) {
+  if (!wheelOpen()) return;
+  if (state.wheelSpins >= wheelCap()) { state.wheelTimer = 0; return; }
+  state.wheelTimer += dt;
+  const need = wheelSecs();
+  while (state.wheelTimer >= need && state.wheelSpins < wheelCap()) { state.wheelTimer -= need; state.wheelSpins++; }
+}
+function pockets() {
+  const p = {};
+  let used = 0;
+  for (const z of PRIZES) if (z.id !== 'coins') { p[z.id] = z.base + lvl(state.tokenShop, 'slot_' + z.id); used += p[z.id]; }
+  p.coins = 36 - used;
+  return p;
+}
+let pocketMap = [];
+function buildPocketMap() {
+  const p = pockets(), list = [], left = Object.assign({}, p);
+  for (let i = 0; i < 36; i++) {
+    let best = null, bestScore = -1;
+    for (const z of PRIZES) {
+      if (!left[z.id]) continue;
+      const score = left[z.id] / p[z.id] + (list[list.length - 1] === z.id ? -1 : 0);
+      if (score > bestScore) { bestScore = score; best = z.id; }
+    }
+    list.push(best); left[best]--;
+  }
+  pocketMap = [null, ...list];
+}
+const wheelMult = () => Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
+const prizeStrength = (id) => Math.pow(1.5, lvl(state.tokenShop, 'power_' + id)) * wheelMult();
+const turboMult = () => 2 + 0.5 * lvl(state.tokenShop, 'power_turbo');
+const spinsPerTurn = () => 1 + lvl(state.tokenShop, 'multi');
+function grantPrize(id, n) {
+  const s = prizeStrength(id) * Math.pow(n, CONFIG.wheelMultiPower);
+  switch (id) {
+    case 'coins': { const v = Math.max(25, incomePerSec()) * 45 * s; state.money += v; return `+${fmt(v)} coins`; }
+    case 'card': {
+      const before = state.drawsRun;
+      addMeterRaw(cardNeed(before) * 0.2 * s);
+      const got = state.drawsRun - before;
+      return `card meter +${Math.round(20 * s)}%` + (got ? ` (${got} draw${got > 1 ? 's' : ''})` : '');
+    }
+    case 'tokens': { const v = Math.max(1, Math.floor(3 * s)); state.tokens += v; return `+${fmt(v)} tokens`; }
+    case 'turbo': {
+      const secs = 30 * Math.min(s, 20);
+      state.turboUntil = Math.min(Math.max(Date.now(), state.turboUntil) + secs * 1000, Date.now() + 15 * 60 * 1000);
+      return `turbo ×${turboMult().toFixed(1)} for ${Math.round(secs)}s`;
+    }
+    case 'chips': { const b = 0.05 * Math.min(s, 20); state.chipBonus += b; return `+${Math.round(b * 100)}% chips on your next cash-out`; }
+    default: return '';
+  }
+}
+// Spin the wheel: picks a pocket, grants its prize, returns details for the animation
+function spinWheel() {
+  if (!wheelOpen() || state.wheelSpins < 1) return null;
+  const n = Math.min(spinsPerTurn(), state.wheelSpins);
+  state.wheelSpins -= n;
+  state.stats.wheelSpins += n;
+  const number = rand(37);
+  let text, prize;
+  if (number === 0) { state.shards += n; text = `+${n} gem shard${n > 1 ? 's' : ''}`; prize = null; }
+  else { prize = PRIZES.find((z) => z.id === pocketMap[number]); text = grantPrize(prize.id, n); }
+  return { number, prize, text, n };
+}
+
+// ---------------------------------------------------------------------------
+// Trophies, daily, events
+// ---------------------------------------------------------------------------
+function trophyBoost(type) {
+  let v = 0;
+  for (const a of TROPHIES) if (a.boost === type) v += (state.trophies[a.id] || 0) * a.per;
+  return v;
+}
+function checkTrophies() {
+  const st = state.stats;
+  if (state.money > st.bestMoney) st.bestMoney = state.money;
+  const L = totalLevels(); if (L > st.bestLevels) st.bestLevels = L;
+  st.bestGemTier = bestGemTier();
+  for (const a of TROPHIES) {
+    const have = state.trophies[a.id] || 0;
+    let n = have;
+    while (n < a.tiers.length && a.val() >= a.tiers[n]) n++;
+    if (n > have) { state.trophies[a.id] = n; hook('trophy', a, n, have); }
+  }
+}
+const trophyTotal = () => TROPHIES.reduce((s, a) => s + (state.trophies[a.id] || 0), 0);
+const trophyMax = () => TROPHIES.reduce((s, a) => s + a.tiers.length, 0);
+
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayNumber = (d = new Date()) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+function eventsOn(d = new Date()) {
+  const ev = [EVENTS[dayNumber(d) % EVENTS.length]];
+  if (d.getDay() === 0 || d.getDay() === 6) ev.push(WEEKEND_EVENT);
+  return ev;
+}
+let evCache = { key: '', ids: new Set() };
+function eventOn(id) {
+  const k = dayKey();
+  if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsOn().map((e) => e.id)) };
+  return evCache.ids.has(id);
+}
+const dailyReady = () => state.daily.last !== dayKey();
+function dailyStreakDay() {
+  const yesterday = dayKey(new Date(Date.now() - 86400000));
+  return state.daily.last === yesterday ? state.daily.streak % DAILY.length : 0;
+}
+function claimDaily() {
+  if (!dailyReady()) return null;
+  const i = dailyStreakDay();
+  DAILY[i].give();
+  state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
+  state.daily.last = dayKey();
+  return { day: i, reward: DAILY[i] };
+}
+
+// ---------------------------------------------------------------------------
+// Save, load, offline
+// ---------------------------------------------------------------------------
+function save() {
+  state.lastSeen = Date.now();
+  try { localStorage.setItem(CONFIG.saveKey, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
+}
+function load(raw) {
+  try {
+    if (raw === undefined) raw = localStorage.getItem(CONFIG.saveKey);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.rows) || !data.stats || !data.rows[0] || !Array.isArray(data.rows[0].reels)) return null;
+    const base = newState();
+    const s = Object.assign(base, data);
+    s.stats = Object.assign(newState().stats, data.stats);
+    for (const row of s.rows) { row.gold = row.gold || []; while (row.gold.length < row.reels.length) row.gold.push(0); }
+    return s;
+  } catch (e) { return null; }
+}
+const exportSave = () => { save(); return btoa(unescape(encodeURIComponent(JSON.stringify(state)))); };
+function importSave(code) {
+  let raw;
+  try { raw = decodeURIComponent(escape(atob(code.trim()))); } catch (e) { return false; }
+  const s = load(raw);
+  if (!s) return false;
+  state = s;
+  return true;
+}
+function applyOffline() {
+  const maxSecs = (CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night')) * 3600;
+  const away = (Date.now() - state.lastSeen) / 1000;
+  const secs = Math.min(maxSecs, away);
+  if (secs < 30) return null;
+  const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
+  const earned = spins * medianRoll();
+  state.money += earned;
+  const before = state.wheelSpins;
+  tickWheel(secs);
+  return { secs, away, capped: away > maxSecs, earned, spins, wheel: state.wheelSpins - before, maxSecs };
+}
+
+// The UI registers handlers for game events (gild, card, round, offer, trophy, challengeDone)
+const hooks = {};
+function hook(name, ...a) { if (hooks[name]) hooks[name](...a); }

@@ -1,0 +1,279 @@
+'use strict';
+// ===========================================================================
+// Idle Slots — all game data and balance numbers live in this file.
+// ===========================================================================
+const CONFIG = {
+  saveKey: 'idle-slots-save-v3',
+  settingsKey: 'idle-slots-settings-v3',
+  maxRows: 5,
+  maxReels: 5,
+
+  // Symbols from common to rare. The order also defines straights.
+  symbols: [
+    { id: 'cherry',  name: 'Cherry',  value: 1,  weight: 30 },
+    { id: 'lemon',   name: 'Lemon',   value: 2,  weight: 24 },
+    { id: 'grapes',  name: 'Grapes',  value: 3,  weight: 18 },
+    { id: 'bell',    name: 'Bell',    value: 5,  weight: 12 },
+    { id: 'star',    name: 'Star',    value: 8,  weight: 8 },
+    { id: 'diamond', name: 'Diamond', value: 15, weight: 5 },
+    { id: 'seven',   name: 'Seven',   value: 30, weight: 3 },
+  ],
+  // Special symbols roll independently of luck.
+  wildChance: (l) => 0.01 + 0.005 * l,    // Wild counts as whatever makes the best combo
+  scatterChance: (l) => 0.02 + 0.005 * l, // 3+ scatters in one spin (all lines) start free spins
+  freeSpinsBase: 5,
+  freeSpinsPerExtra: 3,
+  freeSpinMult: (l) => 3 + 0.5 * l,
+  freeSpinInterval: 520,
+  freeSpinCardPts: 5,
+
+  // Combos per payline: mult = payout multiplier
+  combos: {
+    none:     { name: '',                mult: 1 },
+    pair:     { name: 'Pair',            mult: 2 },
+    twopair:  { name: 'Two Pair',        mult: 4 },
+    three:    { name: 'Three of a Kind', mult: 6 },
+    straight4:{ name: 'Small Straight',  mult: 8 },
+    straight5:{ name: 'Big Straight',    mult: 20 },
+    full:     { name: 'Full House',      mult: 30 },
+    four:     { name: 'Four of a Kind',  mult: 77 },
+    jackpot:  { name: 'JACKPOT',         mult: 777 },
+    mega:     { name: 'MEGA JACKPOT',    mult: 7777 },
+  },
+
+  // Reels. g = reel number across all paylines (0 = first reel). Reels are bought in order;
+  // the first reel of a new payline costs extra.
+  reelPrice: (g) => (g === 0 ? 0 : 10 * Math.pow(6, g) * (g % 5 === 0 ? 3 : 1)),
+  reelValue: (g) => Math.pow(2.5, g),
+  levelBase: (g) => 20 * Math.pow(7, g),
+  levelGrowth: 1.12,
+  // Gilding: a reel at its level cap can be gilded: ×2 power, card points, and the cap rises by 75.
+  goldCap: (n) => 75 * (n + 1),
+  goldMult: 2,
+  goldCardPts: 10,
+
+  // Speed: level 0 = pull the lever yourself; level 1 turns on autospin.
+  speedCost: (l) => (l === 0 ? 20 : 60 * Math.pow(4, l - 1)),
+  speedInterval: (l) => 1600 * Math.pow(0.9, Math.max(0, l - 1)),
+  speedMaxLevel: 16,
+  minInterval: 200,
+  luckCost: (l) => 200 * Math.pow(2.8, l),
+  luckDecay: 0.96, // luck = 1 + 2 × (1 − 0.96^points)
+
+  // Cash out (prestige 1) for chips
+  cashoutMinLevels: 250,
+  chipsFor: (levels) => Math.floor(levels / 5),
+  // Smelt (prestige 2) for gold and a forged gem
+  smeltMinChips: 4000,
+  goldFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
+
+  // Cards
+  cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
+  albumBonus: 0.005,
+  roundBonus: 0.25,
+
+  // Prize wheel
+  wheelEvery: 60,
+  wheelCap: 10,
+  wheelMultiPower: 0.85,
+
+  offlineBaseHours: 6,
+};
+
+// Challenges modify a few costs
+for (const key of ['reelPrice', 'levelBase', 'speedCost', 'luckCost']) {
+  const base = CONFIG[key];
+  CONFIG[key] = (...a) => base(...a) * (inC('tight') ? 10 : 1) * (key === 'levelBase' && hasC('tight') ? 0.8 : 1);
+}
+
+// Chip ladder: one-time unlocks bought in order. Resets when you smelt.
+const LADDER = [
+  { id: 'choice2',  name: 'Card Choice',     desc: 'Pick from 2 cards on every draw',                         cost: 10 },
+  { id: 'autobuy',  name: 'Mechanic',        desc: 'Automatically buys the cheapest level, reel or speed',    cost: 30 },
+  { id: 'autogild', name: 'Goldsmith',       desc: 'Reels that hit their cap are gilded automatically',       cost: 120 },
+  { id: 'choice3',  name: 'Wide Choice',     desc: 'Pick from 3 cards on every draw',                         cost: 1500 },
+  { id: 'framer',   name: 'Framer',          desc: '+1 frame on every cash-out where you went through the deck', cost: 40000 },
+  { id: 'autopick', name: 'Card Reader',     desc: 'Instantly picks the best card from every offer',          cost: 320000 },
+];
+
+// Chip shop: kept through cash-outs, reset when you smelt
+const CHIP_SHOP = [
+  { id: 'house',    name: 'House Edge',      desc: 'All income ×1.5 per level',                         cost: (l) => 2 * Math.pow(3, l) },
+  { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with 100 × 10^level coins',        cost: (l) => 2 * Math.pow(4, l) },
+  { id: 'respin',   name: 'Free Respin',     desc: 'Chance of a free extra spin (1 − 0.97^level)',      cost: (l) => 3 * Math.pow(2.5, l) },
+  { id: 'shuffler', name: 'Card Shuffler',   desc: 'Card meter fills ×1.25 faster per level',           cost: (l) => 5 * Math.pow(3, l) },
+  { id: 'table',    name: 'Wheel Regular',   desc: 'Wheel spins arrive 10% faster per level',           cost: (l) => 5 * Math.pow(3, l) },
+  { id: 'night',    name: 'Night Shift',     desc: '+2 hours of offline time per level',                cost: (l) => 4 * Math.pow(2, l) },
+  { id: 'press',    name: 'Chip Press',      desc: 'Chips from cash-outs ×1.2 per level',               cost: (l) => 10 * Math.pow(5, l) },
+  { id: 'wild',     name: 'Wild Deck',       desc: 'Wild chance +0.5% per reel per level',              cost: (l) => 4 * Math.pow(3, l), max: 6 },
+  { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 4 * Math.pow(3, l), max: 6 },
+  { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 6 * Math.pow(3, l) },
+  { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 6 * Math.pow(4, l), max: 5 },
+  { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 8 * Math.pow(6, l), max: 2 },
+];
+
+// Vault: bought with gold, kept forever
+const VAULT_SHOP = [
+  { id: 'golden',   name: 'Golden Reels',    desc: 'All income ×3 per level',                           cost: (l) => 1 * Math.pow(2, l) },
+  { id: 'magnet',   name: 'Chip Magnet',     desc: 'Chips from cash-outs ×1.5 per level',               cost: (l) => 2 * Math.pow(2, l) },
+  { id: 'payline',  name: 'Extra Payline',   desc: '+1 payline on your machine per level',              cost: (l) => 5 * Math.pow(4, l), max: 2 },
+  { id: 'headstart',name: 'Head Start',      desc: 'Start every run with an extra reel on payline 1',   cost: (l) => 3 * Math.pow(3, l), max: 4 },
+  { id: 'album',    name: 'Golden Album',    desc: 'Album bonus +0.5% extra per card per level',        cost: (l) => 2 * Math.pow(2.5, l) },
+  { id: 'dealer',   name: 'Smooth Dealer',   desc: 'Card draws cost 15% fewer points per level',        cost: (l) => 2 * Math.pow(2, l), max: 5 },
+  { id: 'scissors', name: 'Card Scissors',   desc: 'Cut 4 number cards per level out of your deck',     cost: (l) => 2 * Math.pow(2, l), max: 6 },
+  { id: 'memory',   name: 'Ladder Memory',   desc: 'After smelting, the first ladder rungs stay unlocked (1 per level)', cost: (l) => 4 * Math.pow(3, l), max: 3 },
+  { id: 'royal',    name: 'Royal Croupier',  desc: 'All wheel prizes ×2 per level',                     cost: (l) => 1 * Math.pow(2, l) },
+  { id: 'chest',    name: 'Bigger Chest',    desc: '+6 gem chest slots per level',                      cost: (l) => 2 * Math.pow(2, l), max: 5 },
+];
+
+// Gems: socket one per payline
+const GEM_TYPES = {
+  ruby:     { icon: 'ruby',     name: 'Ruby',     color: '#ff4d6d', desc: (l) => `line payout ×${1 + l}` },
+  sapphire: { icon: 'sapphire', name: 'Sapphire', color: '#4d8dff', desc: (l) => `+${3 * l} luck on this line` },
+  emerald:  { icon: 'emerald',  name: 'Emerald',  color: '#2ed47a', desc: (l) => `card points from this line ×${(1 + 0.5 * l).toFixed(1)}` },
+};
+const FORGE = {
+  cutCost: 2,
+  mergeCount: 3,
+  chestBase: 12,
+  breakRefund: 1,
+  tiers: [
+    { name: 'Rough',     lvl: 1,  power: 1,   color: '#9aa5a0' },
+    { name: 'Cut',       lvl: 3,  power: 2.5, color: '#5dade2' },
+    { name: 'Brilliant', lvl: 7,  power: 6,   color: '#c08bff' },
+    { name: 'Royal',     lvl: 15, power: 15,  color: '#f5b041' },
+    { name: 'Legendary', lvl: 30, power: 40,  color: '#ff5fa2' },
+  ],
+};
+const TRAITS = {
+  coin:  { name: 'Coin Shower',  base: 0.10, desc: (v) => `income +${pct(v)}` },
+  card:  { name: 'Card Shark',   base: 0.10, desc: (v) => `card points +${pct(v)}` },
+  wheel: { name: 'Wheel Favor',  base: 0.10, desc: (v) => `wheel prizes +${pct(v)}` },
+  chip:  { name: 'High Roller',  base: 0.05, desc: (v) => `chips on cash-out +${pct(v)}` },
+  tempo: { name: 'Quick Hands',  base: 0.02, desc: (v) => `spins ${pct(v)} faster` },
+};
+
+// Challenges: a run with a handicap. Score = card draws in that run.
+const CHALLENGES = [
+  { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 1 }, goal: 12, reward: 'All combo multipliers ×1.5 forever' },
+  { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { cashouts: 2 }, goal: 20, reward: 'All wheel prizes ×2 forever' },
+  { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { cashouts: 3 }, goal: 10, reward: 'Payline 1 earns ×10 forever' },
+  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 20, reward: 'Every run starts with 5 random cards' },
+  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 15, reward: 'Levels cost 20% less forever' },
+  { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { cashouts: 12 }, goal: 15, reward: 'Lever pulls earn ×3 forever' },
+  { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, goal: 20, reward: 'Every cash-out gives 1 gem shard' },
+  { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { smelts: 2 }, goal: 20, reward: '+10 luck on all paylines' },
+  { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { cashouts: 20 }, goal: 15, reward: 'The machine spins 15% faster forever' },
+  { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3 }, goal: 20, reward: 'All gem effects ×1.5 forever' },
+];
+const CHALLENGE_BONUS_PER_DRAW = 0.01;
+
+// Trophies: milestones in tiers; every tier gives a small permanent boost
+const TROPHY_BOOSTS = {
+  income: (v) => `income +${Math.round(v * 100)}%`,
+  chips:  (v) => `chips +${Math.round(v * 100)}%`,
+  card:   (v) => `card points +${Math.round(v * 100)}%`,
+  wheel:  (v) => `wheel prizes +${Math.round(v * 100)}%`,
+  luck:   (v) => `+${v} luck`,
+  free:   (v) => `free spins +${v}× payout`,
+};
+const TROPHIES = [
+  { id: 'spins',    name: 'Spinner',      what: 'spins',                 val: () => state.stats.spins,            tiers: [100, 1e3, 1e4, 1e5, 1e6], boost: 'income', per: 0.02 },
+  { id: 'money',    name: 'Millionaire',  what: 'coins at once',         val: () => state.stats.bestMoney || 0,   tiers: [1e6, 1e12, 1e18, 1e24, 1e30], boost: 'income', per: 0.02 },
+  { id: 'levels',   name: 'Climber',      what: 'levels in one run',     val: () => state.stats.bestLevels || 0,  tiers: [100, 250, 500, 1000, 2500], boost: 'income', per: 0.03 },
+  { id: 'jackpot',  name: 'Lucky Duck',   what: 'jackpots',              val: () => state.stats.jackpots,         tiers: [1, 10, 50, 250, 1000], boost: 'luck', per: 1 },
+  { id: 'album',    name: 'Collector',    what: 'cards in your album',   val: () => state.album.length,           tiers: [13, 26, 39, 52], boost: 'card', per: 0.05 },
+  { id: 'wheel',    name: 'Regular',      what: 'wheel spins',           val: () => state.stats.wheelSpins || 0,  tiers: [10, 100, 1000, 1e4], boost: 'wheel', per: 0.05 },
+  { id: 'free',     name: 'Bonus Hunter', what: 'free-spin rounds',      val: () => state.stats.freeRounds || 0,  tiers: [1, 10, 100, 500], boost: 'free', per: 0.25 },
+  { id: 'cashout',  name: 'Cashier',      what: 'cash-outs',             val: () => state.stats.cashouts,         tiers: [1, 5, 25, 100, 500], boost: 'chips', per: 0.03 },
+  { id: 'smelt',    name: 'Smelter',      what: 'smelts',                val: () => state.stats.smelts,           tiers: [1, 3, 10, 25], boost: 'chips', per: 0.05 },
+  { id: 'smith',    name: 'Master Smith', what: 'best gem tier (1 = Cut … 4 = Legendary)', val: () => bestGemTier(), tiers: [1, 2, 3, 4], boost: 'income', per: 0.03 },
+  { id: 'contender',name: 'Contender',    what: 'challenges beaten',     val: () => Object.values(state.challenges).filter((t) => t.done).length, tiers: [1, 3, 6, 10], boost: 'chips', per: 0.04 },
+];
+
+// Daily bonus: a 7-day streak that resets when you skip a day
+const DAILY = [
+  { icon: '🎡', text: '3 wheel spins',                 give: () => { state.wheelSpins = Math.min(wheelCap() + 3, state.wheelSpins + 3); } },
+  { icon: '💠', text: '2 gem shards',                  give: () => { state.shards += 2; } },
+  { icon: '🎟️', text: '25 wheel tokens',               give: () => { state.tokens += 25; } },
+  { icon: '⚡', text: '15 minutes of turbo',           give: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 15 * 60 * 1000; } },
+  { icon: '🟡', text: '+25% chips on your next cash-out', give: () => { state.chipBonus += 0.25; } },
+  { icon: '💠', text: '5 gem shards',                  give: () => { state.shards += 5; } },
+  { icon: '🎰', text: '10 free spins (×5) and 1 gold', give: () => { state.freeSpins += 10; state.freeMult = Math.max(state.freeMult, 5); state.gold += 1; scheduleSpin(); } },
+];
+
+// Daily events: one per day by date, plus one on weekends
+const EVENTS = [
+  { id: 'cherry', icon: '🍒', name: 'Cherry Festival', desc: 'Cherries are worth 5×' },
+  { id: 'wild',   icon: '🃏', name: 'Wild Day',        desc: 'Double wild chance' },
+  { id: 'scatter',icon: '🎟️', name: 'Lottery Day',     desc: 'Double scatter chance' },
+  { id: 'wheel',  icon: '🎡', name: 'Wheel Day',       desc: 'Wheel spins arrive 2× as fast' },
+  { id: 'card',   icon: '🎴', name: 'Card Night',      desc: 'Card points ×2' },
+  { id: 'gem',    icon: '💠', name: 'Gem Hunt',        desc: 'Jackpots give 2× gem shards' },
+  { id: 'golden', icon: '✨', name: 'Golden Day',      desc: 'All income ×1.5' },
+];
+const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casino Weekend', desc: 'Wheel prizes ×2 and +20% chips on cash-out' };
+
+// Special casino cards: join your deck once unlocked
+const SPECIALS = [
+  { id: 'croupier', icon: '🎩', name: 'Croupier',        desc: 'On draw: +2 wheel spins',                          unlock: { stat: 'cashouts', n: 1, what: 'cash-out' } },
+  { id: 'chip',     icon: '🪙', name: 'Lucky Chip',      desc: 'On draw: coins worth 60 seconds of income',        unlock: { stat: 'cashouts', n: 2, what: 'cash-outs' } },
+  { id: 'seven',    icon: '7️⃣', name: 'Seven Hunter',    desc: 'In hand: Sevens are worth 3×',                     unlock: { stat: 'jackpots', n: 3, what: 'jackpots' } },
+  { id: 'finch',    icon: '🐦', name: 'Goldfinch',       desc: 'In hand: gilding gives 2× card points',            unlock: { stat: 'gilds', n: 25, what: 'gilds' } },
+  { id: 'pitboss',  icon: '🕴️', name: 'Pit Boss',        desc: 'Each minute in hand: +2% income, up to +40%',      unlock: { stat: 'cashouts', n: 5, what: 'cash-outs' } },
+  { id: 'houserule',icon: '🏠', name: 'House Rule',      desc: 'On Full House or better: card meter +10% of a draw', unlock: { stat: 'cashouts', n: 8, what: 'cash-outs' } },
+  { id: 'wildcard', icon: '🤡', name: 'Wildcard',        desc: 'In hand: wild chance +1% per reel',                unlock: { stat: 'freeRounds', n: 3, what: 'free-spin rounds' } },
+  { id: 'ticket',   icon: '🎫', name: 'Ticket King',     desc: 'In hand: scatter chance +1% per reel',             unlock: { stat: 'freeRounds', n: 10, what: 'free-spin rounds' } },
+  { id: 'stack',    icon: '🟡', name: 'Chip Stack',      desc: 'In hand: chips on cash-out +15%',                  unlock: { stat: 'cashouts', n: 12, what: 'cash-outs' } },
+  { id: 'generous', icon: '🤲', name: 'Generous Dealer', desc: 'On draw: your next 3 draws offer 1 extra card',    unlock: { stat: 'cashouts', n: 20, what: 'cash-outs' } },
+  { id: 'key',      icon: '🗝️', name: 'Vault Key',       desc: 'Finish a round through the deck with this in hand: +1 gold', unlock: { stat: 'smelts', n: 1, what: 'smelt' } },
+  { id: 'tablecash',icon: '🎰', name: 'Table Money',     desc: 'On draw: 3 free spins at ×3',                      unlock: { stat: 'smelts', n: 2, what: 'smelts' } },
+];
+
+const SUITS = [
+  { icon: '♥', name: 'Hearts',   red: true,  desc: 'income +4% per card value' },
+  { icon: '♦', name: 'Diamonds', red: true,  desc: '+0.1 luck per card value' },
+  { icon: '♣', name: 'Clubs',    red: false, desc: 'spins 1% faster per card value' },
+  { icon: '♠', name: 'Spades',   red: false, desc: 'card meter +3% per card value' },
+];
+const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const HANDS = [
+  { id: 'high',     name: 'High Card',       mult: 1 },
+  { id: 'pair',     name: 'Pair',            mult: 1.1 },
+  { id: 'twopair',  name: 'Two Pair',        mult: 1.25 },
+  { id: 'three',    name: 'Three of a Kind', mult: 1.5 },
+  { id: 'straight', name: 'Straight',        mult: 2 },
+  { id: 'flush',    name: 'Flush',           mult: 2.5 },
+  { id: 'full',     name: 'Full House',      mult: 3 },
+  { id: 'four',     name: 'Four of a Kind',  mult: 4 },
+  { id: 'sflush',   name: 'Straight Flush',  mult: 6 },
+  { id: 'royal',    name: 'Royal Flush',     mult: 8 },
+];
+
+// Prize wheel: 36 numbered pockets shared by these prizes; 0 always gives a gem shard
+const WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const PRIZES = [
+  { id: 'coins',  icon: '💰', name: 'Coins',       color: '#e0a526', base: 12, desc: (s) => `${fmt(45 * s)} seconds of income` },
+  { id: 'card',   icon: '🎴', name: 'Card Points', color: '#3d7bff', base: 8,  desc: (s) => `${Math.round(20 * s)}% of a card draw` },
+  { id: 'tokens', icon: '🎟️', name: 'Tokens',      color: '#a35cff', base: 8,  desc: (s) => `${fmt(Math.floor(3 * s))} tokens` },
+  { id: 'turbo',  icon: '🔥', name: 'Turbo',       color: '#ff7a1a', base: 4,  desc: (s) => `income ×${turboMult().toFixed(1)} for ${Math.round(30 * Math.min(s, 20))}s` },
+  { id: 'chips',  icon: '🟡', name: 'Chip Bonus',  color: '#1fbf75', base: 4,  desc: (s) => `+${(5 * Math.min(s, 20)).toFixed(0)}% chips on your next cash-out` },
+];
+const MIN_COIN_POCKETS = 4;
+// Token shop: wheel upgrades
+const TOKEN_SHOP = [
+  ...PRIZES.filter((p) => p.id !== 'coins').map((p) => ({
+    id: 'slot_' + p.id, name: `${p.icon} More ${p.name}`, desc: '+1 pocket on the wheel (taken from Coins)',
+    cost: (l) => 3 * Math.pow(1.8, l), canBuy: () => pockets().coins > MIN_COIN_POCKETS,
+  })),
+  ...PRIZES.map((p) => ({
+    id: 'power_' + p.id, name: `${p.icon} Stronger ${p.name}`, desc: 'This prize ×1.5 per level',
+    cost: (l) => 4 * Math.pow(2, l),
+  })),
+  { id: 'multi', name: '🎡 Multi-spin', desc: 'Use one extra spin per turn (prize × n^0.85)', cost: (l) => 10 * Math.pow(3, l), max: 9 },
+  { id: 'tray',  name: '🗃️ Bigger Tray', desc: '+5 stored wheel spins',              cost: (l) => 8 * Math.pow(2.5, l), max: 8 },
+  { id: 'auto',  name: '🤖 Table Croupier', desc: 'Spins the wheel for you whenever spins are ready', cost: () => 25, max: 1 },
+];
+
+// Shop prices are always whole numbers
+for (const shop of [CHIP_SHOP, VAULT_SHOP, TOKEN_SHOP]) for (const it of shop) { const f = it.cost; it.cost = (l) => Math.ceil(f(l) - 1e-9); }
