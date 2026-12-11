@@ -118,8 +118,9 @@ function tabAlert(id) {
 function cashoutWorthIt() {
   const f = chipsOnCashout();
   if (f <= 0) return false;
-  const rung = LADDER[state.ladder];
-  return state.stats.cashouts === 0 ? state.stats.gilds > 0 : f >= state.chips || (rung && state.chips < rung.cost && state.chips + f >= rung.cost);
+  const rc = rungCost(state.ladder), b = runBonusNow();
+  if (state.stats.cashouts === 0) return state.stats.gilds > 0;
+  return (state.chips < rc && state.chips + f >= rc) || (b >= CONFIG.runBonusMax && f >= state.chips / 4) || (b >= 2 && f >= state.chips);
 }
 function updateTabs() {
   state.tabsNew = state.tabsNew || {};
@@ -362,8 +363,8 @@ function nextGoal() {
     return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Chips buy permanent upgrades and unlock new systems on the chip ladder. Your next run will be much faster.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
   }
   const rung = LADDER[state.ladder];
-  if (rung && state.ladder < 3) {
-    return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rung.cost)} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rung.cost, cta: state.chips >= rung.cost ? 'Open ladder' : null, act: () => switchTab('cashout') };
+  if (rung && state.chips + chipsOnCashout() >= rungCost(state.ladder) * 0.5) {
+    return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rungCost(state.ladder))} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rungCost(state.ladder), cta: state.chips >= rungCost(state.ladder) ? 'Open ladder' : null, act: () => switchTab('cashout') };
   }
   if (state.stats.smelts === 0 || state.chipsThisSmelt > CONFIG.smeltMinChips * 0.25) {
     if (canSmelt()) return { title: 'Smelt for gold', text: 'You have earned enough chips to smelt. Gold buys the strongest permanent upgrades.', p: 1, cta: 'Go to Smelter', act: () => switchTab('smelter') };
@@ -711,14 +712,15 @@ function renderCards() {
 
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
-  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips: 1 chip per 5 levels across all reels (now ${L}, minimum ${CONFIG.cashoutMinLevels}).
-    Reels, levels and your hand reset. Chips, the album, trophies and everything bought with chips stay.</p>
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips grow faster than your levels (now ${L}, minimum ${CONFIG.cashoutMinLevels}), and the run length multiplies them: ×1 at 15 minutes, up to ×${CONFIG.runBonusMax} at 30 minutes. Staying longer never lowers your chips per minute.
+    Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
+    <div class="run-bonus"><b>Run length ×${runBonusNow().toFixed(2)}</b> · run time ${fmtTime(runMinutes() * 60)}${runBonusNow() < CONFIG.runBonusMax ? ` · max in ${fmtTime(Math.max(0, 30 * 60 - runMinutes() * 60))}` : ' · maxed'}<div class="progress thin"><i style="width:${(100 * runBonusNow()) / CONFIG.runBonusMax}%"></i></div></div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
-    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : 'levels to go'}</div>
+    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L >= CONFIG.cashoutMinLevels ? '0' : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : L >= CONFIG.cashoutMinLevels ? 'run too short' : 'levels to go'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
-    const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < it.cost ? 'disabled' : ''}>${fmt(it.cost)} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(it.cost)}</span>`;
+    const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
     return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
   }).join('') + '</div>';
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
@@ -732,7 +734,7 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Run length ×${runBonusNow().toFixed(2)} after ${fmtTime(runMinutes() * 60)}${runBonusNow() < 1 ? ': a longer run pays more per minute' : ''}. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
   if (!ok) return;
   const res = cashOut();
   if (!res) return;
@@ -780,7 +782,7 @@ function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(CONFIG.smeltMinChips)} chips since your last smelt, melt everything down:
-    chips, the chip shop, the chip ladder, framed cards and challenges reset. You get gold for the vault and a forged gem (more chips, better gem).</p>
+    chips, the chip shop, framed cards and challenges reset (the chip ladder stays). You get gold for the vault and a forged gem (more chips, better gem).</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / CONFIG.smeltMinChips)}%"></i></div>
     <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(CONFIG.smeltMinChips)} chips earned</p></div>
     <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= CONFIG.smeltMinChips ? 'gem chest is full' : 'not enough chips yet'}</div>

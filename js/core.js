@@ -489,10 +489,12 @@ function gemMult(r, type) {
 }
 const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1);
 
+const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
+const runBonusNow = () => (state.stats.cashouts === 0 ? Math.max(1, CONFIG.runBonus(runMinutes())) : CONFIG.runBonus(runMinutes()));
 function chipsOnCashout() {
   const L = totalLevels();
   if (L < CONFIG.cashoutMinLevels) return 0;
-  return Math.floor(CONFIG.chipsFor(L) * Math.pow(1.2, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
+  return Math.floor(CONFIG.chipsFor(L) * runBonusNow() * Math.pow(1.2, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1));
 }
@@ -635,10 +637,11 @@ function interestPerSec() {
 // Chip ladder, cash-out, challenges, smelting
 // ---------------------------------------------------------------------------
 const hasRung = (id) => LADDER.findIndex((x) => x.id === id) < state.ladder;
+const rungCost = (i) => (LADDER[i] ? Math.ceil(LADDER[i].cost * Math.pow(0.75, lvl(state.vault, 'memory'))) : Infinity);
 function buyRung() {
   const it = LADDER[state.ladder];
-  if (!it || state.chips < it.cost) return null;
-  state.chips -= it.cost;
+  if (!it || state.chips < rungCost(state.ladder)) return null;
+  state.chips -= rungCost(state.ladder);
   state.ladder++;
   return it;
 }
@@ -707,7 +710,7 @@ function smelt() {
   const g = newGem(types[rand(types.length)], tier);
   state.gems.push(g);
   state.gold += gold;
-  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {}; state.ladder = lvl(state.vault, 'memory');
+  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {};
   state.framed = {}; state.frames = 0;
   state.challenges = {}; state.challenge = null;
   state.stats.smelts++;
