@@ -23,6 +23,7 @@ const TABS = [
   { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
+  { id: 'story',      icon: '✉️', name: 'Story',      open: () => (state.story || []).length > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
   { id: 'settings',   icon: '⚙️', name: 'Settings',   open: () => true },
 ];
@@ -34,7 +35,7 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['rewards', 'guide', 'settings'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'guide', 'settings'] },
 ];
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
 const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || !!state.tabsSeen[id];
@@ -71,7 +72,7 @@ function modal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = n
   return new Promise((resolve) => {
     const m = $('modal');
     m.innerHTML = `<div class="modal-card ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <h2 id="modal-title">${title}</h2><div class="modal-body">${body}</div>
+      ${title ? `<h2 id="modal-title">${title}</h2>` : ""}<div class="modal-body">${body}</div>
       <div class="modal-actions">${cancel ? `<button class="btn ghost" data-r="0">${cancel}</button>` : ''}<button class="btn primary" data-r="1">${ok}</button></div></div>`;
     m.classList.add('show');
     const done = (v) => { m.classList.remove('show'); m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
@@ -982,6 +983,32 @@ function renderGuide() {
   $('tut').addEventListener('click', startTutorial);
 }
 
+// ---------------------------------------------------------------------------
+// Story: letters pop up as chapters unlock; reread them in More > Story
+// ---------------------------------------------------------------------------
+const letterHtml = (ch, n) => `<div class="letter"><div class="letter-head"><span class="letter-n">Chapter ${n}</span><span class="letter-from">${esc(ch.from)}</span></div>
+  <h2 class="letter-title">${esc(ch.title)}</h2>${ch.text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
+let storyBusy = false;
+async function storyTick() {
+  if (storyBusy || $('modal').classList.contains('show') || state.offer || document.hidden) return;
+  const ch = storyNext();
+  if (!ch) return;
+  storyBusy = true;
+  markStory(ch.id); save();
+  sfx('card');
+  await modal({ title: '', body: letterHtml(ch, STORY.indexOf(ch) + 1), ok: STORY.indexOf(ch) === 0 ? 'Pull the lever' : 'Keep playing' });
+  storyBusy = false;
+  updateTabs();
+}
+function renderStory() {
+  const seen = new Set(state.story || []);
+  let html = `<div class="hero-card slim"><div><h2>The Lucky Gull</h2><p>${seen.size} of ${STORY.length} chapters. New chapters arrive as the arcade comes back to life.</p></div></div><div class="letters">`;
+  STORY.forEach((ch, i) => {
+    html += seen.has(ch.id) ? letterHtml(ch, i + 1) : `<div class="letter locked"><div class="letter-head"><span class="letter-n">Chapter ${i + 1}</span></div><p class="muted">Not yet. Keep playing.</p></div>`;
+  });
+  $('panel-story').innerHTML = html + '</div>';
+}
+
 function renderSettings() {
   const chk = (id, on, label, note = '') => `<label class="set"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> <span>${label}${note ? `<small class="muted"> · ${note}</small>` : ''}</span></label>`;
   const range = (id, v, label) => `<label class="set">${label} <input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"></label>`;
@@ -1049,6 +1076,7 @@ function renderAll() {
   if (tab === 'shop') renderShop();
   if (tab === 'guide') renderGuide();
   if (tab === 'settings') renderSettings();
+  if (tab === 'story') renderStory();
   renderOffer();
   updateUI();
 }
@@ -1124,6 +1152,7 @@ function init() {
     checkTrophies();
     if (hasRung('autogild') && gildReady()) { gildAll(); }
     if (ticks % 8 === 0) syncDeck();
+    if (ticks % 8 === 4) storyTick();
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();
