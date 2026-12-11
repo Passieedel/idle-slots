@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1a0b2e">
+  <meta name="theme-color" content="#211c16">
   <title>Idle Slots</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -32,6 +32,7 @@
   </header>
 
   <nav id="tabs" class="tabs" role="tablist"></nav>
+  <div id="subnav" class="subnav hidden"></div>
   <div id="badges" class="badges"></div>
   <div id="meter" class="meter hidden"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
 
@@ -46,10 +47,11 @@
               <div class="modes" title="How many levels one click buys">
                 <button class="mode" data-mode="1">×1</button><button class="mode" data-mode="10">×10</button><button class="mode" data-mode="25">×25</button><button class="mode" data-mode="max">Max</button>
               </div>
-              <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">⚡ Buy all</button>
+              <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">Buy all</button>
               <button id="gild-all" class="btn gold hidden" title="Key G">✨ Gild all</button>
             </div>
             <div class="spin-track" title="Next spin"><i id="spin-bar"></i></div>
+            <div id="spin-hint" class="spin-hint hidden">Tap SPIN to play!</div>
             <button id="lever" class="lever" title="Pull the lever (Space)"><span class="lever-stick"></span><span class="lever-ball"></span><span class="lever-label">SPIN</span></button>
           </div>
           <div class="upgrades">
@@ -81,6 +83,7 @@
     <section id="panel-guide" class="panel"></section>
   </main>
 
+  <div id="dock" class="dock"></div>
   <div id="offer" class="offer"></div>
   <div id="bigwin" class="bigwin" aria-live="polite"></div>
   <div id="flash" class="flash" aria-live="polite"></div>

@@ -4,71 +4,73 @@
 // ===========================================================================
 const SPRITE = `
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
-<defs>
-  <radialGradient id="g-red" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ff8a8a"/><stop offset=".45" stop-color="#e3122d"/><stop offset="1" stop-color="#7a0010"/></radialGradient>
-  <radialGradient id="g-yellow" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fffbd1"/><stop offset=".45" stop-color="#ffd83a"/><stop offset="1" stop-color="#c98a00"/></radialGradient>
-  <radialGradient id="g-purple" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e2b8ff"/><stop offset=".5" stop-color="#8a2be2"/><stop offset="1" stop-color="#3b0a6b"/></radialGradient>
-  <linearGradient id="g-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b0"/><stop offset=".4" stop-color="#ffc83d"/><stop offset="1" stop-color="#b06d00"/></linearGradient>
-  <linearGradient id="g-leaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8be28b"/><stop offset="1" stop-color="#1f7a33"/></linearGradient>
-  <linearGradient id="g-ice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8fdff"/><stop offset=".5" stop-color="#5fe0ff"/><stop offset="1" stop-color="#1673c9"/></linearGradient>
-  <linearGradient id="g-seven" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b6b"/><stop offset=".5" stop-color="#e3122d"/><stop offset="1" stop-color="#8a0015"/></linearGradient>
-  <linearGradient id="g-wild" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4fd8"/><stop offset=".5" stop-color="#7b5cff"/><stop offset="1" stop-color="#16c6ff"/></linearGradient>
-  <linearGradient id="g-ticket" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#ff8f1f"/></linearGradient>
-  <radialGradient id="g-coin" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff6c4"/><stop offset=".5" stop-color="#ffc93c"/><stop offset="1" stop-color="#b37400"/></radialGradient>
-</defs>
+<!-- Hand-inked symbols: flat print colours, slightly off-register, with a thick ink line on top -->
 <symbol id="s-cherry" viewBox="0 0 64 64">
-  <path d="M33 10 C30 22 24 30 20 38 M33 10 C36 22 42 28 45 36" stroke="#2f7a2f" stroke-width="3" fill="none" stroke-linecap="round"/>
-  <path d="M33 10 C40 4 52 6 54 12 C46 15 38 14 33 10Z" fill="url(#g-leaf)"/>
-  <circle cx="20" cy="44" r="12" fill="url(#g-red)"/><circle cx="45" cy="42" r="12" fill="url(#g-red)"/>
-  <ellipse cx="16" cy="39" rx="3.5" ry="2.5" fill="#fff" opacity=".7"/><ellipse cx="41" cy="37" rx="3.5" ry="2.5" fill="#fff" opacity=".7"/>
+  <g transform="translate(2 2)"><circle cx="20" cy="44" r="11" fill="#d9412b"/><circle cx="44" cy="42" r="11" fill="#d9412b"/><path d="M33 9 C40 3 51 5 54 11 C47 15 39 14 33 9Z" fill="#4f9a4a"/></g>
+  <g fill="none" stroke="#211c16" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M33 10 C29 22 24 29 20 34 M33 10 C37 21 41 26 44 31"/><path d="M33 10 C40 4 51 6 54 12 C46 15 39 14 33 10Z"/>
+    <path d="M9.5 43 C9 36 15 32 21 33 C28 34 31 40 30.5 45 C30 52 24 56 19 55.5 C13 55 9.8 50 9.5 43Z"/><path d="M33.5 41 C33.5 34 40 30.5 45 31 C51.5 31.5 55 37 54.5 42.5 C54 49 48.5 53.5 43.5 53 C37 52.5 33.5 47 33.5 41Z"/>
+    <path d="M15 39 l2 -2 M39 37 l2 -2" stroke="#f6eedb" stroke-width="3"/></g>
 </symbol>
 <symbol id="s-lemon" viewBox="0 0 64 64">
-  <path d="M8 34 C8 20 22 12 34 12 C46 12 56 22 57 32 C58 44 46 54 32 54 C20 54 8 46 8 34Z" fill="url(#g-yellow)" transform="rotate(-18 32 33)"/>
-  <path d="M50 16 l6 -5" stroke="#3b8a2f" stroke-width="3" stroke-linecap="round"/>
-  <ellipse cx="24" cy="24" rx="7" ry="3" fill="#fff" opacity=".6" transform="rotate(-30 24 24)"/>
+  <path transform="translate(2 2) rotate(-18 32 33)" d="M9 34 C9 21 21 13 33 13 C46 13 55 22 56 32 C57 44 46 53 32 53 C20 53 9 46 9 34Z" fill="#f0c419"/>
+  <g fill="none" stroke="#211c16" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="rotate(-18 32 33)" d="M8 34 C7.5 20 21 12.5 34 12 C46 12 56.5 21 57 32.5 C57.5 45 45 54.5 32 54 C19 53.5 8.5 46 8 34Z"/>
+    <path d="M50 16 l6 -6"/><path d="M20 26 C23 22 27 20 31 20" stroke="#fff6d8"/></g>
 </symbol>
 <symbol id="s-grapes" viewBox="0 0 64 64">
-  <path d="M32 6 C34 10 36 12 40 12" stroke="#4a3a12" stroke-width="3" fill="none" stroke-linecap="round"/>
-  <path d="M34 12 C42 4 54 8 56 14 C48 18 40 17 34 12Z" fill="url(#g-leaf)"/>
-  <g fill="url(#g-purple)"><circle cx="22" cy="22" r="8"/><circle cx="38" cy="22" r="8"/><circle cx="14" cy="34" r="8"/><circle cx="30" cy="34" r="8"/><circle cx="46" cy="34" r="8"/><circle cx="22" cy="46" r="8"/><circle cx="38" cy="46" r="8"/><circle cx="30" cy="57" r="7"/></g>
-  <g fill="#fff" opacity=".45"><circle cx="19" cy="19" r="2"/><circle cx="35" cy="19" r="2"/><circle cx="27" cy="31" r="2"/><circle cx="43" cy="31" r="2"/><circle cx="19" cy="43" r="2"/></g>
+  <g transform="translate(2 2)" fill="#7a4fa0"><circle cx="22" cy="22" r="8"/><circle cx="38" cy="22" r="8"/><circle cx="14" cy="34" r="8"/><circle cx="30" cy="34" r="8"/><circle cx="46" cy="34" r="8"/><circle cx="22" cy="46" r="8"/><circle cx="38" cy="46" r="8"/><circle cx="30" cy="56" r="6.5"/></g>
+  <path d="M35 12 C42 5 53 8 55 14 C48 18 40 17 35 12Z" fill="#4f9a4a" stroke="#211c16" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="none" stroke="#211c16" stroke-width="2.6"><circle cx="22" cy="22" r="8"/><circle cx="38" cy="22.5" r="8"/><circle cx="14" cy="34" r="8"/><circle cx="30" cy="34" r="8"/><circle cx="46" cy="34.5" r="8"/><circle cx="22" cy="46" r="8"/><circle cx="38" cy="46" r="8"/><circle cx="30" cy="56.5" r="6.5"/><path d="M31 5 C33 9 35 11 38 12" stroke-linecap="round"/></g>
 </symbol>
 <symbol id="s-bell" viewBox="0 0 64 64">
-  <circle cx="32" cy="8" r="4" fill="url(#g-gold)"/>
-  <path d="M32 10 C18 10 16 24 16 34 C16 42 12 44 8 48 L56 48 C52 44 48 42 48 34 C48 24 46 10 32 10Z" fill="url(#g-gold)" stroke="#8a5300" stroke-width="1.5"/>
-  <circle cx="32" cy="53" r="6" fill="url(#g-gold)" stroke="#8a5300" stroke-width="1.5"/>
-  <path d="M24 18 C21 24 21 30 22 36" stroke="#fff" stroke-width="3" opacity=".6" fill="none" stroke-linecap="round"/>
+  <path transform="translate(2 2)" d="M32 10 C18 10 16 24 16 34 C16 42 12 44 8 48 L56 48 C52 44 48 42 48 34 C48 24 46 10 32 10Z" fill="#e0a412"/>
+  <g fill="none" stroke="#211c16" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 10.5 C18.5 9.5 16.5 24 16 34 C15.5 42 12 44.5 8 48.5 L56 47.5 C52 44 48.5 42 48 34 C47.5 24 45.5 11 32 10.5Z"/><circle cx="32" cy="7" r="3.5"/><path d="M26 49 C26 55 38 55 38 49"/>
+    <path d="M24 19 C21.5 24 21 30 22 35" stroke="#fff3c4"/></g>
 </symbol>
 <symbol id="s-star" viewBox="0 0 64 64">
-  <path d="M32 4 L40 23 L60 24 L44 37 L50 58 L32 46 L14 58 L20 37 L4 24 L24 23Z" fill="url(#g-gold)" stroke="#a35f00" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M32 12 L37 25 L32 40 L27 25Z" fill="#fff" opacity=".35"/>
+  <path transform="translate(2 2)" d="M32 5 L40 23 L59 24 L44 37 L49 57 L32 46 L15 57 L20 37 L5 24 L24 23Z" fill="#e0a412"/>
+  <path d="M32 4 L40.5 22.5 L60 24 L44.5 37 L50 58 L32 46.5 L14 58 L19.5 37.5 L4 24 L23.5 22.5Z" fill="none" stroke="#211c16" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M27 26 L32 15" stroke="#fff3c4" stroke-width="3" stroke-linecap="round"/>
 </symbol>
 <symbol id="s-diamond" viewBox="0 0 64 64">
-  <path d="M14 10 L50 10 L60 26 L32 58 L4 26Z" fill="url(#g-ice)" stroke="#0e4f8a" stroke-width="1.5" stroke-linejoin="round"/>
-  <path d="M4 26 L60 26 M14 10 L24 26 L32 58 L40 26 L50 10 M24 26 L32 10 L40 26" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.5" fill="none"/>
-  <path d="M16 12 L22 24 L8 25Z" fill="#fff" opacity=".5"/>
+  <path transform="translate(2 2)" d="M14 10 L50 10 L60 26 L32 58 L4 26Z" fill="#5fb3c9"/>
+  <g fill="none" stroke="#211c16" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M14 10.5 L50 9.5 L60 26 L32 58 L4 26.5Z"/><path d="M5 26 L59 26 M14 11 L23 26 L32 56 M50 10 L41 26 L32 56" stroke-width="2"/></g>
+  <path d="M17 14 L21 22" stroke="#f6eedb" stroke-width="3" stroke-linecap="round"/>
 </symbol>
 <symbol id="s-seven" viewBox="0 0 64 64">
-  <text x="32" y="54" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="58" fill="url(#g-seven)" stroke="#ffd24a" stroke-width="3" paint-order="stroke">7</text>
+  <path transform="translate(2 2)" d="M12 10 H54 V18 C44 28 38 40 35 56 H22 C25 40 32 28 40 20 H12Z" fill="#d9412b"/>
+  <path d="M12 9.5 H54.5 V18 C44 28 38.5 40 35 56.5 H21.5 C24.5 40 31.5 28 40 20.5 H12.5Z" fill="none" stroke="#211c16" stroke-width="3" stroke-linejoin="round"/>
 </symbol>
 <symbol id="s-wild" viewBox="0 0 64 64">
-  <rect x="4" y="12" width="56" height="40" rx="10" fill="url(#g-wild)" stroke="#fff" stroke-width="2.5"/>
-  <text x="32" y="40" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17" fill="#fff" stroke="#3a0f6b" stroke-width="1" paint-order="stroke">WILD</text>
+  <rect x="7" y="15" width="54" height="38" fill="#2e7d6f" transform="rotate(-4 32 32)"/>
+  <rect x="5" y="13" width="54" height="38" fill="none" stroke="#211c16" stroke-width="3" transform="rotate(-4 32 32)"/>
+  <text x="32" y="40" text-anchor="middle" font-family="Rockwell, 'Roboto Slab', Georgia, serif" font-weight="900" font-size="17" fill="#f6eedb" stroke="#211c16" stroke-width="1.2" paint-order="stroke" transform="rotate(-4 32 32)">WILD</text>
 </symbol>
 <symbol id="s-scatter" viewBox="0 0 64 64">
-  <path d="M6 16 H58 V26 A6 6 0 0 0 58 38 V48 H6 V38 A6 6 0 0 0 6 26Z" fill="url(#g-ticket)" stroke="#9a4a00" stroke-width="2"/>
-  <path d="M32 20 L35 28 L43 28 L37 33 L39 41 L32 36 L25 41 L27 33 L21 28 L29 28Z" fill="#fff" stroke="#c25e00" stroke-width="1"/>
+  <path transform="translate(2 2)" d="M6 16 H58 V26 A6 6 0 0 0 58 38 V48 H6 V38 A6 6 0 0 0 6 26Z" fill="#e8873a"/>
+  <path d="M6 16.5 H58 V26 A6 6 0 0 0 58 38 V48.5 H6.5 V38 A6 6 0 0 0 6 26Z" fill="none" stroke="#211c16" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M32 21 L35 28.5 L43 28.5 L36.5 33.5 L39 41 L32 36.5 L25 41 L27.5 33.5 L21 28.5 L29 28.5Z" fill="#f6eedb" stroke="#211c16" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M16 18 V46" stroke="#211c16" stroke-width="1.5" stroke-dasharray="3 3"/>
 </symbol>
 <symbol id="s-coin" viewBox="0 0 64 64">
-  <circle cx="32" cy="32" r="28" fill="url(#g-coin)" stroke="#9a6200" stroke-width="3"/>
-  <circle cx="32" cy="32" r="19" fill="none" stroke="#9a6200" stroke-width="2" opacity=".6"/>
-  <text x="32" y="41" text-anchor="middle" font-family="Georgia, serif" font-weight="900" font-size="24" fill="#9a6200">$</text>
+  <circle cx="34" cy="34" r="27" fill="#e0a412"/>
+  <circle cx="32" cy="32" r="27" fill="none" stroke="#211c16" stroke-width="3.5"/>
+  <circle cx="32" cy="32" r="18" fill="none" stroke="#211c16" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="32" y="41" text-anchor="middle" font-family="Rockwell, 'Roboto Slab', Georgia, serif" font-weight="900" font-size="24" fill="#211c16">$</text>
 </symbol>
 <symbol id="s-gem" viewBox="0 0 64 64">
-  <path d="M16 8 H48 L60 24 L32 58 L4 24Z" fill="currentColor" stroke="#000" stroke-opacity=".35" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M4 24 H60 M16 8 L24 24 L32 58 L40 24 L48 8" stroke="#fff" stroke-opacity=".5" stroke-width="1.5" fill="none"/>
-  <path d="M18 10 L23 22 L8 23Z" fill="#fff" opacity=".55"/>
+  <path transform="translate(2 2)" d="M16 8 H48 L60 24 L32 58 L4 24Z" fill="currentColor"/>
+  <g fill="none" stroke="#211c16" stroke-width="3" stroke-linejoin="round"><path d="M16 8.5 H48 L60 24 L32 58 L4 24.5Z"/><path d="M5 24 H59 M16 9 L24 24 L32 56 L40 24 L48 9" stroke-width="2"/></g>
 </symbol>
+<!-- Nav icons, drawn as single ink lines -->
+<symbol id="i-machine" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9 H24 V28 H5Z"/><path d="M8 13 H21 V21 H8Z M12.5 13 V21 M16.5 13 V21"/><path d="M24 14 H27 V7"/><circle cx="27" cy="5.5" r="2"/><path d="M8 4 H21"/></g></symbol>
+<symbol id="i-cards" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 9 L15 6 L19 24 L8 27Z"/><path d="M15 6.5 L26 7 L25 26 L19 25"/><path d="M10 15 l2 3 l3 -4" stroke-linecap="round"/></g></symbol>
+<symbol id="i-wheel" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="17" r="11"/><circle cx="16" cy="17" r="2.5"/><path d="M16 6 V14.5 M16 19.5 V28 M5 17 H13.5 M18.5 17 H27 M8.5 9.5 L14 15 M18 19 L23.5 24.5 M23.5 9.5 L18 15 M14 19 L8.5 24.5"/><path d="M13 3 H19 L16 7Z" fill="currentColor"/></g></symbol>
+<symbol id="i-prestige" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><ellipse cx="16" cy="24" rx="10" ry="4"/><path d="M6 24 V19 M26 24 V19"/><ellipse cx="16" cy="19" rx="10" ry="4"/><ellipse cx="16" cy="11" rx="7" ry="3"/><path d="M9 11 V8 M23 11 V8"/><ellipse cx="16" cy="8" rx="7" ry="3"/></g></symbol>
+<symbol id="i-shop" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M5 11 L10 17 L16 7 L22 17 L27 11 L25 25 H7Z"/><path d="M8 21 H24"/><circle cx="16" cy="5" r="1.5" fill="currentColor"/></g></symbol>
+<symbol id="i-more" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 9 H26 M6 16.5 H23 M6 24 H25"/></g></symbol>
 </svg>`;
 const SYM_IDS = ['cherry', 'lemon', 'grapes', 'bell', 'star', 'diamond', 'seven', 'wild', 'scatter'];
 const symSvg = (i) => `<svg class="sym" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-${SYM_IDS[i]}"/></svg>`;

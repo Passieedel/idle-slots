@@ -22,7 +22,7 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 
 The **Next goal** card on the Machine tab always shows what to aim for. Tabs appear as you unlock them.
 
-Keys: Space = lever, B = buy all, G = gild all, 1–9 = tabs.
+Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 
 ## Code
 
