@@ -30,12 +30,12 @@ function newState() {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0,
     gold: 0, vault: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
-    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [],
+    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {},
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
     challenge: null, challenges: {},
-    stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0 },
+    stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
     daily: { last: '', streak: 0 },
     tabsSeen: {},
@@ -48,7 +48,7 @@ function newState() {
   return s;
 }
 
-let settings = Object.assign({ sound: true, volume: 0.5, numbers: 'short', tutorialDone: false, reduceMotion: false }, (() => {
+let settings = Object.assign({ sound: true, volume: 0.5, music: true, musicVolume: 0.35, musicTrack: 'lounge', floaters: true, confirmCashout: true, numbers: 'short', tutorialDone: false, reduceMotion: false }, (() => {
   try { return JSON.parse(localStorage.getItem(CONFIG.settingsKey)) || {}; } catch (e) { return {}; }
 })());
 function saveSettings() { try { localStorage.setItem(CONFIG.settingsKey, JSON.stringify(settings)); } catch (e) { /* storage unavailable */ } }
@@ -85,7 +85,7 @@ const reelCount = () => state.rows.reduce((a, row) => a + row.reels.length, 0);
 const autoOn = () => state.speedLvl > 0 && !inC('lever');
 const reelGold = (r, c) => state.rows[r].gold[c] || 0;
 const reelCap = (r, c) => CONFIG.goldCap(reelGold(r, c));
-const canGild = (r, c) => state.rows[r].reels[c] >= reelCap(r, c);
+const canGild = (r, c) => !inC('nogild') && state.rows[r].reels[c] >= reelCap(r, c);
 function milestonesAt(l) {
   const m = CONFIG.milestones, last = m[m.length - 1];
   let n = m.filter((x) => l >= x).length;
@@ -104,7 +104,9 @@ function milestoneReached(r, c, n) {
   addMeter(CONFIG.milestoneCardPts * n);
   hook('milestone', r, c, n);
 }
-const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(CONFIG.goldMult, reelGold(r, c)) * Math.pow(CONFIG.milestoneMult, milestonesAt(state.rows[r].reels[c]));
+const goldMult = () => (hasC('nogild') ? 2.5 : CONFIG.goldMult);
+const msMult = () => (inC('flat') ? 1 : hasC('flat') ? 2.5 : CONFIG.milestoneMult);
+const reelPower = (r, c) => CONFIG.reelValue(gIndex(r, c)) * state.rows[r].reels[c] * Math.pow(goldMult(), reelGold(r, c)) * Math.pow(msMult(), milestonesAt(state.rows[r].reels[c]));
 const totalLevels = () => state.rows.reduce((a, row) => a + row.reels.reduce((x, l) => x + l, 0), 0);
 const rowCap = () => CONFIG.maxRows + lvl(state.vault, 'payline');
 const maxRows = () => (inC('bandit') ? 1 : rowCap());
@@ -140,7 +142,7 @@ function addReel() {
 const nextReelCost = () => { const nr = nextReel(); return nr ? CONFIG.reelPrice(gIndex(nr.r, nr.c)) : Infinity; };
 
 function levelCost(g, level, k) {
-  const gr = CONFIG.levelGrowth;
+  const gr = inC('heavy') ? 1.25 : hasC('heavy') ? CONFIG.levelGrowth - 0.01 : CONFIG.levelGrowth;
   const c0 = CONFIG.levelBase(g) * Math.pow(gr, level - 1);
   return c0 * (Math.pow(gr, k) - 1) / (gr - 1);
 }
@@ -148,7 +150,7 @@ function levelsToBuy(r, c, mode) {
   const room = reelCap(r, c) - state.rows[r].reels[c];
   if (room <= 0) return 0;
   if (mode !== 'max') return Math.min(mode, room);
-  const gr = CONFIG.levelGrowth;
+  const gr = inC('heavy') ? 1.25 : hasC('heavy') ? CONFIG.levelGrowth - 0.01 : CONFIG.levelGrowth;
   const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].reels[c] - 1);
   return Math.min(room, Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr))));
 }
@@ -351,6 +353,7 @@ function chooseCard(c) {
 function takeCard(c) {
   const before = bestHand(normalHand());
   state.hand.push(c);
+  state.stats.draws = (state.stats.draws || 0) + 1;
   if (wheelOpen()) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
   if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
   else if (isSpec(c)) hook('card', { special: true, label: cardLabel(c), text: onSpecialDraw(specOf(c).id) });
@@ -364,6 +367,7 @@ function takeCard(c) {
     state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
     const key = inHand('key'), heir = inHand('heirloom');
     state.rounds++;
+    state.stats.rounds = (state.stats.rounds || 0) + 1;
     state.hand = [];
     state.burned = [];
     state.pitSec = 0;
@@ -398,6 +402,7 @@ function onSpecialDraw(id) {
       return `+${n} free levels`;
     }
     case 'cutter': state.shards += 1; return '+1 gem shard';
+    case 'vaultdoor': state.gold += 2; return '+2 gold';
     default: return specById(id).desc;
   }
 }
@@ -407,6 +412,7 @@ function burnJinx() {
   if (c === undefined || state.tokens < burnCost()) return false;
   state.tokens -= burnCost();
   state.burnCount++;
+  state.stats.jinxBurned = (state.stats.jinxBurned || 0) + 1;
   state.hand.splice(state.hand.indexOf(c), 1);
   state.burned.push(c);
   return true;
@@ -446,6 +452,9 @@ function incomeFactors() {
     ['Night Banker', inHand('banker') ? 1 + Math.min(0.6, 0.03 * state.hand.length) : 1],
     ['Royal Seal', inHand('seal') && !inC('sleeve') ? 1.5 : 1],
     ['Golden Day', eventOn('golden') ? 1.5 : 1],
+    ['High Stakes', Math.pow(STAKES.income, state.stakes || 0)],
+    ['Rush Hour', (inC('rush') ? 3 : 1) * (hasC('rush') ? 1.5 : 1)],
+    ['Living Legend', inHand('legend') ? 2 : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
@@ -487,7 +496,8 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
-const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1);
+const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1)
+  * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 const runBonusNow = () => (state.stats.cashouts === 0 ? Math.max(1, CONFIG.runBonus(runMinutes())) : CONFIG.runBonus(runMinutes()));
@@ -496,7 +506,8 @@ function chipsOnCashout() {
   if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(L) * runBonusNow() * Math.pow(1.2, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
-    * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1));
+    * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
+    * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1));
 }
 function challengeChipMult() {
   let bonus = 0;
@@ -508,8 +519,8 @@ function challengeChipMult() {
 // Rolling and scoring
 // ---------------------------------------------------------------------------
 const NSYM = 7, WILD = 7, SCATTER = 8;
-const wildChance = () => CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0);
-const scatterChance = () => CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0);
+const wildChance = () => (inC('straight') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0));
+const scatterChance = () => (inC('straight') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0));
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -523,6 +534,7 @@ function rollReel(w) {
   return rollSymbol(w);
 }
 const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1)
+  * (1 + MASTERY.per * masteryRank(x))
   * (x === 0 && inHand('cherry') ? 5 : 1) * (x === 3 && inHand('bell') ? 4 : 1) * (x === 5 && inHand('eye') ? 3 : 1);
 
 function findRun(syms, len) {
@@ -645,6 +657,30 @@ function buyRung() {
   state.ladder++;
   return it;
 }
+// High Stakes: endless rungs after the ladder
+const stakesOpen = () => state.ladder >= LADDER.length;
+const stakeCost = () => Math.ceil(STAKES.cost(state.stakes || 0) * Math.pow(0.75, lvl(state.vault, 'memory')));
+function buyStake() {
+  if (!stakesOpen() || state.chips < stakeCost()) return false;
+  state.chips -= stakeCost();
+  state.stakes = (state.stakes || 0) + 1;
+  state.stats.stakes = Math.max(state.stats.stakes || 0, state.stakes);
+  return true;
+}
+// Symbol Mastery: gold sink after a few smelts
+const masteryOpen = () => state.stats.smelts >= MASTERY.open;
+const masteryLvl = (i) => (state.mastery && state.mastery[i]) || 0;
+const masteryRank = (i) => masteryLvl(i) * (inHand('grandm') ? 2 : 1);
+const masteryTotal = () => CONFIG.symbols.reduce((a, _, i) => a + masteryLvl(i), 0);
+const masteryCost = (i) => MASTERY.cost(i, masteryLvl(i));
+function buyMastery(i) {
+  if (!masteryOpen() || !CONFIG.symbols[i] || masteryLvl(i) >= MASTERY.max || state.gold < masteryCost(i)) return false;
+  state.gold -= masteryCost(i);
+  state.mastery = state.mastery || {};
+  state.mastery[i] = masteryLvl(i) + 1;
+  state.stats.mastery = masteryTotal();
+  return true;
+}
 function startingCards() {
   if (!hasC('sleeve') || inC('sleeve')) return [];
   const all = Array.from({ length: 52 }, (_, i) => i);
@@ -660,7 +696,7 @@ function newRun() {
 }
 function collectChips() {
   const f = chipsOnCashout();
-  if (f > 0) { state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
+  if (f > 0) { state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
   return f;
 }
 function cashOut() {
@@ -701,8 +737,9 @@ function trackChallenge() {
 }
 
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
-const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / CONFIG.smeltMinChips)) / Math.log(8))));
-const canSmelt = () => state.chipsThisSmelt >= CONFIG.smeltMinChips && state.gems.length < chestSize();
+const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / smeltNeed())) / Math.log(8))));
+const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts);
+const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
 function smelt() {
   if (!canSmelt()) return null;
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
@@ -873,6 +910,7 @@ function checkTrophies() {
   const st = state.stats;
   if (state.money > st.bestMoney) st.bestMoney = state.money;
   const L = totalLevels(); if (L > st.bestLevels) st.bestLevels = L;
+  st.bestReels = Math.max(st.bestReels || 0, reelCount());
   st.bestGemTier = bestGemTier();
   for (const a of TROPHIES) {
     const have = state.trophies[a.id] || 0;
@@ -907,6 +945,7 @@ function claimDaily() {
   const i = dailyStreakDay();
   DAILY[i].give();
   state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
+  state.stats.bestStreak = Math.max(state.stats.bestStreak || 0, state.daily.streak);
   state.daily.last = dayKey();
   return { day: i, reward: DAILY[i] };
 }

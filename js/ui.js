@@ -24,6 +24,7 @@ const TABS = [
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
+  { id: 'settings',   icon: '⚙️', name: 'Settings',   open: () => true },
 ];
 
 // The bottom bar shows groups, so a phone never needs more than 6 buttons
@@ -33,10 +34,10 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['rewards', 'guide'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['rewards', 'guide', 'settings'] },
 ];
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
-const tabSeen = (id) => id === 'machine' || id === 'guide' || !!state.tabsSeen[id];
+const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || !!state.tabsSeen[id];
 const lastSub = {};
 
 // ---------------------------------------------------------------------------
@@ -127,7 +128,7 @@ function updateTabs() {
   for (const t of TABS) {
     if (!state.tabsSeen[t.id] && t.open()) {
       state.tabsSeen[t.id] = true;
-      if (t.id !== 'machine' && t.id !== 'guide') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
+      if (t.id !== 'machine' && t.id !== 'guide' && t.id !== 'settings') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
     }
   }
   for (const n of NAV) {
@@ -302,7 +303,7 @@ function showResult(res) {
 }
 // Rising "+amount" and a combo stamp over a payline
 function floatWin(el, amount, label) {
-  if (!el || reducedMotion() || document.hidden) return;
+  if (!el || reducedMotion() || document.hidden || settings.floaters === false) return;
   const f = document.createElement('div');
   f.className = 'float-win' + (label ? ' stamp' : '');
   f.innerHTML = `${label ? `<b>${esc(label)}</b>` : ''}<span>+${fmt(amount)}</span>`;
@@ -366,10 +367,10 @@ function nextGoal() {
   if (rung && state.chips + chipsOnCashout() >= rungCost(state.ladder) * 0.5) {
     return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rungCost(state.ladder))} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rungCost(state.ladder), cta: state.chips >= rungCost(state.ladder) ? 'Open ladder' : null, act: () => switchTab('cashout') };
   }
-  if (state.stats.smelts === 0 || state.chipsThisSmelt > CONFIG.smeltMinChips * 0.25) {
+  if (state.stats.smelts === 0 || state.chipsThisSmelt > smeltNeed() * 0.25) {
     if (canSmelt()) return { title: 'Smelt for gold', text: 'You have earned enough chips to smelt. Gold buys the strongest permanent upgrades.', p: 1, cta: 'Go to Smelter', act: () => switchTab('smelter') };
     const total = state.chipsThisSmelt + chipsOnCashout();
-    return { title: 'Earn chips toward a smelt', text: `Smelting needs ${fmt(CONFIG.smeltMinChips)} chips earned since your last smelt. Each cash-out adds to it.`, p: total / CONFIG.smeltMinChips };
+    return { title: 'Earn chips toward a smelt', text: `Smelting needs ${fmt(smeltNeed())} chips earned since your last smelt. Each cash-out adds to it.`, p: total / smeltNeed() };
   }
   const ch = CHALLENGES.find((t) => challengeUnlocked(t) && !hasC(t.id));
   if (ch) return { title: `Beat ${ch.name}`, text: `${ch.rule}. Reward: ${ch.reward.toLowerCase()}.`, p: ((state.challenges[ch.id] || {}).best || 0) / ch.goal, cta: 'Challenges', act: () => switchTab('challenges') };
@@ -535,9 +536,9 @@ function applySkin() {
   const cab = $('cabinet');
   cab.style.setProperty('--c1', sk.c1); cab.style.setProperty('--c2', sk.c2); cab.style.setProperty('--trim', sk.trim);
 }
-async function watchAd() {
-  if (!adReady()) return;
-  // Placeholder: the mobile build will show a real rewarded video here.
+// Plays one rewarded ad. Resolves true only when it was watched to the end.
+// Placeholder: the mobile build will show a real rewarded video here.
+async function playAd(what) {
   let left = 5;
   const m = $('modal');
   const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The mobile app will play a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null });
@@ -545,7 +546,12 @@ async function watchAd() {
   const iv = setInterval(() => { left--; const el = $('ad-left'); if (el) el.textContent = left > 0 ? left : '✓'; if (left <= 0) { clearInterval(iv); ok.disabled = false; ok.textContent = 'Collect reward'; } }, 1000);
   await p;
   clearInterval(iv);
-  if (left > 0) { flash('Watch the whole ad to get crowns'); return; }
+  if (left > 0) { flash(`Watch the whole ad to get ${what}`); return false; }
+  return true;
+}
+async function watchAd() {
+  if (!adReady()) return;
+  if (!(await playAd('crowns'))) return;
   const n = rewardAd();
   if (n) { sfx('jackpot'); confetti(80); buzz(60); bigWin('+' + n + ' CROWNS', `${adsLeft()} ads left today`, 0); save(); renderAll(); }
 }
@@ -723,10 +729,14 @@ function renderCashout() {
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
     return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
   }).join('') + '</div>';
+  if (stakesOpen()) html += `<div class="rung next stakes"><div class="rung-n">${(state.stakes || 0) + 1}</div><div class="item-main"><div class="item-name">High Stakes ${state.stakes ? `<span class="lv">×${state.stakes} so far</span>` : ''}</div>
+    <div class="item-desc">Endless rungs: each one gives all income ×${STAKES.income} and chips ×${STAKES.chips}, kept forever. Each costs 5× the last.</div></div>
+    <button class="btn buy" id="stake" ${state.chips < stakeCost() ? 'disabled' : ''}>${fmt(stakeCost())} <small>chips</small></button></div>`;
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
   const p = $('panel-cashout');
   p.innerHTML = html;
   $('cashout').addEventListener('click', confirmCashout);
+  if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
 }
@@ -734,7 +744,7 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Run length ×${runBonusNow().toFixed(2)} after ${fmtTime(runMinutes() * 60)}${runBonusNow() < 1 ? ': a longer run pays more per minute' : ''}. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Run length ×${runBonusNow().toFixed(2)} after ${fmtTime(runMinutes() * 60)}${runBonusNow() < 1 ? ': a longer run pays more per minute' : ''}. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
   if (!ok) return;
   const res = cashOut();
   if (!res) return;
@@ -781,18 +791,24 @@ function renderChallenges() {
 function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
-  let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(CONFIG.smeltMinChips)} chips since your last smelt, melt everything down:
+  let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
     chips, the chip shop, framed cards and challenges reset (the chip ladder stays). You get gold for the vault and a forged gem (more chips, better gem).</p>
-    <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / CONFIG.smeltMinChips)}%"></i></div>
-    <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(CONFIG.smeltMinChips)} chips earned</p></div>
-    <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= CONFIG.smeltMinChips ? 'gem chest is full' : 'not enough chips yet'}</div>
+    <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / smeltNeed())}%"></i></div>
+    <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(smeltNeed())} chips earned</p></div>
+    <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= smeltNeed() ? 'gem chest is full' : 'not enough chips yet'}</div>
     <button id="smelt" class="btn primary big" ${can ? '' : 'disabled'}>Smelt</button></div></div>`;
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
+  html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
+  if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
+    const l = masteryLvl(i), maxed = l >= MASTERY.max, cost = masteryCost(i);
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name"><span class="mini-sym">${symSvg(i)}</span> ${esc(sym.name)} <span class="lv">Rank ${l}/${MASTERY.max}</span></div><div class="item-desc">${esc(sym.name)} worth ×${(1 + MASTERY.per * masteryRank(i)).toFixed(1)} → ×${(1 + MASTERY.per * (masteryRank(i) + (inHand('grandm') ? 2 : 1))).toFixed(1)}</div></div>
+      <button class="btn buy" data-master="${i}" ${maxed || state.gold < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>gold</small>`}</button></div>`;
+  }).join('') + '</div>';
   const p = $('panel-smelter');
   p.innerHTML = html;
   $('smelt').addEventListener('click', async () => {
     if (!canSmelt()) return;
-    if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, chip ladder, framed cards, challenges and your run reset.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
+    if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, framed cards, challenges and your run reset. The chip ladder and High Stakes stay.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, mastery, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
     const res = smelt();
     if (!res) return;
     sfx('jackpot'); confetti(200); shown = []; machineKey = '';
@@ -800,6 +816,7 @@ function renderSmelter() {
     save(); scheduleSpin(); renderAll();
   });
   wireShop(p, VAULT_SHOP);
+  p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
 }
 
 function gemTile(g, extra = '') {
@@ -923,9 +940,9 @@ function autoWheelTick() {
 function renderRewards() {
   const ready = dailyReady();
   const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
-  let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day. Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
+  let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day by watching one short ad (it doesn't use up your crown ads). Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
     <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text)}</div></div>`).join('')}</div>
-    <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `Claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
+    <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `📺 Watch ad to claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
   html += '<h3>Events</h3><div class="grid-cards">';
   for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
   for (let k = 1; k <= 3; k++) {
@@ -943,7 +960,7 @@ function renderRewards() {
   }
   const p = $('panel-rewards');
   p.innerHTML = html + '</div>';
-  $('claim').addEventListener('click', () => { const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
+  $('claim').addEventListener('click', async () => { if (!dailyReady() || !(await playAd('your daily bonus'))) return; const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
 }
 
 function renderGuide() {
@@ -955,22 +972,43 @@ function renderGuide() {
   html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
     + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
-      <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> casino cards unlock into your collection; choose which fill your deck slots on the Cards tab.<br>
+      <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> casino cards unlock into your collection; choose which fill your deck slots on the Cards tab.<br>
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
       <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–6 = tabs.</p></div>`;
-  html += `<div><h2>Settings</h2><label class="set"><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Sound effects</label>
-    <label class="set">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label>
-    <label class="set"><input type="checkbox" id="set-motion" ${settings.reduceMotion ? 'checked' : ''}> Reduce motion</label>
-    <label class="set"><input type="checkbox" id="set-vibe" ${settings.vibrate !== false ? 'checked' : ''}> Vibrate on big wins (phones)</label>
-    <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
-    <h2>Save</h2><p class="small muted">Copy your save code to back up or move your game. Paste a code and press Import to load it.</p>
+  html += '<div><button class="btn" id="tut">Replay tutorial</button></div></div>';
+  $('panel-guide').innerHTML = html;
+  $('tut').addEventListener('click', startTutorial);
+}
+
+function renderSettings() {
+  const chk = (id, on, label, note = '') => `<label class="set"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> <span>${label}${note ? `<small class="muted"> · ${note}</small>` : ''}</span></label>`;
+  const range = (id, v, label) => `<label class="set">${label} <input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"></label>`;
+  let html = `<div class="settings"><section class="set-group"><h2>Sound</h2>
+    ${chk('set-music', settings.music, 'Background music', 'made live by the game, no audio files')}
+    ${range('set-mvol', settings.musicVolume ?? 0.35, 'Music volume')}
+    <div class="set">Track: ${Object.entries(MUSIC_TRACKS).map(([k, t]) => `<label><input type="radio" name="track" value="${k}" ${(settings.musicTrack || 'lounge') === k ? 'checked' : ''}> ${esc(t.name)}</label>`).join(' ')}</div>
+    ${chk('set-sound', settings.sound, 'Sound effects')}
+    ${range('set-volume', settings.volume, 'Effects volume')}</section>
+    <section class="set-group"><h2>Play</h2>
+    ${chk('set-vibe', settings.vibrate !== false, 'Vibrate on big wins', 'phones')}
+    ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
+    ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
+    ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
+    <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></section>
+    <section class="set-group"><h2>Save</h2><p class="small muted">Your game saves on this device by itself. Copy your save code to back it up or move it to another device; paste a code and press Import to load it.</p>
     <textarea id="save-code" rows="3" spellcheck="false" placeholder="Save code"></textarea>
-    <div class="row-btns"><button class="btn" id="exp">Export</button><button class="btn" id="copy">Copy</button><button class="btn" id="imp">Import</button><button class="btn" id="tut">Replay tutorial</button></div>
-    <p class="small" id="save-msg"></p><button class="btn danger" id="reset">Reset everything</button></div></div>`;
-  const p = $('panel-guide');
+    <div class="row-btns"><button class="btn" id="exp">Export</button><button class="btn" id="copy">Copy</button><button class="btn" id="imp">Import</button></div>
+    <p class="small" id="save-msg"></p><button class="btn danger" id="reset">Reset everything</button></section>
+    <p class="small muted">Idle Slots · all art, music and sound are original and made in the game itself.</p></div>`;
+  const p = $('panel-settings');
   p.innerHTML = html;
+  $('set-music').addEventListener('change', (e) => { settings.music = e.target.checked; saveSettings(); if (settings.music) musicStart(); else musicStop(); });
+  $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
+  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
+  $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
+  $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
@@ -990,7 +1028,6 @@ function renderGuide() {
     if (ok) { shown = []; machineKey = ''; save(); scheduleSpin(); renderAll(); }
     if ($('save-msg')) $('save-msg').textContent = ok ? 'Loaded!' : 'That code is not valid.';
   });
-  $('tut').addEventListener('click', startTutorial);
   $('reset').addEventListener('click', async () => {
     if (!(await modal({ title: 'Reset everything?', body: '<p>All progress is deleted: chips, gold, gems, album and trophies. This cannot be undone.</p>', ok: 'Delete everything', cancel: 'Cancel' }))) return;
     try { localStorage.removeItem(CONFIG.saveKey); } catch (e) { /* ignore */ }
@@ -1011,6 +1048,7 @@ function renderAll() {
   if (tab === 'rewards') renderRewards();
   if (tab === 'shop') renderShop();
   if (tab === 'guide') renderGuide();
+  if (tab === 'settings') renderSettings();
   renderOffer();
   updateUI();
 }
@@ -1058,7 +1096,9 @@ function init() {
     else if (e.key === 'g' || e.key === 'G') $('gild-all').click();
     else if (/^[1-6]$/.test(e.key)) { const vis = NAV.filter((n) => n.tabs.some(tabSeen)); const n = vis[+e.key - 1]; if (n) document.querySelector(`.tab[data-nav="${n.id}"]`).click(); }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); musicStop(); } else if (audioCtx) musicStart(); });
+  const firstTouch = () => { musicStart(); document.removeEventListener('pointerdown', firstTouch); document.removeEventListener('keydown', firstTouch); };
+  document.addEventListener('pointerdown', firstTouch); document.addEventListener('keydown', firstTouch);
   window.addEventListener('beforeunload', save);
 
   const off = applyOffline();
