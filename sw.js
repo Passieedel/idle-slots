@@ -1,6 +1,6 @@
 // Offline cache so the installed app works without a connection
-const CACHE = 'idle-slots-v9';
-const FILES = ['./', './index.html', './style.css', './js/config.js', './js/core.js', './js/fx.js', './js/ui.js', './icon.svg', './manifest.webmanifest'];
+const CACHE = 'idle-slots-v10';
+const FILES = ['./', './index.html', './style.css', './js/config.js', './js/core.js', './js/story.js', './js/fx.js', './js/ui.js', './icon.svg', './manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });
 // Network first, so updates arrive; cache when offline

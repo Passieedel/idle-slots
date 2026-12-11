@@ -30,7 +30,7 @@ function newState() {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0,
     gold: 0, vault: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
-    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {},
+    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
@@ -906,6 +906,13 @@ function trophyBoost(type) {
   for (const a of TROPHIES) if (a.boost === type) v += (state.trophies[a.id] || 0) * a.per;
   return v;
 }
+// Story: the next chapter whose condition is met and that has not been shown yet
+function storyNext() {
+  if (typeof STORY === 'undefined') return null;
+  state.story = state.story || [];
+  return STORY.find((ch) => !state.story.includes(ch.id) && ch.when()) || null;
+}
+function markStory(id) { state.story = state.story || []; if (!state.story.includes(id)) state.story.push(id); }
 function checkTrophies() {
   const st = state.stats;
   if (state.money > st.bestMoney) st.bestMoney = state.money;

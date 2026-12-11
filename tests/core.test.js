@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const store = {};
 const ctx = { console, Math, Date, JSON, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => delete store[k] }, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString('binary'), scheduleSpin: () => {}, encodeURIComponent, decodeURIComponent, unescape, escape };
 vm.createContext(ctx);
-const src = ['config', 'core'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
+const src = ['config', 'core', 'story'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok', name); };
@@ -153,6 +153,11 @@ t('late game: stakes, mastery, challenges, trophies', () => {
   g('state.challenges.flat = { best: 20, done: true }'); assert.equal(g('msMult()'), 2.5); g('delete state.challenges.flat');
   g('state.stats.gilds = 60; checkTrophies()'); assert.ok(g('state.trophies.goldsmith') >= 2);
   assert.ok(g('TROPHIES.length') >= 22 && g('CHALLENGES.length') >= 16 && g('SPECIALS.length') >= 35);
+});
+t('story chapters', () => {
+  g('state.story = []'); assert.equal(g('storyNext().id'), 'key');
+  g('markStory("key")'); for (const id of g('STORY.map((c) => c.id)')) assert.equal(typeof g(`STORY.find((c) => c.id === "${id}").when()`), 'boolean', id);
+  assert.ok(g('STORY.length') >= 18 && new Set(g('STORY.map((c) => c.id)')).size === g('STORY.length'));
 });
 t('ads and crowns', () => {
   g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');

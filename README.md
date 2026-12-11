@@ -48,3 +48,6 @@ Rule checks: `node tests/core.test.js` (needs Node, no packages).
 ## Settings and sound
 - A Settings tab (under More): background music (3 original tracks generated live with Web Audio), music and effect volume, vibration, floating numbers, reduce motion, cash-out confirmation, number format, save export/import and reset.
 - The daily bonus is claimed by watching one short ad (placeholder for now). It does not use up the crown ads.
+
+## Story
+"The Lucky Gull": 18 short chapters (letters and scenes) about inheriting a shut-down pier arcade, unlocked by progress from the first spin to the late game. They pop up as letters and can be reread under More > Story. Characters and text are original (js/story.js).
