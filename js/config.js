@@ -65,6 +65,7 @@ const CONFIG = {
 
   // Cash out (prestige 1) for chips
   cashoutMinLevels: 200,
+  firstCashoutMin: 5, // the goal offers the first cash-out after this many minutes (from 200 levels)
   // Chips grow faster than levels, so a deeper run is worth more than two short ones
   chipsFor: (levels) => Math.floor(40 * Math.pow(levels / 200, 1.4)),
   // Run length on chips: grows a little faster than the minutes of the run, ×1 at 15 minutes, up to ×2.3 at 30 minutes.

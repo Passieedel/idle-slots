@@ -21,7 +21,9 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 
 - **Shop.** Crowns are the premium currency. They are free: optional ads give a random amount (placeholder ad for now) and the daily bonus gives some too. Crowns buy time warps, boosts, upgrades and machine skins. There are no purchases.
 
-The **Next goal** card on the Machine tab always shows what to aim for. Tabs appear as you unlock them.
+The **Next goal** card on the Machine tab always shows what to aim for, with a short progress line (for example the best reel's level and the next ×2). On other tabs it only shows up when there is something to do right now, like a cash-out or a card to pick. The first cash-out is offered after 5 minutes and 200 levels, so new players learn the prestige loop early; a gild is not required. Tabs appear as you unlock them.
+
+**Look.** Everything is drawn in one ink-line style: currencies, tabs, toasts and the wheel use small SVG icons (`ink()` in `js/fx.js` swaps any emoji in text for them), and casino cards carry a printed monogram stamp.
 
 Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 
