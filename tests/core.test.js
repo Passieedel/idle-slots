@@ -19,7 +19,7 @@ t('combos', () => {
   assert.equal(g('scoreRow([2,SCATTER,2]).key'), 'pair');
 });
 t('buy and gild', () => {
-  g('state.money = 1e9; buySpeed(); buyReel(); buyReel();');
+  g('state.money = 1e9; buyReel(); buyReel();'); assert.ok(g('autoOn()'), 'autospin is on');
   assert.equal(g('reelCount()'), 3);
   g('state.money = 1e12; buyLevels(0,0,"max")');
   assert.equal(g('state.rows[0].reels[0]'), 100);
@@ -88,25 +88,23 @@ t('milestones', () => {
   g('state.meter = 0; state.drawsRun = 0; state.offer = null; state.pendingDraws = 0; state.rows = [{ reels: [9], gold: [0] }]; state.money = 1e9; buyLevels(0, 0, 1)');
   assert.ok(g('state.meter > 0 || state.pendingDraws > 0 || state.drawsRun > 0'), 'a milestone gives card points');
 });
-t('modes', () => {
-  g('state.modeAt = 0; state.stats.cashouts = 1');
-  const base = g('globalMult()');
-  assert.ok(g('setMode("rush")')); assert.ok(Math.abs(g('globalMult()') / base - 1.6) < 1e-9);
-  assert.ok(!g('setMode("hunt")'), 'cooldown blocks switching');
-  g('state.modeAt = 0'); assert.ok(g('setMode("steady")'));
+t('speed and luck are chip upgrades', () => {
+  g('state.chipShop = {}; state.speedLvl = 1; state.chips = 1e6');
+  const i0 = g('spinInterval()'), p0 = g('luckPoints(0)');
+  assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "speed")')); assert.ok(g('spinInterval()') < i0);
+  assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "luck")')); assert.equal(g('luckPoints(0)'), p0 + 1);
+  g('state.rows = [{ reels: [300], gold: [2] }]'); assert.ok(g('!!cashOut()')); assert.equal(g('lvl(state.chipShop, "speed")'), 1, 'kept through a cash-out');
+});
+t('first run: autospin with the 3rd reel', () => {
+  g('state.speedLvl = 0; state.rows = [{ reels: [1, 1], gold: [0, 0] }]'); assert.ok(!g('autoOn()'));
+  g('addReel()'); assert.ok(g('autoOn()'));
 });
 t('mechanic', () => {
-  g('state.mechanic = false; state.money = 1e12; state.rows = [{ reels: [1,1,1,1,1], gold: [0,0,0,0,0] }]');
-  assert.ok(g('hireMechanic()')); const l0 = g('totalLevels()');
+  g('state.ladder = 0; state.money = 1e12; state.rows = [{ reels: [1,1,1,1,1], gold: [0,0,0,0,0] }]');
+  assert.equal(g('tickMechanic(4)'), 0, 'not hired before the ladder rung');
+  g('state.ladder = 2'); const l0 = g('totalLevels()');
   g('state.money = 1e12'); g('tickMechanic(4)'); assert.ok(g('totalLevels()') > l0);
   g('state.mechanicOff = true'); assert.equal(g('tickMechanic(4)'), 0); g('state.mechanicOff = false');
-});
-t('missions', () => {
-  g('state.missions = []; fillMissions()'); assert.equal(g('state.missions.length'), g('missionSlots()'));
-  g('state.missions[0] = { id: "spins", need: 2, have: 0, reward: "coins" }');
-  g('resolveSpin(false, 1); resolveSpin(false, 1)'); assert.equal(g('state.missions[0].have'), 2);
-  const m0 = g('state.money'); const r = g('claimMission(0)'); assert.ok(r && g('state.money') > m0);
-  assert.equal(g('state.missions.length'), g('missionSlots()'));
 });
 t('ads and crowns', () => {
   g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');
