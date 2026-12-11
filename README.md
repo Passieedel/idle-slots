@@ -10,7 +10,8 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 - **Milestones.** Every reel's power doubles at levels 10, 25 and 50, then every 50 levels.
 - **Gilding.** At level 100 a reel can be gilded: ×2 power, a cap 100 levels higher, and points on the card meter.
 - **Prestige upgrades.** Spin Speed and Lucky Reels are bought with chips and stay through cash-outs. The Mechanic, who buys levels and reels for you every second, is rung 2 of the chip ladder.
-- **Cards.** A full card meter draws a card from your deck. Your hand forms a poker hand that multiplies income, and each suit gives its own bonus. When the deck runs out, bonuses stack and the next round starts. Casino cards and jinx cards join later.
+- **Cards.** A full card meter draws a card from your deck. Your hand forms a poker hand that multiplies income, and each suit gives its own bonus. When the deck runs out, bonuses stack and the next round starts. Jinx cards join later.
+- **Deck building.** 31 casino cards unlock over the game (cash-outs, spins, jackpots, wheel spins, gilds, smelts). They go into your collection; you choose which ones fill your deck's limited slots (3 to start, more from Card Sleeves and Deck Box). Card Scissors cut number cards for a leaner deck.
 - **Wheel.** Wheel spins build up over time, from card draws and from jackpots. Every pocket pays a prize. Tokens buy wheel upgrades.
 - **Cash Out.** From 200 total levels, trade the run for chips (1 per 5 levels, times your chip multipliers). Chips buy the chip ladder (each step 10× the last, each opens a system) and the chip shop.
 - **Challenges.** Runs with a handicap. Beat the goal for a permanent reward.

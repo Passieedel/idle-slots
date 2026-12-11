@@ -57,6 +57,7 @@ const CONFIG = {
   milestoneMult: 2,
   milestoneCardPts: 1, // card meter points for each milestone reached (first card after a minute or two)
   // Autospin speed: level 0 = pull the lever yourself (start of the first run); each chip level is 15% faster
+  deckSlots: 3, // casino cards you can put in your deck before upgrades
   autospinAtReels: 3, // first run only: autospin turns on with the 3rd reel
   speedInterval: (l) => 650 * Math.pow(0.85, Math.max(0, l - 1)),
   minInterval: 200,
@@ -138,6 +139,7 @@ const CHIP_SHOP = [
   { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 4 * Math.pow(3, l), max: 6 },
   { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 6 * Math.pow(3, l) },
   { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 6 * Math.pow(4, l), max: 5 },
+  { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 casino card slot in your deck per level',        cost: (l) => 20 * Math.pow(5, l), max: 3 },
   { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 8 * Math.pow(6, l), max: 2 },
 ];
 
@@ -149,6 +151,7 @@ const VAULT_SHOP = [
   { id: 'headstart',name: 'Head Start',      desc: 'Start every run with an extra reel on payline 1',   cost: (l) => 3 * Math.pow(3, l), max: 4 },
   { id: 'album',    name: 'Golden Album',    desc: 'Album bonus +0.5% extra per card per level',        cost: (l) => 2 * Math.pow(2.5, l) },
   { id: 'dealer',   name: 'Smooth Dealer',   desc: 'Card draws cost 15% fewer points per level',        cost: (l) => 2 * Math.pow(2, l), max: 5 },
+  { id: 'deckbox',  name: 'Deck Box',        desc: '+1 casino card slot in your deck per level',        cost: (l) => 3 * Math.pow(3, l), max: 4 },
   { id: 'scissors', name: 'Card Scissors',   desc: 'Cut 4 number cards per level out of your deck',     cost: (l) => 2 * Math.pow(2, l), max: 6 },
   { id: 'memory',   name: 'Ladder Memory',   desc: 'After smelting, the first ladder rungs stay unlocked (1 per level)', cost: (l) => 4 * Math.pow(3, l), max: 3 },
   { id: 'royal',    name: 'Royal Croupier',  desc: 'All wheel prizes ×2 per level',                     cost: (l) => 1 * Math.pow(2, l) },
@@ -243,7 +246,7 @@ const EVENTS = [
 ];
 const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casino Weekend', desc: 'Wheel prizes ×2 and +20% chips on cash-out' };
 
-// Special casino cards: join your deck once unlocked
+// Casino cards: unlock into your collection; you choose which go into your deck (limited slots)
 const SPECIALS = [
   { id: 'croupier', icon: '🎩', name: 'Croupier',        desc: 'On draw: +2 wheel spins',                          unlock: { stat: 'cashouts', n: 1, what: 'cash-out' } },
   { id: 'chip',     icon: '🪙', name: 'Lucky Chip',      desc: 'On draw: coins worth 60 seconds of income',        unlock: { stat: 'cashouts', n: 2, what: 'cash-outs' } },
@@ -257,6 +260,26 @@ const SPECIALS = [
   { id: 'generous', icon: '🤲', name: 'Generous Dealer', desc: 'On draw: your next 3 draws offer 1 extra card',    unlock: { stat: 'cashouts', n: 20, what: 'cash-outs' } },
   { id: 'key',      icon: '🗝️', name: 'Vault Key',       desc: 'Finish a round through the deck with this in hand: +1 gold', unlock: { stat: 'smelts', n: 1, what: 'smelt' } },
   { id: 'tablecash',icon: '🎰', name: 'Table Money',     desc: 'On draw: 3 free spins at ×3',                      unlock: { stat: 'smelts', n: 2, what: 'smelts' } },
+  // Later cards
+  { id: 'shuffle',  icon: '🔀', name: 'Fresh Shuffle',   desc: 'On draw: card meter +50% of a draw',               unlock: { stat: 'cashouts', n: 15, what: 'cash-outs' } },
+  { id: 'burner',   icon: '🚀', name: 'Afterburner',     desc: 'On draw: turbo income for 60 seconds',             unlock: { stat: 'cashouts', n: 25, what: 'cash-outs' } },
+  { id: 'mint',     icon: '💵', name: 'Fresh Mint',      desc: 'On draw: coins worth 3 minutes of income',         unlock: { stat: 'cashouts', n: 30, what: 'cash-outs' } },
+  { id: 'magnet',   icon: '🧲', name: 'Card Magnet',     desc: 'In hand: card meter fills ×1.5 faster',            unlock: { stat: 'cashouts', n: 35, what: 'cash-outs' } },
+  { id: 'sidebet',  icon: '🎲', name: 'Side Bet',        desc: 'On draw: +5% chips on your next cash-out',         unlock: { stat: 'cashouts', n: 40, what: 'cash-outs' } },
+  { id: 'banker',   icon: '🏦', name: 'Night Banker',    desc: 'In hand: income +3% per card in hand, up to +60%', unlock: { stat: 'cashouts', n: 50, what: 'cash-outs' } },
+  { id: 'jar',      icon: '🫙', name: 'Token Jar',       desc: 'On draw: +10 tokens',                              unlock: { stat: 'wheelSpins', n: 50, what: 'wheel spins' } },
+  { id: 'spinner',  icon: '🌀', name: 'Wheel Hand',      desc: 'On draw: +4 wheel spins',                          unlock: { stat: 'wheelSpins', n: 150, what: 'wheel spins' } },
+  { id: 'cherry',   icon: '🍒', name: 'Cherry Picker',   desc: 'In hand: Cherries are worth 5×',                   unlock: { stat: 'spins', n: 5000, what: 'spins' } },
+  { id: 'bell',     icon: '🔔', name: 'Bell Ringer',     desc: 'In hand: Bells are worth 4×',                      unlock: { stat: 'spins', n: 20000, what: 'spins' } },
+  { id: 'encore',   icon: '👏', name: 'Encore',          desc: 'On draw: 5 free spins at ×2',                      unlock: { stat: 'freeRounds', n: 25, what: 'free-spin rounds' } },
+  { id: 'leaf',     icon: '🍂', name: 'Gold Leaf',       desc: 'On draw: every reel gets up to 10 free levels',    unlock: { stat: 'gilds', n: 150, what: 'gilds' } },
+  { id: 'eye',      icon: '👁️', name: 'Diamond Eye',     desc: 'In hand: Diamonds are worth 3×',                   unlock: { stat: 'jackpots', n: 10, what: 'jackpots' } },
+  { id: 'clover',   icon: '🍀', name: 'Four-Leaf',       desc: 'In hand: +10 luck',                                unlock: { stat: 'jackpots', n: 25, what: 'jackpots' } },
+  { id: 'jester',   icon: '🃏', name: 'Jester',          desc: 'In hand: burning a jinx card is free',             unlock: { stat: 'smelts', n: 2, what: 'smelts' } },
+  { id: 'cutter',   icon: '💎', name: 'Gem Cutter',      desc: 'On draw: +1 gem shard',                            unlock: { stat: 'smelts', n: 3, what: 'smelts' } },
+  { id: 'seal',     icon: '📜', name: 'Royal Seal',      desc: 'In hand: your poker hand bonus is ×1.5',           unlock: { stat: 'smelts', n: 4, what: 'smelts' } },
+  { id: 'clock',    icon: '⏰', name: 'Clockwork',       desc: 'In hand: spins 15% faster',                        unlock: { stat: 'smelts', n: 5, what: 'smelts' } },
+  { id: 'heirloom', icon: '🧳', name: 'Heirloom',        desc: 'Finish a round through the deck with this in hand: +1 frame', unlock: { stat: 'smelts', n: 6, what: 'smelts' } },
 ];
 
 const SUITS = [
