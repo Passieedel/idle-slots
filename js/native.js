@@ -1,0 +1,82 @@
+// Native app glue for the iOS and Android builds (Capacitor).
+// In a normal browser this file only loads the game scripts; nothing else changes.
+// Loaded after config.js and fx.js; it loads ads.js, core.js, story.js and ui.js itself,
+// because the app first restores the save backup (that step is async).
+const Native = (() => {
+  const cap = window.Capacitor;
+  const isApp = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
+  const platform = isApp ? cap.getPlatform() : 'web';
+  const plugins = {};
+  // Native plugins are reached by name; no bundler needed
+  const plugin = (name) => (isApp && cap.registerPlugin ? (plugins[name] = plugins[name] || cap.registerPlugin(name)) : null);
+
+  // Save backup. An app's localStorage can be wiped by the OS when the phone is low on space,
+  // so the app keeps a copy of the save in native storage (Preferences) and restores it on start.
+  const KEYS = () => [CONFIG.saveKey, CONFIG.settingsKey];
+  const pending = {};
+  let flushTimer = 0;
+  async function restore() {
+    const Prefs = plugin('Preferences');
+    if (!Prefs) return;
+    for (const key of KEYS()) {
+      try {
+        if (localStorage.getItem(key)) continue;
+        const { value } = await Prefs.get({ key });
+        if (value) localStorage.setItem(key, value);
+      } catch (e) { /* no backup yet */ }
+    }
+  }
+  function flush() {
+    clearTimeout(flushTimer); flushTimer = 0;
+    const Prefs = plugin('Preferences');
+    if (!Prefs) return;
+    for (const key of Object.keys(pending)) { Prefs.set({ key, value: pending[key] }).catch(() => {}); delete pending[key]; }
+  }
+  // Called by save(); writes at most every 15 s, and right away when the app goes to the background
+  function backup(key, raw) {
+    if (!isApp) return;
+    pending[key] = raw;
+    if (!flushTimer) flushTimer = setTimeout(flush, 15000);
+  }
+
+  // Android back button: close a dialog, else go back to the machine, else put the app away
+  function onBack() {
+    const m = document.getElementById('modal');
+    if (m && m.classList.contains('show')) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return; }
+    if (typeof tab !== 'undefined' && tab !== 'machine' && typeof switchTab === 'function') { switchTab('machine'); return; }
+    const App = plugin('App');
+    if (App) App.minimizeApp().catch(() => App.exitApp());
+  }
+
+  function setup() {
+    if (!isApp) return;
+    document.documentElement.classList.add('native', 'native-' + platform);
+    const App = plugin('App');
+    if (App) {
+      App.addListener('backButton', onBack);
+      App.addListener('pause', () => { if (typeof save === 'function') save(); flush(); });
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+    const Bar = plugin('StatusBar');
+    // DARK = light text, for the ink-coloured top bar
+    if (Bar) { Bar.setStyle({ style: 'DARK' }).catch(() => {}); }
+  }
+
+  function loadScripts(list) {
+    return list.reduce((p, src) => p.then(() => new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = fail;
+      document.body.appendChild(s);
+    })), Promise.resolve());
+  }
+
+  async function boot() {
+    setup();
+    try { await restore(); } catch (e) { /* play on with what we have */ }
+    await loadScripts(['js/ads.js', 'js/core.js', 'js/story.js', 'js/ui.js']);
+    if (typeof Ads !== 'undefined') setTimeout(() => Ads.init(), 1200);
+  }
+
+  return { isApp, platform, plugin, backup, flush, boot };
+})();
+Native.boot();

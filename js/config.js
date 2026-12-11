@@ -93,6 +93,8 @@ const CONFIG = {
   adCrowns: [[5, 40], [8, 30], [12, 18], [20, 9], [40, 3]], // [amount, weight]
   adsPerDay: 10,
   adCooldown: 120, // seconds between ads
+  // Public web address of privacy.html (the stores require one). Shown in Settings when set.
+  privacyUrl: '',
 };
 
 // Crown shop: convenience and looks. Nothing here is needed to progress.
