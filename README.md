@@ -13,7 +13,7 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 - **Cards.** A full card meter draws a card from your deck. Your hand forms a poker hand that multiplies income, and each suit gives its own bonus. When the deck runs out, bonuses stack and the next round starts. Jinx cards join later.
 - **Deck building.** 31 casino cards unlock over the game (cash-outs, spins, jackpots, wheel spins, gilds, smelts). They go into your collection; you choose which ones fill your deck's limited slots (3 to start, more from Card Sleeves and Deck Box). Card Scissors cut number cards for a leaner deck.
 - **Wheel.** Wheel spins build up over time, from card draws and from jackpots. Every pocket pays a prize. Tokens buy wheel upgrades.
-- **Cash Out.** From 200 total levels, trade the run for chips (1 per 5 levels, times your chip multipliers). Chips buy the chip ladder (each step 10× the last, each opens a system) and the chip shop.
+- **Cash Out.** From 200 total levels, trade the run for chips. Chips grow faster than levels (40 × (levels/200)^1.4) and are multiplied by the run length (×1 at 15 minutes, up to ×2.3 at 30), so a longer run always pays at least as much per minute. Chips buy the chip ladder (each step 10× the last, each opens a system, kept through smelts) and the chip shop.
 - **Challenges.** Runs with a handicap. Beat the goal for a permanent reward.
 - **Smelter.** After 10,000 chips earned, melt everything into gold for the Vault and a forged gem.
 - **Gems.** Cut gem shards into gems, merge three into a better one, and socket them into paylines.
