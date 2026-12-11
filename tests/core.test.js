@@ -140,6 +140,20 @@ t('new card effects', () => {
   g('state.rows = [{ reels: [5, 95], gold: [0, 0] }]'); g('onSpecialDraw("leaf")'); assert.deepEqual(g('state.rows[0].reels'), [15, 100]);
   for (const sp of g('SPECIALS.map((x) => x.id)')) assert.equal(typeof g(`onSpecialDraw("${sp}")`), 'string', sp);
 });
+t('late game: stakes, mastery, challenges, trophies', () => {
+  g('state.ladder = LADDER.length; state.stakes = 0; state.chips = 1e9; state.vault.memory = 0');
+  const m0 = g('globalMult()'); assert.ok(g('buyStake()')); assert.equal(g('state.stakes'), 1);
+  assert.ok(Math.abs(g('globalMult()') / m0 - 2) < 1e-9); assert.equal(g('stakeCost()'), 5e7);
+  g('state.stats.smelts = 3; state.gold = 1000; state.mastery = {}');
+  const v0 = g('symValue(3)'); assert.ok(g('buyMastery(3)')); assert.equal(g('symValue(3)'), v0 * 1.5); assert.equal(g('state.stats.mastery'), 1);
+  g('state.stats.smelts = 2'); assert.ok(!g('buyMastery(3)'), 'mastery is locked before 3 smelts'); g('state.stats.smelts = 3');
+  g('state.challenge = "straight"'); assert.equal(g('wildChance()'), 0);
+  g('state.challenge = "nogild"; state.rows = [{ reels: [100], gold: [0] }]'); assert.ok(!g('canGild(0, 0)'));
+  g('state.challenge = "heavy"'); const heavy = g('levelCost(0, 50, 1)'); g('state.challenge = null'); assert.ok(heavy > g('levelCost(0, 50, 1)'));
+  g('state.challenges.flat = { best: 20, done: true }'); assert.equal(g('msMult()'), 2.5); g('delete state.challenges.flat');
+  g('state.stats.gilds = 60; checkTrophies()'); assert.ok(g('state.trophies.goldsmith') >= 2);
+  assert.ok(g('TROPHIES.length') >= 22 && g('CHALLENGES.length') >= 16 && g('SPECIALS.length') >= 35);
+});
 t('ads and crowns', () => {
   g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');
   const n = g('rewardAd()'); assert.ok(n >= 5 && n <= 40); assert.ok(!g('adReady()'), 'cooldown after an ad');

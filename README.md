@@ -38,3 +38,13 @@ Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 The save lives in `localStorage` under `idle-slots-save-v3`. Saves from the old Dutch version (v2) are not carried over.
 
 Rule checks: `node tests/core.test.js` (needs Node, no packages).
+
+## Late game
+- **High Stakes.** After the 6th ladder rung, endless rungs: each gives all income ×2 and chips ×1.25 and costs 5× the last. Kept forever.
+- **Symbol Mastery.** Opens after 3 smelts: spend gold to make one symbol worth +50% per rank (10 ranks each). Kept forever.
+- **Smelting** needs 2.5× more chips each time, for more gold and better gems.
+- 16 challenges (6 new from 4 to 10 smelts), 22 trophy lines and 35 casino cards.
+
+## Settings and sound
+- A Settings tab (under More): background music (3 original tracks generated live with Web Audio), music and effect volume, vibration, floating numbers, reduce motion, cash-out confirmation, number format, save export/import and reset.
+- The daily bonus is claimed by watching one short ad (placeholder for now). It does not use up the crown ads.

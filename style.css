@@ -548,3 +548,9 @@ textarea { background: var(--sheet); color: var(--ink); border: 2px solid var(--
 .locked-cards { margin-top: 12px; } .locked-cards summary { cursor: pointer; font-family: var(--hand); margin-bottom: 8px; }
 .run-bonus { margin-top: 8px; padding: 8px 10px; border: 2px solid var(--ink); background: var(--sheet2); font-family: var(--type); font-size: .85rem; }
 .run-bonus .progress { margin-top: 6px; }
+.mini-sym { display: inline-block; width: 1.4em; height: 1.4em; vertical-align: -0.35em; } .mini-sym svg { width: 100%; height: 100%; }
+.rung.stakes { margin-top: 8px; border-style: double; border-width: 4px; }
+.settings { display: grid; gap: 14px; max-width: 760px; }
+.set-group { padding: 12px 14px; border: 2px solid var(--ink); background: var(--sheet); box-shadow: 3px 3px 0 var(--ink); }
+.set-group h2 { margin-top: 0; } .set-group .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.set-group input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--red); } .set-group input[type=range] { flex: 1; min-width: 140px; accent-color: var(--red); }

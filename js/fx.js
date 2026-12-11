@@ -170,3 +170,90 @@ function confetti(n = 120) {
   };
   confettiRaf = requestAnimationFrame(step);
 }
+
+// ---------------------------------------------------------------------------
+// Background music: original, generated live with Web Audio (no audio files).
+// A soft pad, a walking bass, a light hi-hat and a music-box melody that is
+// written fresh every few bars from the track's scale.
+// ---------------------------------------------------------------------------
+const MUSIC_TRACKS = {
+  lounge: { name: 'Back Room Lounge', bpm: 84, lead: 'triangle', density: 0.42, swing: 0.12,
+    chords: [[57, 60, 64, 67], [62, 65, 69, 72], [55, 59, 62, 65], [60, 64, 67, 71]], scale: [69, 72, 74, 76, 79, 81, 84] },
+  night: { name: 'Night Shift', bpm: 68, lead: 'sine', density: 0.3, swing: 0.08,
+    chords: [[50, 57, 60, 64], [55, 58, 62, 65], [53, 57, 60, 64], [52, 55, 59, 62]], scale: [62, 65, 67, 69, 72, 74, 77] },
+  arcade: { name: 'Penny Arcade', bpm: 112, lead: 'square', density: 0.5, swing: 0,
+    chords: [[60, 64, 67, 72], [57, 60, 64, 69], [53, 57, 60, 65], [55, 59, 62, 67]], scale: [72, 74, 76, 79, 81, 84, 86] },
+};
+const music = { timer: null, out: null, next: 0, step: 0, motif: [], noise: null };
+const midiHz = (n) => 440 * Math.pow(2, (n - 69) / 12);
+const musicTrack = () => MUSIC_TRACKS[settings.musicTrack] || MUSIC_TRACKS.lounge;
+function musicVoice(freq, t, dur, type, gain, cutoff) {
+  const o = audioCtx.createOscillator(), v = audioCtx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  v.gain.setValueAtTime(0.0001, t);
+  v.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.08, dur / 4));
+  v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let node = o;
+  if (cutoff) { const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff; o.connect(f); node = f; }
+  node.connect(v).connect(music.out);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function musicHat(t, gain) {
+  if (!music.noise) {
+    music.noise = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.05, audioCtx.sampleRate);
+    const d = music.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  }
+  const s = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), v = audioCtx.createGain();
+  s.buffer = music.noise; f.type = 'highpass'; f.frequency.value = 7000; v.gain.value = gain;
+  s.connect(f).connect(v).connect(music.out); s.start(t);
+}
+function writeMotif(tr) {
+  // 4 bars of eighth notes; a random walk over the scale that leans on chord tones
+  const m = []; let k = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < 32; i++) {
+    if (Math.random() > tr.density || (i % 8 === 7 && Math.random() < 0.6)) { m.push(null); continue; }
+    k = Math.max(0, Math.min(tr.scale.length - 1, k + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
+    m.push(tr.scale[k]);
+  }
+  return m;
+}
+function musicStep(i, t) {
+  const tr = musicTrack(), e = 30 / tr.bpm, bar = Math.floor(i / 8), pos = i % 8;
+  const chord = tr.chords[bar % tr.chords.length];
+  if (pos === 0 && bar % 8 === 0) { music.motif = writeMotif(tr); music.motifB = writeMotif(tr); }
+  if (pos === 0) chord.forEach((n) => musicVoice(midiHz(n), t, e * 8.2, 'triangle', 0.035, 900));
+  if (pos === 0 || pos === 4) musicVoice(midiHz(chord[0] - 12 + (pos === 4 ? 7 : 0)), t, e * 3, 'sine', 0.16, 600);
+  if (pos === 6 && Math.random() < 0.5) musicVoice(midiHz(chord[0] - 12 + 5), t, e * 1.5, 'sine', 0.1, 600);
+  if (pos % 2 === 1) musicHat(t + e * tr.swing, 0.035);
+  const motif = Math.floor(bar / 4) % 2 ? music.motifB : music.motif;
+  const n = motif && motif[(bar % 4) * 8 + pos];
+  if (n) musicVoice(midiHz(n), t + (pos % 2 ? e * tr.swing : 0), e * 1.8, tr.lead, tr.lead === 'square' ? 0.025 : 0.06, tr.lead === 'square' ? 2400 : 0);
+}
+function musicTick() {
+  if (!audioCtx || !music.out) return;
+  const e = 30 / musicTrack().bpm;
+  if (music.next < audioCtx.currentTime) music.next = audioCtx.currentTime + 0.05;
+  while (music.next < audioCtx.currentTime + 0.35) { musicStep(music.step, music.next); music.next += e; music.step++; }
+}
+function musicStart() {
+  if (!settings.music || music.timer) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    music.out = audioCtx.createGain();
+    music.out.gain.value = 0.0001;
+    music.out.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.6 * (settings.musicVolume ?? 0.35)), audioCtx.currentTime + 1.5);
+    music.out.connect(audioCtx.destination);
+    music.next = 0; music.step = 0;
+    music.timer = setInterval(musicTick, 100);
+    musicTick();
+  } catch (e) { music.timer = null; }
+}
+function musicStop() {
+  if (!music.timer) return;
+  clearInterval(music.timer); music.timer = null;
+  const out = music.out; music.out = null;
+  try { out.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.25); setTimeout(() => out.disconnect(), 1500); } catch (e) { /* ignore */ }
+}
+function musicVolume() { if (music.out && audioCtx) music.out.gain.setTargetAtTime(Math.max(0.0001, 0.6 * settings.musicVolume), audioCtx.currentTime, 0.1); }

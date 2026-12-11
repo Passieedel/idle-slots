@@ -73,6 +73,7 @@ const CONFIG = {
   runBonusMax: 2.3,
   // Smelt (prestige 2) for gold and a forged gem
   smeltMinChips: 10000,
+  smeltGrowth: 2.5, // each smelt needs 2.5× the chips of the one before
   goldFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
 
   // Cards
@@ -128,6 +129,11 @@ const LADDER = [
   { id: 'framer',   name: 'Framer',          desc: '+1 frame on every cash-out where you went through the deck', cost: 250000 },
   { id: 'autopick', name: 'Card Reader',     desc: 'Instantly picks the best card from every offer',          cost: 2.5e6 },
 ];
+
+// High Stakes: endless rungs after the ladder. Each one: all income ×2 and chips ×1.25, each 5× the last. Kept forever.
+const STAKES = { cost: (k) => 1e7 * Math.pow(5, k), income: 2, chips: 1.25 };
+// Symbol Mastery (opens after 3 smelts): spend gold to make one symbol worth more. Kept forever.
+const MASTERY = { open: 3, max: 10, per: 0.5, cost: (i, l) => Math.ceil((2 + i) * Math.pow(1.7, l)) };
 
 // Chip shop: kept through cash-outs, reset when you smelt
 const CHIP_SHOP = [
@@ -202,6 +208,13 @@ const CHALLENGES = [
   { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { smelts: 2 }, goal: 20, reward: '+10 luck on all paylines' },
   { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { cashouts: 20 }, goal: 15, reward: 'The machine spins 15% faster forever' },
   { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3 }, goal: 20, reward: 'All gem effects ×1.5 forever' },
+  // Late-game challenges
+  { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, goal: 15, reward: 'Card meter +25% forever' },
+  { id: 'flat',    name: 'Flat Reels',         rule: 'Level milestones do nothing',                       unlock: { smelts: 5 }, goal: 12, reward: 'Milestones give ×2.5 instead of ×2' },
+  { id: 'straight',name: 'Straight Game',      rule: 'No wilds and no scatters',                          unlock: { smelts: 6 }, goal: 15, reward: 'Wild and scatter chance +0.5% per reel forever' },
+  { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, goal: 8,  reward: 'Gilding gives ×2.5 instead of ×2' },
+  { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { smelts: 8 }, goal: 15, reward: 'Level prices climb slower forever' },
+  { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, goal: 10, reward: 'All income ×1.5 forever' },
 ];
 const CHALLENGE_BONUS_PER_DRAW = 0.01;
 
@@ -225,7 +238,18 @@ const TROPHIES = [
   { id: 'cashout',  name: 'Cashier',      what: 'cash-outs',             val: () => state.stats.cashouts,         tiers: [1, 5, 25, 100, 500], boost: 'chips', per: 0.03 },
   { id: 'smelt',    name: 'Smelter',      what: 'smelts',                val: () => state.stats.smelts,           tiers: [1, 3, 10, 25], boost: 'chips', per: 0.05 },
   { id: 'smith',    name: 'Master Smith', what: 'best gem tier (1 = Cut … 4 = Legendary)', val: () => bestGemTier(), tiers: [1, 2, 3, 4], boost: 'income', per: 0.03 },
-  { id: 'contender',name: 'Contender',    what: 'challenges beaten',     val: () => Object.values(state.challenges).filter((t) => t.done).length, tiers: [1, 3, 6, 10], boost: 'chips', per: 0.04 },
+  { id: 'contender',name: 'Contender',    what: 'challenges beaten',     val: () => Object.values(state.challenges).filter((t) => t.done).length, tiers: [1, 3, 6, 10, 16], boost: 'chips', per: 0.04 },
+  { id: 'goldsmith',name: 'Goldsmith',    what: 'reels gilded',          val: () => state.stats.gilds,            tiers: [10, 50, 250, 1000, 5000], boost: 'income', per: 0.02 },
+  { id: 'wide',     name: 'Wide Machine', what: 'reels on one machine',  val: () => state.stats.bestReels || 0,   tiers: [5, 10, 15, 20, 25], boost: 'income', per: 0.02 },
+  { id: 'dealer',   name: 'Dealer',       what: 'cards drawn',           val: () => state.stats.draws || 0,       tiers: [25, 250, 2500, 25000], boost: 'card', per: 0.03 },
+  { id: 'decks',    name: 'Deck Master',  what: 'rounds through the deck', val: () => state.stats.rounds || 0,    tiers: [1, 5, 25, 100], boost: 'card', per: 0.05 },
+  { id: 'shark',    name: 'Card Shark',   what: 'casino cards unlocked', val: () => SPECIALS.filter(specUnlocked).length, tiers: [5, 10, 20, 35], boost: 'card', per: 0.05 },
+  { id: 'exorcist', name: 'Exorcist',     what: 'jinx cards burned',     val: () => state.stats.jinxBurned || 0,  tiers: [1, 10, 50], boost: 'luck', per: 1 },
+  { id: 'faithful', name: 'Faithful',     what: 'days in a row',         val: () => state.stats.bestStreak || 0,  tiers: [3, 7, 14, 30], boost: 'wheel', per: 0.05 },
+  { id: 'marathon', name: 'Marathon',     what: 'minutes in one run',    val: () => state.stats.bestRunMin || 0,  tiers: [30, 60, 180, 600], boost: 'chips', per: 0.03 },
+  { id: 'bigcash',  name: 'High Roller',  what: 'chips in one cash-out', val: () => state.stats.bestChips || 0,    tiers: [100, 1e3, 1e4, 1e5, 1e6], boost: 'chips', per: 0.03 },
+  { id: 'climber',  name: 'Ladder Climber', what: 'ladder rungs and stakes', val: () => state.ladder + (state.stakes || 0), tiers: [1, 3, 6, 10, 20], boost: 'chips', per: 0.04 },
+  { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
 ];
 
 // Daily bonus: a 7-day streak that resets when you skip a day
@@ -284,6 +308,10 @@ const SPECIALS = [
   { id: 'cutter',   icon: '💎', name: 'Gem Cutter',      desc: 'On draw: +1 gem shard',                            unlock: { stat: 'smelts', n: 4, what: 'smelts' } },
   { id: 'seal',     icon: '📜', name: 'Royal Seal',      desc: 'In hand: your poker hand bonus is ×1.5',           unlock: { stat: 'smelts', n: 5, what: 'smelts' } },
   { id: 'clock',    icon: '⏰', name: 'Clockwork',       desc: 'In hand: spins 15% faster',                        unlock: { stat: 'smelts', n: 6, what: 'smelts' } },
+  { id: 'highroll', icon: '💼', name: 'Briefcase',       desc: 'In hand: chips on cash-out +30%',                  unlock: { stat: 'stakes', n: 1, what: 'High Stakes' } },
+  { id: 'grandm',   icon: '🎓', name: 'Grand Master',    desc: 'In hand: every mastery rank counts double',        unlock: { stat: 'mastery', n: 10, what: 'mastery ranks' } },
+  { id: 'vaultdoor',icon: '🚪', name: 'Vault Door',      desc: 'On draw: +2 gold',                                 unlock: { stat: 'smelts', n: 10, what: 'smelts' } },
+  { id: 'legend',   icon: '👑', name: 'Living Legend',   desc: 'In hand: all income ×2',                           unlock: { stat: 'mastery', n: 40, what: 'mastery ranks' } },
   { id: 'heirloom', icon: '🧳', name: 'Heirloom',        desc: 'Finish a round through the deck with this in hand: +1 frame', unlock: { stat: 'smelts', n: 7, what: 'smelts' } },
 ];
 
