@@ -22,10 +22,10 @@ t('buy and gild', () => {
   g('state.money = 1e9; buySpeed(); buyReel(); buyReel();');
   assert.equal(g('reelCount()'), 3);
   g('state.money = 1e12; buyLevels(0,0,"max")');
-  assert.equal(g('state.rows[0].reels[0]'), 75);
+  assert.equal(g('state.rows[0].reels[0]'), 100);
   assert.ok(g('canGild(0,0)'));
   assert.ok(g('gild(0,0)'));
-  assert.equal(g('reelCap(0,0)'), 150);
+  assert.equal(g('reelCap(0,0)'), 200);
   assert.ok(g('state.meter > 0 || state.drawsRun > 0'));
 });
 t('spin pays', () => {
@@ -33,8 +33,9 @@ t('spin pays', () => {
   assert.ok(r.total > 0 && g('state.money') >= m0 + r.total - 1e-6);
 });
 t('cash out', () => {
-  g('state.money = 1e30; for (let i=0;i<30;i++) buyCheapest(500); gildAll(); buyCheapest(5000);');
-  assert.ok(g('totalLevels()') >= 250, 'levels ' + g('totalLevels()'));
+  
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  assert.ok(g('totalLevels()') >= g('CONFIG.cashoutMinLevels'), 'levels ' + g('totalLevels()'));
   const f = g('chipsOnCashout()'); assert.ok(f > 0);
   const res = g('cashOut()'); assert.ok(res.chips >= f);
   assert.equal(g('reelCount()'), 1); assert.equal(g('state.stats.cashouts'), 1);
@@ -80,5 +81,38 @@ t('daily', () => { assert.ok(g('dailyReady()')); assert.ok(g('claimDaily()')); a
 t('challenge', () => {
   g('state.stats.cashouts = 50; state.stats.smelts = 5'); const id = g('CHALLENGES[0].id');
   g(`startChallenge("${id}")`); assert.equal(g('state.challenge'), id); g('quitChallenge()'); assert.equal(g('state.challenge'), null);
+});
+t('milestones', () => {
+  assert.equal(g('milestonesAt(9)'), 0); assert.equal(g('milestonesAt(10)'), 1); assert.equal(g('milestonesAt(50)'), 3);
+  assert.equal(g('milestonesAt(150)'), 5); assert.equal(g('nextMilestone(26)'), 50); assert.equal(g('nextMilestone(120)'), 150); assert.equal(g('milestonesAt(100)'), 4);
+});
+t('modes', () => {
+  g('state.modeAt = 0; state.stats.cashouts = 1');
+  const base = g('globalMult()');
+  assert.ok(g('setMode("rush")')); assert.ok(Math.abs(g('globalMult()') / base - 1.6) < 1e-9);
+  assert.ok(!g('setMode("hunt")'), 'cooldown blocks switching');
+  g('state.modeAt = 0'); assert.ok(g('setMode("steady")'));
+});
+t('mechanic', () => {
+  g('state.mechanic = false; state.money = 1e12; state.rows = [{ reels: [1,1,1,1,1], gold: [0,0,0,0,0] }]');
+  assert.ok(g('hireMechanic()')); const l0 = g('totalLevels()');
+  g('state.money = 1e12'); g('tickMechanic(4)'); assert.ok(g('totalLevels()') > l0);
+  g('state.mechanicOff = true'); assert.equal(g('tickMechanic(4)'), 0); g('state.mechanicOff = false');
+});
+t('missions', () => {
+  g('state.missions = []; fillMissions()'); assert.equal(g('state.missions.length'), g('missionSlots()'));
+  g('state.missions[0] = { id: "spins", need: 2, have: 0, reward: "coins" }');
+  g('resolveSpin(false, 1); resolveSpin(false, 1)'); assert.equal(g('state.missions[0].have'), 2);
+  const m0 = g('state.money'); const r = g('claimMission(0)'); assert.ok(r && g('state.money') > m0);
+  assert.equal(g('state.missions.length'), g('missionSlots()'));
+});
+t('ads and crowns', () => {
+  g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');
+  const n = g('rewardAd()'); assert.ok(n >= 5 && n <= 40); assert.ok(!g('adReady()'), 'cooldown after an ad');
+  g('state.ads.last = 0'); assert.ok(g('adReady()'));
+  g('state.crowns = 1000; state.speedLvl = 5; state.lastRolls = [10, 10, 10]');
+  const m0 = g('state.money'); assert.ok(g('useCrownItem("warp1")')); assert.ok(g('state.money') > m0);
+  assert.ok(g('buySkin("neon")')); assert.equal(g('state.skin'), 'neon');
+  assert.ok(g('buyCrownUpgrade("night")')); assert.equal(g('offlineHours()'), g('CONFIG.offlineBaseHours') + 3 + 2 * g('lvl(state.chipShop, "night")'));
 });
 console.log(n, 'checks passed');

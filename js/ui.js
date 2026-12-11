@@ -22,6 +22,7 @@ const TABS = [
   { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.cashouts >= 3 || state.stats.smelts > 0 },
   { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
+  { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
 ];
 
@@ -150,8 +151,18 @@ let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
   if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
-  if (!autoOn()) return;
+  if (!autoOn()) { spinBar(0); return; }
+  spinBar(spinDelay());
   spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, spinDelay());
+}
+// Fast bar: fills once per spin
+function spinBar(ms) {
+  const el = $('spin-bar');
+  if (!el) return;
+  el.style.transition = 'none'; el.style.width = '0%';
+  if (!ms) return;
+  void el.offsetWidth;
+  el.style.transition = `width ${ms}ms linear`; el.style.width = '100%';
 }
 function doSpin(manual, k = 1) {
   if (spinning && !manual) return;
@@ -225,6 +236,7 @@ function showResult(res) {
     bestLineEl.classList.add('big');
     const n = bestMult >= 777 ? 18 : bestMult >= 77 ? 10 : 5;
     flyCoins(bestLineEl, $('money'), n);
+    buzz(bestMult >= 777 ? [60, 40, 120] : 40);
     if (bestMult >= 7777) { sfx('jackpot'); bigWin('MEGA JACKPOT', '+' + fmt(res.total), res.total); confetti(220); shake(); }
     else if (bestMult >= 777) { sfx('jackpot'); bigWin('JACKPOT', '+' + fmt(res.total), res.total); confetti(160); shake(); }
     else if (bestMult >= 77) { sfx('big'); bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); }
@@ -276,11 +288,12 @@ function nextGoal() {
   if (state.speedLvl === 0) return { title: 'Turn on autospin', text: 'Pull the lever to win coins, then buy Speed so the machine spins on its own.', p: state.money / speedCost(), cta: 'Pull the lever', act: () => pullLever() };
   if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
   if (state.stats.gilds === 0) {
-    const best = Math.max(...state.rows.flatMap((row) => row.reels));
-    return { title: 'Gild your first reel', text: 'Level a reel to 75, then gild it: ×2 power, a higher cap and card points.', p: best / 75 };
+    const best = Math.max(...state.rows.flatMap((row) => row.reels)), cap = CONFIG.goldCap(0);
+    return { title: 'Gild your first reel', text: `Level a reel to ${cap}, then gild it: ×2 power, a higher cap and card points. Every reel also doubles at levels ${CONFIG.milestones.join(', ')}.`, p: best / cap };
   }
+  if (!state.mechanic && mechanicOpen()) return { title: 'Hire the Mechanic', text: 'He buys the cheapest upgrade for you every 2 seconds, so you can focus on cards and missions.', p: state.money / mechanicCost() };
   if (state.stats.cashouts === 0) {
-    if (L < CONFIG.cashoutMinLevels) return { title: 'Reach 250 levels', text: `Your reels have ${L} levels in total. At 250 you can cash out for chips.`, p: L / CONFIG.cashoutMinLevels };
+    if (L < CONFIG.cashoutMinLevels) return { title: `Reach ${fmt(CONFIG.cashoutMinLevels)} levels`, text: `Your reels have ${L} levels in total. At ${fmt(CONFIG.cashoutMinLevels)} you can cash out for chips: a permanent boost for every run after.`, p: L / CONFIG.cashoutMinLevels };
     return { title: 'Cash out for chips', text: `You can cash out now for ${fmt(chipsOnCashout())} chips. Chips buy permanent upgrades.`, p: 1, cta: 'Go to Cash Out', act: () => switchTab('cashout') };
   }
   const rung = LADDER[state.ladder];
@@ -325,7 +338,8 @@ function updateUI() {
   pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `<b>${fmt(state.gold)}</b> gold`);
   pill('w-shards', state.shards > 0 || state.gems.length > 0, `<b>${fmt(state.shards)}</b> shards`);
   pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `<b>${fmt(state.tokens)}</b> tokens`);
-  pill('w-spins', wheelOpen(), `<b>${state.wheelSpins}</b> wheel`);
+  pill('w-spins', wheelOpen(), `<b>${state.wheelSpins}</b> wheel<i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
+  pill('w-crowns', state.tabsSeen.shop || state.crowns > 0, `<b>${fmt(state.crowns)}</b>`);
 
   // badges
   const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
@@ -354,6 +368,13 @@ function updateUI() {
   updateTabs();
 }
 
+const lastMs = {};
+function milestonePop(wrap, l) {
+  sparkle(wrap);
+  const t = document.createElement('div'); t.className = 'ms-pop'; t.textContent = '×2!';
+  wrap.appendChild(t); setTimeout(() => t.remove(), 1200);
+  if (!milestonePop.quiet) { sfx('gild'); milestonePop.quiet = true; setTimeout(() => { milestonePop.quiet = false; }, 800); }
+}
 function updateMachine() {
   document.querySelectorAll('.lvl[data-r]').forEach((b) => {
     const r = +b.dataset.r, c = +b.dataset.c;
@@ -373,8 +394,13 @@ function updateMachine() {
     const cost = levelCost(gIndex(r, c), l, Math.max(1, k));
     b.className = 'lvl' + (state.money >= cost ? ' can' : '');
     b.querySelector('.lvl-top').textContent = `Lv ${l}/${cap}`;
-    b.querySelector('.lvl-cost').textContent = `${k > 1 ? `+${k} · ` : ''}${fmt(cost)}`;
-    b.querySelector('.lvl-bar i').style.width = Math.min(100, (100 * (l - (cap - 75))) / 75) + '%';
+    b.querySelector('.lvl-cost').innerHTML = `${k > 1 ? `<span class="lvl-k">+${k} · </span>` : ''}${fmt(cost)}`;
+    const nx = Math.min(nextMilestone(l), cap), pv = prevMilestone(l);
+    b.querySelector('.lvl-bar i').style.width = Math.min(100, (100 * (l - pv)) / Math.max(1, nx - pv)) + '%';
+    b.title = nextMilestone(l) <= cap ? `Power ×2 at level ${nextMilestone(l)}` : `Gild at level ${cap}`;
+    const key = r + ',' + c, m = milestonesAt(l);
+    if (lastMs[key] !== undefined && m > lastMs[key]) milestonePop(wrap, l);
+    lastMs[key] = m;
     b.disabled = state.money < cost;
   });
   document.querySelectorAll('.reel.buy').forEach((b) => {
@@ -396,7 +422,20 @@ function updateMachine() {
   $('gild-all').textContent = `✨ Gild all (${gr})`;
   const cb = cheapestBuy();
   $('buy-all').disabled = !(gr > 0 || (cb && state.money >= cb.cost));
-  $('buy-all').classList.toggle('hidden', hasRung('autobuy') && hasRung('autogild'));
+  $('buy-all').classList.toggle('hidden', mechanicWorking() && hasRung('autogild'));
+  // mechanic
+  $('mech').classList.toggle('hidden', !mechanicOpen());
+  $('mech-desc').textContent = state.mechanic ? (state.mechanicOff ? 'Taking a break' : `Buys the cheapest upgrade every ${hasRung('autobuy') ? '⅔' : '2'}s`) : 'Buys the cheapest upgrade for you every 2s';
+  $('mech-btn').textContent = state.mechanic ? (state.mechanicOff ? 'Off' : 'On') : fmt(mechanicCost());
+  $('mech-btn').disabled = !state.mechanic && state.money < mechanicCost();
+  $('mech-btn').classList.toggle('on', state.mechanic && !state.mechanicOff);
+  // strategy modes
+  $('modes-box').classList.toggle('hidden', !modesOpen());
+  const mw = modeWait();
+  document.querySelectorAll('.smode').forEach((b) => { b.classList.toggle('active', b.dataset.m === state.mode); b.disabled = mw > 0 && b.dataset.m !== state.mode; });
+  const cur = MODES.find((m) => m.id === state.mode);
+  $('mode-desc').textContent = `${cur.name}: ${cur.desc}${mw > 0 ? ` · switch again in ${Math.ceil(mw)}s` : ''}`;
+  renderMissions();
   document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
   // upgrades
   const sMax = state.speedLvl >= CONFIG.speedMaxLevel;
@@ -422,6 +461,87 @@ function updateMachine() {
   const f = incomeFactors();
   const fh = f.length ? f.map(([n, v]) => `<div class="kv"><span>${esc(n)}</span><b>×${v >= 100 ? fmt(v) : v.toFixed(2)}</b></div>`).join('') : '<p class="small muted">No multipliers yet. Cards, chips and gold add them.</p>';
   if ($('breakdown').innerHTML !== fh) $('breakdown').innerHTML = fh;
+}
+
+// ---------------------------------------------------------------------------
+// Missions
+// ---------------------------------------------------------------------------
+function renderMissions() {
+  const el = $('missions');
+  const html = state.missions.map((m, i) => {
+    const done = m.have >= m.need, rw = MISSION_REWARDS.find((x) => x.id === m.reward) || MISSION_REWARDS[0];
+    return `<div class="mission ${done ? 'done' : ''}"><div class="m-main"><div class="m-text">${esc(missionText(m))}</div>
+      <div class="progress thin"><i style="width:${Math.min(100, (100 * m.have) / m.need)}%"></i></div><div class="small muted">${fmt(m.have)}/${fmt(m.need)} · ${esc(rw.text())}</div></div>
+      ${done ? `<button class="btn gold small" data-claim="${i}">Claim</button>` : ''}</div>`;
+  }).join('') || '<p class="small muted">New missions arrive soon.</p>';
+  if (el.dataset.h !== html) {
+    el.dataset.h = html; el.innerHTML = html;
+    el.querySelectorAll('[data-claim]').forEach((b) => b.addEventListener('click', () => {
+      const res = claimMission(+b.dataset.claim);
+      if (res) { sfx('cash'); flyCoins(b, $('money'), 6); flash(`📋 Mission done: ${res.text}`); buzz(30); save(); updateUI(); }
+    }));
+  }
+  $('missions-count').textContent = state.missionsDone ? `${state.missionsDone} done` : '';
+}
+hooks.missionReady = () => { if (!hooks.missionReady.t) { hooks.missionReady.t = setTimeout(() => { hooks.missionReady.t = 0; sfx('win', 8); }, 200); } };
+
+// Short vibration on phones
+function buzz(ms) { if (settings.vibrate !== false && navigator.vibrate && !reducedMotion()) { try { navigator.vibrate(ms); } catch (e) { /* not allowed */ } } }
+
+// ---------------------------------------------------------------------------
+// Shop: crowns from optional ads, spent on convenience and looks
+// ---------------------------------------------------------------------------
+function applySkin() {
+  const sk = SKINS.find((x) => x.id === state.skin) || SKINS[0];
+  const cab = $('cabinet');
+  cab.style.setProperty('--c1', sk.c1); cab.style.setProperty('--c2', sk.c2); cab.style.setProperty('--trim', sk.trim);
+}
+async function watchAd() {
+  if (!adReady()) return;
+  // Placeholder: the mobile build will show a real rewarded video here.
+  let left = 5;
+  const m = $('modal');
+  const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The mobile app will play a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null });
+  const ok = m.querySelector('.btn.primary'); ok.disabled = true;
+  const iv = setInterval(() => { left--; const el = $('ad-left'); if (el) el.textContent = left > 0 ? left : '✓'; if (left <= 0) { clearInterval(iv); ok.disabled = false; ok.textContent = 'Collect reward'; } }, 1000);
+  await p;
+  clearInterval(iv);
+  if (left > 0) { flash('Watch the whole ad to get crowns'); return; }
+  const n = rewardAd();
+  if (n) { sfx('jackpot'); confetti(80); buzz(60); bigWin('+' + n + ' CROWNS', `${adsLeft()} ads left today`, 0); save(); renderAll(); }
+}
+function renderShop() {
+  const ready = adReady(), left = adsLeft(), wait = adWait();
+  let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40), finish missions, or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
+    <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today.</p></div>
+    <div class="hero-side"><div class="big-num">${fmt(state.crowns)}</div><div class="small muted">crowns</div>
+    <button id="watch-ad" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? '📺 Watch ad' : left ? `Next ad in ${fmtTime(wait)}` : 'Back tomorrow'}</button></div></div>`;
+  html += '<h3>Boosts</h3><div class="shop">' + CROWN_SHOP.map((it) => {
+    const ok = !it.ok || it.ok();
+    return `<div class="item"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>
+      <button class="btn buy" data-crown="${it.id}" ${!ok || state.crowns < it.cost ? 'disabled' : ''}>${it.cost} <small>👑</small></button></div>`;
+  }).join('') + '</div>';
+  html += '<h3>Upgrades</h3><div class="shop">' + CROWN_UPGRADES.map((it) => {
+    const l = lvl(state.crownUps, it.id), maxed = l >= it.max, cost = it.cost(l);
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)} <span class="lv">Lv ${l}/${it.max}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
+      <button class="btn buy" data-cup="${it.id}" ${maxed || state.crowns < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${cost} <small>👑</small>`}</button></div>`;
+  }).join('') + '</div>';
+  html += '<h3>Machine skins</h3><div class="skins">' + SKINS.map((sk) => {
+    const own = state.skins.includes(sk.id), on = state.skin === sk.id;
+    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && state.crowns < sk.cost ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : `${sk.cost} 👑`}</small></button>`;
+  }).join('') + '</div>';
+  const p = $('panel-shop');
+  p.innerHTML = html;
+  $('watch-ad').addEventListener('click', watchAd);
+  p.querySelectorAll('[data-crown]').forEach((b) => b.addEventListener('click', async () => {
+    const it = CROWN_SHOP.find((x) => x.id === b.dataset.crown);
+    if (!(await modal({ title: `${it.icon} ${esc(it.name)}?`, body: `<p>${esc(it.desc)}. Costs ${it.cost} crowns.</p>`, ok: 'Use', cancel: 'Cancel' }))) return;
+    const r = useCrownItem(it.id);
+    if (r) { sfx('cash'); flash(`${it.icon} ${r}`); save(); renderAll(); }
+  }));
+  p.querySelectorAll('[data-cup]').forEach((b) => b.addEventListener('click', () => { if (buyCrownUpgrade(b.dataset.cup)) { sfx('gild'); fillMissions(); save(); renderAll(); } }));
+  p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => { if (buySkin(b.dataset.skin)) { sfx('gild'); applySkin(); save(); renderShop(); } }));
 }
 
 // ---------------------------------------------------------------------------
@@ -707,7 +827,7 @@ function renderWheel() {
     <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
     <div class="kv"><span><i class="dot" style="background:#0f8a4a"></i>💠 Zero</span><b>1 gem shard</b></div></div>
-    <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every jackpot adds one. Every spin pays.</p>
+    <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays.</p>
     <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens')}</div></div>`;
   const panel = $('panel-wheel');
   panel.innerHTML = html;
@@ -785,11 +905,15 @@ function renderGuide() {
     + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
       <b>Smelt:</b> after ${fmt(CONFIG.smeltMinChips)} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br>
-      <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night')} hours.<br>
+      <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
+      <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
+      <b>Missions:</b> short tasks with a reward; claim them on the Machine tab.<br>
+      <b>Modes:</b> Coin Rush, Card Hunt and High Roller each trade one thing for another.<br>
       <b>Keys:</b> Space = lever, B = buy all, G = gild all, 1–9 = tabs.</p></div>`;
   html += `<div><h2>Settings</h2><label class="set"><input type="checkbox" id="set-sound" ${settings.sound ? 'checked' : ''}> Sound effects</label>
     <label class="set">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${settings.volume}"></label>
     <label class="set"><input type="checkbox" id="set-motion" ${settings.reduceMotion ? 'checked' : ''}> Reduce motion</label>
+    <label class="set"><input type="checkbox" id="set-vibe" ${settings.vibrate !== false ? 'checked' : ''}> Vibrate on big wins (phones)</label>
     <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
     <h2>Save</h2><p class="small muted">Copy your save code to back up or move your game. Paste a code and press Import to load it.</p>
     <textarea id="save-code" rows="3" spellcheck="false" placeholder="Save code"></textarea>
@@ -800,6 +924,7 @@ function renderGuide() {
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
+  $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
   $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); $('save-msg').textContent = 'Your save code is above.'; });
   $('copy').addEventListener('click', () => {
@@ -834,6 +959,7 @@ function renderAll() {
   if (tab === 'smelter') renderSmelter();
   if (tab === 'gems') renderGems();
   if (tab === 'rewards') renderRewards();
+  if (tab === 'shop') renderShop();
   if (tab === 'guide') renderGuide();
   renderOffer();
   updateUI();
@@ -874,6 +1000,16 @@ function init() {
   $('luck-btn').addEventListener('click', () => { if (buyLuck()) { sfx('buy'); save(); updateUI(); } else sfx('error'); });
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
+  $('mech-btn').addEventListener('click', () => {
+    if (state.mechanic) { state.mechanicOff = !state.mechanicOff; sfx('buy'); }
+    else if (hireMechanic()) { sfx('gild'); flash('🔧 The Mechanic is on the job'); } else { sfx('error'); return; }
+    save(); updateUI();
+  });
+  $('modes').innerHTML = MODES.map((m) => `<button class="smode" data-m="${m.id}" title="${esc(m.desc)}"><span>${m.icon}</span>${esc(m.name)}</button>`).join('');
+  document.querySelectorAll('.smode').forEach((b) => b.addEventListener('click', () => { if (setMode(b.dataset.m)) { sfx('buy'); save(); updateUI(); } }));
+  applySkin();
+  fillMissions();
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('keydown', (e) => {
     if ($('modal').classList.contains('show') || e.target.matches('input, textarea')) return;
     if (e.code === 'Space') { e.preventDefault(); pullLever(); }
@@ -906,11 +1042,12 @@ function init() {
     trackChallenge();
     checkTrophies();
     if (hasRung('autogild') && gildReady()) { gildAll(); }
-    if (hasRung('autobuy') && ticks % 2 === 0) { if (buyCheapest(25) && structureKey() !== machineKey && tab === 'machine') buildMachine(); }
+    if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
+    if (ticks % 20 === 0) fillMissions();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();
       if (tab === 'cards' && !document.querySelector('#panel-cards :hover')) renderCards();
-      if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards') { if (!document.querySelector(`#panel-${tab} :hover`)) renderAll(); }
+      if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop') { if (!document.querySelector(`#panel-${tab} :hover`)) renderAll(); }
     }
     if (ticks % 8 === 0) autoWheelTick();
     updateUI();

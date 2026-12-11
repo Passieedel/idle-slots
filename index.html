@@ -2,9 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1a0b2e">
   <title>Idle Slots</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,6 +27,7 @@
       <span id="w-shards" class="wpill shards hidden" title="Gem shards: from jackpots and the wheel"></span>
       <span id="w-tokens" class="wpill tokens hidden" title="Tokens: from the wheel, spend in the token shop"></span>
       <span id="w-spins" class="wpill spins hidden" title="Wheel spins"></span>
+      <span id="w-crowns" class="wpill crowns hidden" title="Crowns: premium currency from optional ads"></span>
     </div>
   </header>
 
@@ -43,15 +49,19 @@
               <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">⚡ Buy all</button>
               <button id="gild-all" class="btn gold hidden" title="Key G">✨ Gild all</button>
             </div>
+            <div class="spin-track" title="Next spin"><i id="spin-bar"></i></div>
             <button id="lever" class="lever" title="Pull the lever (Space)"><span class="lever-stick"></span><span class="lever-ball"></span><span class="lever-label">SPIN</span></button>
           </div>
           <div class="upgrades">
             <div class="upg"><div class="upg-main"><div class="upg-name">⏱️ Speed <span id="speed-lvl" class="lv"></span></div><div id="speed-desc" class="small muted"></div></div><button id="speed-btn" class="btn buy"></button></div>
             <div class="upg"><div class="upg-main"><div class="upg-name">🍀 Luck <span id="luck-lvl" class="lv"></span></div><div id="luck-desc" class="small muted"></div></div><button id="luck-btn" class="btn buy"></button></div>
+            <div class="upg hidden" id="mech"><div class="upg-main"><div class="upg-name">🔧 Mechanic</div><div id="mech-desc" class="small muted"></div></div><button id="mech-btn" class="btn buy"></button></div>
           </div>
+          <div id="modes-box" class="modes-box hidden"><div class="upg-name">Strategy</div><div id="modes" class="smodes"></div><div id="mode-desc" class="small muted"></div></div>
         </div>
         <aside class="side-col">
           <div id="goal" class="goal card"></div>
+          <div class="card" id="missions-card"><h3>Missions <small id="missions-count" class="muted"></small></h3><div id="missions" class="missions"></div></div>
           <div class="card"><h3>Recent spins</h3><div id="spin-log"></div></div>
           <div id="breakdown-box" class="card breakdown-box">
             <button id="breakdown-toggle" class="link-btn">Where does my income come from? ▾</button>
@@ -67,6 +77,7 @@
     <section id="panel-smelter" class="panel"></section>
     <section id="panel-gems" class="panel"></section>
     <section id="panel-rewards" class="panel"></section>
+    <section id="panel-shop" class="panel"></section>
     <section id="panel-guide" class="panel"></section>
   </main>
 
