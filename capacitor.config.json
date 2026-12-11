@@ -1,0 +1,21 @@
+{
+  "appId": "com.passieedel.idleslots",
+  "appName": "Idle Slots",
+  "webDir": "www",
+  "backgroundColor": "#efe4cb",
+  "android": {
+    "backgroundColor": "#efe4cb"
+  },
+  "ios": {
+    "backgroundColor": "#efe4cb",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "launchAutoHide": true,
+      "backgroundColor": "#efe4cb",
+      "showSpinner": false
+    }
+  }
+}

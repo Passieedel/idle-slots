@@ -547,12 +547,25 @@ function applySkin() {
   const cab = $('cabinet');
   cab.style.setProperty('--c1', sk.c1); cab.style.setProperty('--c2', sk.c2); cab.style.setProperty('--trim', sk.trim);
 }
-// Plays one rewarded ad. Resolves true only when it was watched to the end.
-// Placeholder: the mobile build will show a real rewarded video here.
+// Plays one rewarded ad. Resolves true when it was watched to the end, false when closed early,
+// and null when no ad could be loaded (offline, no ad in stock). The app plays a real ad (js/ads.js);
+// a browser shows a short placeholder instead.
 async function playAd(what) {
+  if (!Ads.real) return placeholderAd(what);
+  if (Ads.busy) return false;
+  flash('Loading ad…');
+  const musicWasOn = !!music.timer;
+  musicStop();
+  const r = await Ads.show();
+  if (musicWasOn) musicStart();
+  if (r === 'rewarded') return true;
+  if (r === 'cancelled') { flash(`Watch the whole ad to get ${what}`); return false; }
+  return null;
+}
+async function placeholderAd(what) {
   let left = 5;
   const m = $('modal');
-  const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The mobile app will play a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null });
+  const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The phone app plays a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null });
   const ok = m.querySelector('.btn.primary'); ok.disabled = true;
   const iv = setInterval(() => { left--; const el = $('ad-left'); if (el) el.textContent = left > 0 ? left : '✓'; if (left <= 0) { clearInterval(iv); ok.disabled = false; ok.textContent = 'Collect reward'; } }, 1000);
   await p;
@@ -562,7 +575,9 @@ async function playAd(what) {
 }
 async function watchAd() {
   if (!adReady()) return;
-  if (!(await playAd('crowns'))) return;
+  const watched = await playAd('crowns');
+  if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
+  if (!watched) return;
   const n = rewardAd();
   if (n) { sfx('jackpot'); confetti(80); buzz(60); bigWin('+' + n + ' CROWNS', `${adsLeft()} ads left today`, 0); save(); renderAll(); }
 }
@@ -974,7 +989,13 @@ function renderRewards() {
   }
   const p = $('panel-rewards');
   p.innerHTML = ink(html + '</div>');
-  $('claim').addEventListener('click', async () => { if (!dailyReady() || !(await playAd('your daily bonus'))) return; const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
+  $('claim').addEventListener('click', async () => {
+    if (!dailyReady()) return;
+    // No ad in stock (offline, or a new app that ads don't fill yet): the bonus is free today, so the streak never breaks on our side
+    const watched = await playAd('your daily bonus');
+    if (watched === false) return;
+    if (watched === null) flash('No ad available, so this one is on the house.');
+    const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
 }
 
 function renderGuide() {
@@ -1041,6 +1062,8 @@ function renderSettings() {
     <textarea id="save-code" rows="3" spellcheck="false" placeholder="Save code"></textarea>
     <div class="row-btns"><button class="btn" id="exp">Export</button><button class="btn" id="copy">Copy</button><button class="btn" id="imp">Import</button></div>
     <p class="small" id="save-msg"></p><button class="btn danger" id="reset">Reset everything</button></section>
+    ${Ads.real || CONFIG.privacyUrl ? `<section class="set-group"><h2>Privacy and ads</h2><p class="small muted">Ads only play when you choose to watch one. Your save stays on this device.</p>
+    <div class="row-btns">${Ads.real && Ads.privacyOptions ? '<button class="btn" id="ad-privacy">Ad privacy choices</button>' : ''}${CONFIG.privacyUrl ? `<a class="btn" href="${esc(CONFIG.privacyUrl)}" target="_blank" rel="noopener">Privacy policy</a>` : ''}</div></section>` : ''}
     <p class="small muted">Idle Slots · all art, music and sound are original and made in the game itself.</p></div>`;
   const p = $('panel-settings');
   p.innerHTML = ink(html);
@@ -1054,6 +1077,7 @@ function renderSettings() {
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
   $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
+  if ($('ad-privacy')) $('ad-privacy').addEventListener('click', () => Ads.openPrivacyOptions());
   $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); $('save-msg').textContent = 'Your save code is above.'; });
   $('copy').addEventListener('click', () => {
     if (!$('save-code').value) $('save-code').value = exportSave();
@@ -1129,7 +1153,7 @@ function init() {
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('keydown', (e) => {
     if ($('modal').classList.contains('show') || e.target.matches('input, textarea')) return;
     if (e.code === 'Space') { e.preventDefault(); pullLever(); }

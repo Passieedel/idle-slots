@@ -51,7 +51,11 @@ function newState() {
 let settings = Object.assign({ sound: true, volume: 0.5, music: true, musicVolume: 0.35, musicTrack: 'lounge', floaters: true, confirmCashout: true, numbers: 'short', tutorialDone: false, reduceMotion: false }, (() => {
   try { return JSON.parse(localStorage.getItem(CONFIG.settingsKey)) || {}; } catch (e) { return {}; }
 })());
-function saveSettings() { try { localStorage.setItem(CONFIG.settingsKey, JSON.stringify(settings)); } catch (e) { /* storage unavailable */ } }
+function saveSettings() {
+  const raw = JSON.stringify(settings);
+  try { localStorage.setItem(CONFIG.settingsKey, raw); } catch (e) { /* storage unavailable */ }
+  if (typeof Native !== 'undefined') Native.backup(CONFIG.settingsKey, raw);
+}
 
 let state = load() || newState();
 
@@ -962,7 +966,9 @@ function claimDaily() {
 // ---------------------------------------------------------------------------
 function save() {
   state.lastSeen = Date.now();
-  try { localStorage.setItem(CONFIG.saveKey, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
+  const raw = JSON.stringify(state);
+  try { localStorage.setItem(CONFIG.saveKey, raw); } catch (e) { /* storage unavailable */ }
+  if (typeof Native !== 'undefined') Native.backup(CONFIG.saveKey, raw);
 }
 function load(raw) {
   try {

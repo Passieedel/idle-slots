@@ -4,6 +4,8 @@ An idle game built around a slot machine. Pull the lever, buy reels and levels, 
 
 Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. Served over HTTPS it installs as a phone app (web app manifest + offline service worker).
 
+**iOS and Android apps.** Capacitor wraps the same files into native apps (`android/`, `ios/`) with real rewarded ads from AdMob. `npm install`, then `npm run android` or `npm run ios`. Setup, ad IDs and the store checklist: [docs/RELEASE.md](docs/RELEASE.md).
+
 ## How to play
 
 - **Machine.** Every payline (row) pays for the symbols on it. Matching symbols make combos, from a Pair (×2) up to the Mega Jackpot (×7777). Buy reels and levels with coins. The first run starts on the lever; autospin turns on with the 3rd reel.
@@ -19,7 +21,7 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 - **Gems.** Cut gem shards into gems, merge three into a better one, and socket them into paylines.
 - **Rewards.** Daily streak bonus, daily events and trophies with small permanent boosts.
 
-- **Shop.** Crowns are the premium currency. They are free: optional ads give a random amount (placeholder ad for now) and the daily bonus gives some too. Crowns buy time warps, boosts, upgrades and machine skins. There are no purchases.
+- **Shop.** Crowns are the premium currency. They are free: optional rewarded ads give a random amount (AdMob in the apps, a placeholder in the browser) and the daily bonus gives some too. Crowns buy time warps, boosts, upgrades and machine skins. There are no purchases.
 
 The **Next goal** card on the Machine tab always shows what to aim for, with a short progress line (for example the best reel's level and the next ×2). On other tabs it only shows up when there is something to do right now, like a cash-out or a card to pick. The first cash-out is offered after 5 minutes and 200 levels, so new players learn the prestige loop early; a gild is not required. Tabs appear as you unlock them.
 
@@ -35,11 +37,13 @@ Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 | `js/core.js` | Game rules and state (no DOM) |
 | `js/fx.js` | SVG symbols, synthesized sound, coins and confetti |
 | `js/ui.js` | Rendering, spin animation and input |
+| `js/ads.js` | Rewarded ads: AdMob in the apps, placeholder in the browser |
+| `js/native.js` | App glue: loads the game scripts, save backup, back button |
 | `style.css` | Look and layout |
 
 The save lives in `localStorage` under `idle-slots-save-v3`. Saves from the old Dutch version (v2) are not carried over.
 
-Rule checks: `node tests/core.test.js` (needs Node, no packages).
+Rule checks: `node tests/core.test.js` or `npm test` (needs Node, no packages).
 
 ## Late game
 - **High Stakes.** After the 6th ladder rung, endless rungs: each gives all income ×2 and chips ×1.25 and costs 5× the last. Kept forever.
@@ -49,7 +53,7 @@ Rule checks: `node tests/core.test.js` (needs Node, no packages).
 
 ## Settings and sound
 - A Settings tab (under More): background music (3 original tracks generated live with Web Audio), music and effect volume, vibration, floating numbers, reduce motion, cash-out confirmation, number format, save export/import and reset.
-- The daily bonus is claimed by watching one short ad (placeholder for now). It does not use up the crown ads.
+- The daily bonus is claimed by watching one short ad. It does not use up the crown ads. If no ad can load, the bonus is free that day.
 
 ## Story
 "The Lucky Gull": 18 short chapters (letters and scenes) about inheriting a shut-down pier arcade, unlocked by progress from the first spin to the late game. They pop up as letters and can be reread under More > Story. Characters and text are original (js/story.js).
