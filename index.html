@@ -11,8 +11,117 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
+  <style>
+    /* Startup screen: Boreas Lumen mark, then the paper loading ticket. Inline so it paints before anything else loads. */
+    html { background: #070b1a; }
+    #boot { position: fixed; inset: 0; z-index: 9999; background: #070b1a; overflow: hidden; -webkit-tap-highlight-color: transparent; transition: opacity .35s ease; }
+    #boot.done { opacity: 0; pointer-events: none; }
+    .boot-brand { position: absolute; inset: 0; transition: opacity .3s ease; }
+    .boot-mark { position: absolute; left: 50%; top: 50%; width: 124px; height: 78px; transform: translate(-50%, -50%); overflow: visible; }
+    .boot-mark .arc { fill: none; stroke: url(#boot-grad); stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; animation: boot-draw .7s cubic-bezier(.3,.7,.2,1) both; }
+    .boot-mark .a3 { animation-delay: .25s; } .boot-mark .a2 { animation-delay: .4s; } .boot-mark .a1 { animation-delay: .55s; }
+    .boot-mark .dot { fill: #fff; transform-origin: 128px 210px; transform: scale(0); animation: boot-pop .35s cubic-bezier(.3,1.6,.5,1) .05s forwards; }
+    .boot-word, .boot-pres { position: absolute; left: 0; right: 0; text-align: center; opacity: 0; animation: boot-rise .5s ease .85s forwards; font-family: Manrope, "Segoe UI Variable", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif; }
+    .boot-word { top: calc(50% + 58px); color: #e8ecf8; font-size: 22px; font-weight: 700; letter-spacing: .01em; }
+    .boot-pres { top: calc(50% + 90px); color: #9aa3c0; font-size: 11px; font-weight: 600; letter-spacing: .34em; text-transform: uppercase; animation-delay: 1.05s; }
+    #boot.still .arc { stroke-dashoffset: 0; opacity: 1; animation: none; }
+    #boot.still .dot { transform: none; animation: none; }
+    @keyframes boot-draw { 0% { opacity: 0; stroke-dashoffset: 1; } 8% { opacity: 1; } 100% { opacity: 1; stroke-dashoffset: 0; } }
+    @keyframes boot-pop { to { transform: scale(1); } }
+    @keyframes boot-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    .boot-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s;
+      background: #efe4cb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .13 0 0 0 0 .11 0 0 0 0 .09 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); color: #211c16; }
+    #boot.stage-load { background: #efe4cb; }
+    #boot.stage-load .boot-brand { opacity: 0; }
+    #boot.stage-load .boot-load { opacity: 1; visibility: visible; transition: opacity .35s ease; }
+    .boot-ticket { width: min(78vw, 300px); padding: 22px 20px 16px; background: #f7efdc; border: 2.5px solid #211c16; box-shadow: 6px 6px 0 #211c16; transform: rotate(-1.5deg) translateY(10px); transition: transform .45s cubic-bezier(.3,1.4,.5,1); text-align: center; }
+    #boot.stage-load .boot-ticket { transform: rotate(-1.5deg); }
+    #boot.done .boot-ticket { transform: rotate(-4deg) translateY(-24px); }
+    .boot-reels { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
+    .boot-reels span { width: 44px; height: 50px; overflow: hidden; border: 2px solid #211c16; background: #fff8e8; box-shadow: 2px 2px 0 #211c16; }
+    .boot-reels i { display: block; font: normal 900 30px/50px Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", "American Typewriter", "Courier New", serif; animation: boot-reel .66s steps(3) infinite; }
+    .boot-reels span:nth-child(2) i { animation-duration: .54s; animation-delay: -.2s; } .boot-reels span:nth-child(3) i { animation-duration: .78s; animation-delay: -.4s; }
+    .boot-reels b { display: block; height: 50px; font-weight: 900; } .boot-reels .r { color: #c8402a; } .boot-reels .m { color: #e0a412; } .boot-reels .k { color: #211c16; }
+    #boot.won .boot-reels i { animation: none; transform: none; }
+    #boot.won .boot-reels span { animation: boot-thunk .3s ease; }
+    @keyframes boot-reel { to { transform: translateY(-150px); } }
+    @keyframes boot-thunk { 40% { transform: translateY(3px); } }
+    .boot-title { font: 900 30px/1 Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", "American Typewriter", "Courier New", serif; letter-spacing: .5px; text-transform: uppercase; }
+    .boot-sub { margin: 6px 0 16px; font: italic 14px Georgia, "Iowan Old Style", "Palatino Linotype", serif; color: #6e604a; }
+    .boot-bar { height: 14px; border: 2px solid #211c16; background: #fff8e8; }
+    .boot-bar i { display: block; height: 100%; width: 0; background: #e0a412; border-right: 2px solid #211c16; transition: width .6s steps(6); }
+    .boot-msg { margin-top: 9px; min-height: 1.2em; font: 700 12px "Courier New", Courier, ui-monospace, monospace; letter-spacing: 1px; text-transform: uppercase; color: #211c16; }
+    @media (prefers-reduced-motion: reduce) { .boot-mark .arc, .boot-mark .dot, .boot-word, .boot-pres, .boot-reels i { animation: none !important; stroke-dashoffset: 0 !important; transform: none !important; opacity: 1 !important; } }
+  </style>
 </head>
 <body>
+  <div id="boot" aria-label="Loading Idle Slots" role="status">
+    <div class="boot-brand">
+      <svg class="boot-mark" viewBox="25 92 206 130" aria-hidden="true">
+        <defs><linearGradient id="boot-grad" gradientUnits="userSpaceOnUse" x1="30" y1="0" x2="226" y2="0"><stop offset="0" stop-color="#4BE3A6"/><stop offset=".5" stop-color="#48AAE0"/><stop offset=".76" stop-color="#8B6CFF"/><stop offset="1" stop-color="#DE6CD2"/></linearGradient></defs>
+        <path class="arc a1" pathLength="1" d="M36.5 207a91.5 91.5 0 0 1 183 0" stroke-width="23"/>
+        <path class="arc a2" pathLength="1" d="M64 207a64 64 0 0 1 128 0" stroke-width="20" stroke-opacity=".8"/>
+        <path class="arc a3" pathLength="1" d="M90 207a38 38 0 0 1 76 0" stroke-width="16" stroke-opacity=".6"/>
+        <circle class="dot" cx="128" cy="210" r="10.5"/>
+      </svg>
+      <div class="boot-word">Boreas Lumen</div>
+      <div class="boot-pres">presents</div>
+    </div>
+    <div class="boot-load">
+      <div class="boot-ticket">
+        <div class="boot-reels" aria-hidden="true">
+          <span><i><b class="r">7</b><b class="m">&#9733;&#xFE0E;</b><b class="k">&#9830;&#xFE0E;</b><b class="r">7</b></i></span>
+          <span><i><b class="r">7</b><b class="k">&#9830;&#xFE0E;</b><b class="m">&#9733;&#xFE0E;</b><b class="r">7</b></i></span>
+          <span><i><b class="r">7</b><b class="m">&#9733;&#xFE0E;</b><b class="k">&#9830;&#xFE0E;</b><b class="r">7</b></i></span>
+        </div>
+        <div class="boot-title">Idle Slots</div>
+        <div class="boot-sub">a pocket casino that plays itself</div>
+        <div class="boot-bar"><i id="boot-fill"></i></div>
+        <div class="boot-msg" id="boot-msg">Oiling the reels&hellip;</div>
+      </div>
+    </div>
+  </div>
+  <script>
+  // Startup screen timing. native.js reports progress with Boot.progress() and calls Boot.ready() once the game runs.
+  window.Boot = (function () {
+    var el = document.getElementById('boot'), fill = document.getElementById('boot-fill'), msg = document.getElementById('boot-msg');
+    var cap = window.Capacitor, app = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // In the app the native splash already showed the mark, so it stays put instead of drawing in again
+    if (app || reduce) el.classList.add('still');
+    var MSGS = ['Oiling the reels', 'Shuffling the deck', 'Counting the chips', 'Finding your save'];
+    var pct = 0, ready = false, loadAt = 0, gone = false, mi = 0, ticker = 0;
+    var brandTimer = setTimeout(toLoad, reduce ? 1000 : 1900);
+    function paint() { if (loadAt) fill.style.width = Math.round(pct * 100) + '%'; }
+    function toLoad() {
+      if (loadAt) return;
+      clearTimeout(brandTimer);
+      loadAt = Date.now();
+      el.classList.add('stage-load');
+      ticker = setInterval(function () { mi = Math.min(mi + 1, MSGS.length - 1); msg.textContent = MSGS[mi] + '…'; }, 520);
+      setTimeout(paint, 60);
+      check();
+    }
+    function check() { if (ready && loadAt) setTimeout(end, Math.max(0, 1100 - (Date.now() - loadAt))); }
+    function end() {
+      if (gone) return;
+      gone = true; clearInterval(ticker);
+      pct = 1; paint(); msg.textContent = 'Ready!';
+      el.classList.add('won');
+      setTimeout(function () { el.classList.add('done'); }, 420);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); document.documentElement.style.background = '#efe4cb'; }, 820);
+    }
+    // A tap skips ahead: from the mark to the ticket, and from the ticket into the game once it is ready
+    el.addEventListener('click', function () { if (!loadAt) toLoad(); else if (ready) end(); });
+    // Never trap the player behind the startup screen if a script fails
+    setTimeout(function () { ready = true; check(); }, 9000);
+    return {
+      progress: function (f) { pct = Math.max(pct, Math.min(1, f)); paint(); },
+      ready: function () { ready = true; pct = 1; paint(); check(); }
+    };
+  })();
+  </script>
   <canvas id="fx-canvas" aria-hidden="true"></canvas>
 
   <header class="top">

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Boreas Lumen mark for the Android 12+ system splash. 240dp box; the mark sits inside the visible 160dp circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <group
+        android:scaleX="0.6"
+        android:scaleY="0.6"
+        android:translateX="43.2"
+        android:translateY="25.95">
+        <path
+            android:pathData="M36.5,207a91.5,91.5 0,0 1,183 0"
+            android:strokeWidth="23"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="30" android:startY="0" android:endX="226" android:endY="0">
+                    <item android:offset="0" android:color="#FF4BE3A6"/>
+                    <item android:offset="0.5" android:color="#FF48AAE0"/>
+                    <item android:offset="0.76" android:color="#FF8B6CFF"/>
+                    <item android:offset="1" android:color="#FFDE6CD2"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M64,207a64,64 0,0 1,128 0"
+            android:strokeWidth="20"
+            android:strokeAlpha="0.8"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="30" android:startY="0" android:endX="226" android:endY="0">
+                    <item android:offset="0" android:color="#FF4BE3A6"/>
+                    <item android:offset="0.5" android:color="#FF48AAE0"/>
+                    <item android:offset="0.76" android:color="#FF8B6CFF"/>
+                    <item android:offset="1" android:color="#FFDE6CD2"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M90,207a38,38 0,0 1,76 0"
+            android:strokeWidth="16"
+            android:strokeAlpha="0.6"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="30" android:startY="0" android:endX="226" android:endY="0">
+                    <item android:offset="0" android:color="#FF4BE3A6"/>
+                    <item android:offset="0.5" android:color="#FF48AAE0"/>
+                    <item android:offset="0.76" android:color="#FF8B6CFF"/>
+                    <item android:offset="1" android:color="#FFDE6CD2"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M117.5,210a10.5,10.5 0,1 0,21 0a10.5,10.5 0,1 0,-21 0"
+            android:fillColor="#FFFFFFFF"/>
+    </group>
+</vector>
