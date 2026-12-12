@@ -671,6 +671,10 @@ function shopHtml(items, shopKey, currency, unit) {
   return '<div class="shop">' + items.map((it) => {
     const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, cost = it.cost(l);
     const blocked = it.canBuy && !it.canBuy();
+    if (it.perk && !hasPerk(it.perk)) {
+      const ch = CHALLENGES.find((t) => t.id === it.perk);
+      return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 Beat the hard challenge ${esc(ch.name)}</div></div><button class="btn buy" disabled>Locked</button></div>`;
+    }
     return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
       <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>${unit}</small>`}</button></div>`;
   }).join('') + '</div>';
@@ -709,7 +713,7 @@ function renderCards() {
     const open = specUnlocked(sp), on = inDeck(sp.id), inh = state.hand.includes(specId(sp.id));
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !on ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-deck="${sp.id}"` : ''}>
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${inh ? ' <span class="tag">in hand</span>' : ''}</div><div class="small">${esc(sp.desc)}</div>
-      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`}</div></div>`;
+      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 ${specUnlockText(sp)}`}</div></div>`;
   };
   html += `</div><h3>Deck builder <small class="muted">${state.deck.length}/${deckSlots()} casino card slots · ${owned.length}/${SPECIALS.length} collected</small></h3>
     <p class="small muted">Your deck holds ${52 - state.cut.length} number cards plus the casino cards you choose. Pick the ones that fit your plan; changes count from the next draw. More slots: Card Sleeves (chips) and Deck Box (gold).</p>
@@ -780,7 +784,7 @@ function renderChallenges() {
   for (const t of CHALLENGES) {
     const open = challengeUnlocked(t), rec = state.challenges[t.id] || { best: 0, done: false };
     const need = t.unlock.smelts ? `${t.unlock.smelts} smelt${t.unlock.smelts > 1 ? 's' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
-    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done ? '🏆 ' : ''}${esc(t.name)}</div>
+    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
       <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws</div>
       ${open ? (state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`) : `<div class="small muted">🔒 After ${need}</div>`}</div>`;

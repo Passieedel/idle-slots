@@ -152,6 +152,10 @@ const CHIP_SHOP = [
   { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 60 * Math.pow(4, l), max: 5 },
   { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 casino card slot in your deck per level',        cost: (l) => 150 * Math.pow(6, l), max: 3 },
   { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 100 * Math.pow(8, l), max: 2 },
+  // Opened by hard challenges (see CHALLENGES perk)
+  { id: 'hot',      name: 'Hot Streak',      desc: 'Card meter fills ×1.5 faster per level',            cost: (l) => 600 * Math.pow(6, l), max: 5, perk: 'cold' },
+  { id: 'vip',      name: 'VIP Table',       desc: 'All income ×3 per level',                           cost: (l) => 400 * Math.pow(6, l), max: 5, perk: 'grind' },
+  { id: 'cut',      name: "Croupier's Cut",  desc: 'Chips from cash-outs ×1.25 per level',              cost: (l) => 1500 * Math.pow(8, l), max: 5, perk: 'blind' },
 ];
 
 // Vault: bought with gold, kept forever
@@ -215,6 +219,10 @@ const CHALLENGES = [
   { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, goal: 8,  reward: 'Gilding gives ×2.5 instead of ×2' },
   { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { smelts: 8 }, goal: 15, reward: 'Level prices climb slower forever' },
   { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, goal: 10, reward: 'All income ×1.5 forever' },
+  // Hard challenges: two or three handicaps at once. Beating one opens a new chip upgrade, kept forever (also through smelts).
+  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2 }, goal: 14, reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
+  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3 }, goal: 12, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
+  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5 }, goal: 12, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
 const CHALLENGE_BONUS_PER_DRAW = 0.01;
 
@@ -313,6 +321,12 @@ const SPECIALS = [
   { id: 'vaultdoor',icon: '🚪', name: 'Vault Door',      desc: 'On draw: +2 gold',                                 unlock: { stat: 'smelts', n: 10, what: 'smelts' } },
   { id: 'legend',   icon: '👑', name: 'Living Legend',   desc: 'In hand: all income ×2',                           unlock: { stat: 'mastery', n: 40, what: 'mastery ranks' } },
   { id: 'heirloom', icon: '🧳', name: 'Heirloom',        desc: 'Finish a round through the deck with this in hand: +1 frame', unlock: { stat: 'smelts', n: 7, what: 'smelts' } },
+  // Trophy cards: unlocked by reaching a trophy tier (tier counts from 1)
+  { id: 'goose',    icon: '🏅', name: 'Golden Goose',    desc: 'In hand: all income ×1.75',                        unlock: { trophy: 'jackpot', tier: 3 } },
+  { id: 'ledger',   icon: '📖', name: 'Ledger',          desc: 'In hand: chips on cash-out +25%',                  unlock: { trophy: 'cashout', tier: 3 } },
+  { id: 'compass',  icon: '🌀', name: 'Compass',         desc: 'In hand: card meter fills ×1.5 faster',            unlock: { trophy: 'decks', tier: 2 } },
+  { id: 'medal',    icon: '🏆', name: 'Full Album',      desc: 'In hand: +8 luck',                                 unlock: { trophy: 'album', tier: 4 } },
+  { id: 'gauntlet', icon: '🔥', name: 'Gauntlet',        desc: 'In hand: chips on cash-out +40%',                  unlock: { trophy: 'contender', tier: 4 } },
 ];
 
 const SUITS = [

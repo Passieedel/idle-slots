@@ -29,7 +29,7 @@ function freshRun(s) {
 function newState() {
   const s = {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0, lastEarned: 0,
-    gold: 0, vault: {},
+    gold: 0, vault: {}, perks: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
     album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
@@ -74,7 +74,9 @@ function fmt(n) {
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
 const lvl = (shop, id) => (shop && shop[id]) || 0;
-const inC = (id) => state.challenge === id;
+const inC = (id) => state.challenge === id || !!(state.challenge && (CHALLENGES.find((t) => t.id === state.challenge) || {}).rules?.includes(id));
+// Perks from hard challenges are kept forever, also through smelts
+const hasPerk = (id) => !!(state.perks && state.perks[id]);
 const hasC = (id) => !!(state.challenges[id] && state.challenges[id].done);
 const rand = (n) => Math.floor(Math.random() * n);
 
@@ -202,7 +204,7 @@ function buyShop(shopKey, items, currency, id) {
   const it = items.find((i) => i.id === id);
   const shop = state[shopKey];
   const l = lvl(shop, id);
-  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy())) return false;
+  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy()) || (it.perk && !hasPerk(it.perk))) return false;
   const cost = it.cost(l);
   if (state[currency] < cost) return false;
   state[currency] -= cost;
@@ -230,7 +232,12 @@ const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl
 const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
 const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound()); // jinx ids stay below SPEC
 const cutSlots = () => 4 * lvl(state.vault, 'scissors');
-const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
+const specUnlocked = (sp) => (sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
+function specUnlockText(sp) {
+  if (!sp.unlock.trophy) return `After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`;
+  const tr = TROPHIES.find((x) => x.id === sp.unlock.trophy);
+  return `Trophy ${tr.name} tier ${sp.unlock.tier}: ${fmt(tr.tiers[sp.unlock.tier - 1])} ${tr.what} (${fmt(tr.val())})`;
+}
 // Deck building: unlocked casino cards go into your collection; only deckSlots() of them fit in the deck
 const deckSlots = () => CONFIG.deckSlots + lvl(state.chipShop, 'sleeves') + lvl(state.vault, 'deckbox');
 const specById = (id) => SPECIALS.find((x) => x.id === id);
@@ -456,6 +463,8 @@ function incomeFactors() {
     ['High Stakes', Math.pow(STAKES.income, state.stakes || 0)],
     ['Rush Hour', (inC('rush') ? 3 : 1) * (hasC('rush') ? 1.5 : 1)],
     ['Living Legend', inHand('legend') ? 2 : 1],
+    ['VIP Table', Math.pow(3, lvl(state.chipShop, 'vip'))],
+    ['Golden Goose', inHand('goose') ? 1.75 : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
@@ -472,7 +481,7 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0);
+  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0);
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -497,7 +506,7 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
-const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1)
+const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
@@ -507,7 +516,8 @@ function chipsOnCashout() {
   return Math.floor(CONFIG.chipsFor(state.earned || 0) * Math.pow(1.4, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
-    * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1));
+    * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
+    * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1));
 }
 // Total coins this run must reach for 10% more chips than now
 // Total coins this run must reach for 10% more chips than now
@@ -741,7 +751,7 @@ function trackChallenge() {
   const t = CHALLENGES.find((x) => x.id === state.challenge);
   const rec = state.challenges[t.id];
   if (state.drawsRun > rec.best) rec.best = state.drawsRun;
-  if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; hook('challengeDone', t); }
+  if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; if (t.hard) { state.perks = state.perks || {}; state.perks[t.id] = true; } hook('challengeDone', t); }
 }
 
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');

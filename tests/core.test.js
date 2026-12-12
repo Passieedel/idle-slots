@@ -170,4 +170,16 @@ t('ads and crowns', () => {
   assert.ok(g('buySkin("neon")')); assert.equal(g('state.skin'), 'neon');
   assert.ok(g('buyCrownUpgrade("night")')); assert.equal(g('offlineHours()'), g('CONFIG.offlineBaseHours') + 3 + 2 * g('lvl(state.chipShop, "night")'));
 });
+t('hard challenges and trophy cards', () => {
+  g('state = newState(); buildPocketMap(); state.stats.smelts = 3; state.stats.cashouts = 30; state.chips = 1e9;');
+  assert.equal(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")'), false, 'locked until the challenge is beaten');
+  assert.ok(g('startChallenge("grind")')); assert.ok(g('inC("tight") && inC("snail") && !inC("bare")'), 'combined rules apply');
+  g('state.drawsRun = 12; trackChallenge(); quitChallenge();');
+  assert.ok(g('hasPerk("grind")')); assert.ok(!g('hasC("tight")'), 'no reward of the single challenges');
+  const before = g('globalMult()'); assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")')); assert.ok(Math.abs(g('globalMult()') / before - 3) < 1e-9);
+  g('state.chipsThisSmelt = 1e9; smelt()'); assert.ok(g('hasPerk("grind")'), 'perk survives a smelt');
+  const goose = g('SPECIALS.find((x) => x.id === "goose")');
+  assert.ok(!g('specUnlocked(SPECIALS.find((x) => x.id === "goose"))')); g('state.trophies.jackpot = 3'); assert.ok(g('specUnlocked(SPECIALS.find((x) => x.id === "goose"))'));
+  assert.ok(g('specUnlockText(SPECIALS.find((x) => x.id === "ledger"))').includes('Cashier'));
+});
 console.log(n, 'checks passed');
