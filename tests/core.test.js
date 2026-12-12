@@ -188,7 +188,7 @@ t('test pass fixes (Dec 12)', () => {
   // free spins keep the multi-spin count; the income median ignores turbo
   fresh(); g('state.stats.cashouts = 1; state.speedLvl = 1; state.money = 1e9; for (let i = 0; i < 4; i++) buyReel(); state.freeSpins = 1; state.freeMult = 1;');
   assert.equal(g('resolveSpin(false, 3).k'), 3);
-  g('state.lastRolls = []; for (let i = 0; i < 9; i++) resolveSpin(false, 1); var m0 = medianRoll(); state.turboUntil = Date.now() + 60e3; state.lastRolls = []; for (let i = 0; i < 9; i++) resolveSpin(false, 1)');
-  const ratio = g('medianRoll() / m0'); assert.ok(ratio > 0.5 && ratio < 2, 'median without turbo, got ×' + ratio.toFixed(2));
+  g('state.freeSpins = 0; state.lastRolls = []; state.turboUntil = Date.now() + 60e3; var r1 = resolveSpin(false, 3)');
+  assert.ok(Math.abs(g('state.lastRolls[0] - r1.total / turboMult() / 3')) <= 1e-9 * g('r1.total + 1'), 'stored roll has no turbo and no multi-spin');
 });
 console.log(n, 'checks passed');

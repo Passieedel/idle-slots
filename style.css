@@ -586,3 +586,4 @@ svg.ink { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline
 .lvl-k::after { content: ' · '; }
 .wheel-col { overflow-x: clip; }
 html, body { overflow-x: clip; } /* a toast sliding in from the side must not make the page scroll sideways */
+@media (max-width: 480px) { .wl { display: none; } } /* phones: the wallet shows icon + number only, so nothing gets cut off */

@@ -415,11 +415,11 @@ function updateUI() {
   const ips = incomePerSec(), intr = interestPerSec();
   $('rate').textContent = `${fmt(ips + intr)}/s`;
   $('mult').textContent = `×${fmt(globalMult())}`;
-  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b> chips`);
-  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b> gold`);
-  pill('w-shards', state.shards > 0 || state.gems.length > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b> shards`);
-  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b> tokens`);
-  pill('w-spins', wheelOpen(), `${inkSvg('i-wheel')}<b>${state.wheelSpins}</b> wheel<i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
+  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b><span class="wl"> chips</span>`);
+  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b><span class="wl"> gold</span>`);
+  pill('w-shards', state.shards > 0 || state.gems.length > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b><span class="wl"> shards</span>`);
+  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b><span class="wl"> tokens</span>`);
+  pill('w-spins', wheelOpen(), `${inkSvg('i-wheel')}<b>${state.wheelSpins}</b><span class="wl"> wheel</span><i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
   pill('w-crowns', state.tabsSeen.shop || state.crowns > 0, `${inkSvg('i-shop')}<b>${fmt(state.crowns)}</b>`);
 
   // badges
