@@ -220,9 +220,9 @@ const CHALLENGES = [
   { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { smelts: 8 }, goal: 15, reward: 'Level prices climb slower forever' },
   { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, goal: 10, reward: 'All income ×1.5 forever' },
   // Hard challenges: two or three handicaps at once. Beating one opens a new chip upgrade, kept forever (also through smelts).
-  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2 }, goal: 14, reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
-  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3 }, goal: 12, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
-  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5 }, goal: 12, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
+  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2 }, goal: 100, reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
+  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3 }, goal: 150, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
+  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5 }, goal: 70, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
 const CHALLENGE_BONUS_PER_DRAW = 0.01;
 

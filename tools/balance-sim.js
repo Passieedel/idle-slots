@@ -33,7 +33,7 @@ function spendChips() {
     // keep savings when the next rung (or stake) is within 3× of what we have
     const target = g('state.ladder < LADDER.length') ? rc : g('stakeCost()');
     const reserve = target <= 3 * st.chips ? target * 0.5 : 0;
-    const opts = g('CHIP_SHOP.filter((i) => !(i.max && lvl(state.chipShop, i.id) >= i.max)).map((i) => [i.id, i.cost(lvl(state.chipShop, i.id))])').sort((a, b) => a[1] - b[1]);
+    const opts = g('CHIP_SHOP.filter((i) => !(i.max && lvl(state.chipShop, i.id) >= i.max) && !(i.perk && !hasPerk(i.perk))).map((i) => [i.id, i.cost(lvl(state.chipShop, i.id))])').sort((a, b) => a[1] - b[1]);
     const o = opts.find(([, c]) => c <= st.chips - reserve);
     if (!o) break;
     g(`buyShop('chipShop', CHIP_SHOP, 'chips', '${o[0]}')`); n++; spent += o[1];

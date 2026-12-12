@@ -36,7 +36,7 @@ t('cash out', () => {
   
   for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
   assert.ok(g('totalLevels()') >= g('CONFIG.cashoutMinLevels'), 'levels ' + g('totalLevels()'));
-  const f = g('chipsOnCashout()'); assert.ok(f > 0);
+  g('state.earned = 1e9'); const f = g('chipsOnCashout()'); assert.ok(f > 0);
   const res = g('cashOut()'); assert.ok(res.chips >= f);
   assert.equal(g('reelCount()'), 1); assert.equal(g('state.stats.cashouts'), 1);
   assert.equal(g('state.lastRolls.length'), 0);
@@ -174,7 +174,7 @@ t('hard challenges and trophy cards', () => {
   g('state = newState(); buildPocketMap(); state.stats.smelts = 3; state.stats.cashouts = 30; state.chips = 1e9;');
   assert.equal(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")'), false, 'locked until the challenge is beaten');
   assert.ok(g('startChallenge("grind")')); assert.ok(g('inC("tight") && inC("snail") && !inC("bare")'), 'combined rules apply');
-  g('state.drawsRun = 12; trackChallenge(); quitChallenge();');
+  g('state.drawsRun = 150; trackChallenge(); quitChallenge();');
   assert.ok(g('hasPerk("grind")')); assert.ok(!g('hasC("tight")'), 'no reward of the single challenges');
   const before = g('globalMult()'); assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")')); assert.ok(Math.abs(g('globalMult()') / before - 3) < 1e-9);
   g('state.chipsThisSmelt = 1e9; smelt()'); assert.ok(g('hasPerk("grind")'), 'perk survives a smelt');

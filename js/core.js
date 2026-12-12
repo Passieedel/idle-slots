@@ -74,7 +74,9 @@ function fmt(n) {
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
 const lvl = (shop, id) => (shop && shop[id]) || 0;
-const inC = (id) => state.challenge === id || !!(state.challenge && (CHALLENGES.find((t) => t.id === state.challenge) || {}).rules?.includes(id));
+// A hard challenge plays the rules of several challenges at once
+const CH_RULES = Object.fromEntries(CHALLENGES.filter((t) => t.rules).map((t) => [t.id, t.rules]));
+const inC = (id) => state.challenge === id || (!!state.challenge && !!CH_RULES[state.challenge] && CH_RULES[state.challenge].includes(id));
 // Perks from hard challenges are kept forever, also through smelts
 const hasPerk = (id) => !!(state.perks && state.perks[id]);
 const hasC = (id) => !!(state.challenges[id] && state.challenges[id].done);
