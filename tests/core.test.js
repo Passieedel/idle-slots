@@ -41,16 +41,18 @@ t('cash out', () => {
   assert.equal(g('reelCount()'), 1); assert.equal(g('state.stats.cashouts'), 1);
   assert.equal(g('state.lastRolls.length'), 0);
 });
-t('chips reward deeper and longer runs', () => {
+t('chips come from income only', () => {
   const now = Date.now();
-  g(`state.runStart = ${now} - 15 * 60000; state.rows = [{ reels: [200], gold: [1] }]`); const a = g('chipsOnCashout()');
-  g('state.rows = [{ reels: [400], gold: [3] }]'); const b = g('chipsOnCashout()');
-  assert.ok(b > 2.4 * a, 'double the levels gives more than double the chips');
-  assert.ok(Math.abs(g('runBonusNow()') - 1) < 1e-3);
-  g(`state.runStart = ${now} - 3 * 60000`); const short = g('runBonusNow()');
-  g(`state.runStart = ${now} - 6 * 60000`); assert.ok(g('runBonusNow()') / 6 > short / 3, 'chips per minute rise with run length');
-  g(`state.runStart = ${now} - 60 * 60000`); assert.equal(g('runBonusNow()'), g('CONFIG.runBonusMax'));
-  g(`state.runStart = ${now}`);
+  g(`state.runStart = ${now}; state.rows = [{ reels: [200], gold: [1] }]; state.earned = 1e8`); const a = g('chipsOnCashout()');
+  g(`state.runStart = ${now} - 60 * 60000`); assert.equal(g('chipsOnCashout()'), a, 'run time does not matter');
+  g('state.earned = 1e10'); const b = g('chipsOnCashout()');
+  assert.ok(b > 2.5 * a, 'more income, clearly more chips');
+  g('state.earned = nextChipCoins()'); assert.ok(Math.abs(g('chipsOnCashout()') / b - 1.1) < 0.02, 'hint: coins for +10% chips');
+  g('state.rows = [{ reels: [150], gold: [0] }]'); assert.equal(g('chipsOnCashout()'), 0, 'opens at 200 levels');
+  g('state.rows = [{ reels: [200], gold: [1] }]; state.earned = 1e10; collectChips(); state.rows = [{ reels: [200], gold: [1] }]; state.earned = 5e9');
+  assert.equal(g('chipsOnCashout()'), 0, 'must out-earn the last run'); g('state.earned = 2e10'); assert.ok(g('chipsOnCashout()') > 0);
+  g('state.lastEarned = 0; state.rows = [{ reels: [150], gold: [0] }]');
+  g(`state.runStart = ${now}; state.earned = 0; state.money = 0; for (let i = 0; i < 20; i++) resolveSpin(true, 1)`); assert.ok(g('state.earned') > 0 && Math.abs(g('state.earned - state.money')) <= 1e-9 * g('state.money'), 'spins count as earned');
   g('state.vault.memory = 2'); assert.equal(g('rungCost(1)'), Math.ceil(250 * 0.5625)); g('state.vault.memory = 0');
 });
 t('ladder and shop', () => {
@@ -105,7 +107,7 @@ t('speed and luck are chip upgrades', () => {
   const i0 = g('spinInterval()'), p0 = g('luckPoints(0)');
   assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "speed")')); assert.ok(g('spinInterval()') < i0);
   assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "luck")')); assert.equal(g('luckPoints(0)'), p0 + 1);
-  g('state.rows = [{ reels: [300], gold: [2] }]; state.runStart = Date.now() - 20 * 60000'); assert.ok(g('!!cashOut()')); assert.equal(g('lvl(state.chipShop, "speed")'), 1, 'kept through a cash-out');
+  g('state.rows = [{ reels: [300], gold: [2] }]; state.earned = 1e9'); assert.ok(g('!!cashOut()')); assert.equal(g('lvl(state.chipShop, "speed")'), 1, 'kept through a cash-out');
 });
 t('first run: autospin with the 3rd reel', () => {
   g('state.speedLvl = 0; state.rows = [{ reels: [1, 1], gold: [0, 0] }]'); assert.ok(!g('autoOn()'));

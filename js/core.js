@@ -20,6 +20,7 @@ function freshRun(s) {
     extraChoice: 0,
     pitSec: 0,
     meter: 0,
+    earned: 0,            // coins earned this run: chips on cash-out come from this
     chipBonus: s ? s.chipBonus : 0,
     runStart: Date.now(),
   };
@@ -27,7 +28,7 @@ function freshRun(s) {
 
 function newState() {
   const s = {
-    chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0,
+    chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0, lastEarned: 0,
     gold: 0, vault: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
     album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
@@ -227,7 +228,7 @@ const jinxInHand = () => state.hand.filter(isJinx).length;
 const inHand = (id) => state.hand.includes(specId(id));
 const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.vault, 'dealer'));
 const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
-const jinxInDeck = () => Math.max(0, state.rounds - 1) * jinxPerRound();
+const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound()); // jinx ids stay below SPEC
 const cutSlots = () => 4 * lvl(state.vault, 'scissors');
 const specUnlocked = (sp) => (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n;
 // Deck building: unlocked casino cards go into your collection; only deckSlots() of them fit in the deck
@@ -379,14 +380,14 @@ function takeCard(c) {
 function onSpecialDraw(id) {
   switch (id) {
     case 'croupier': state.wheelSpins = Math.min(wheelCap() + 2, state.wheelSpins + 2); return '+2 wheel spins';
-    case 'chip': { const v = Math.max(50, incomePerSec() * 60); state.money += v; return `+${fmt(v)} coins`; }
+    case 'chip': { const v = Math.max(50, incomePerSec() * 60); earn(v); return `+${fmt(v)} coins`; }
     case 'generous': state.extraChoice += 3; return 'your next 3 draws offer 1 extra card';
     case 'tablecash':
       state.freeMult = state.freeSpins ? Math.max(state.freeMult, 3) : 3;
       state.freeSpins += 3; scheduleSpin(); return '3 free spins at ×3';
     case 'shuffle': state.meter += 0.5 * cardNeed(); return 'card meter +50%';
     case 'burner': state.turboUntil = Math.max(Date.now(), state.turboUntil) + 60e3; return `turbo ×${turboMult().toFixed(1)} for 60s`;
-    case 'mint': { const v = Math.max(100, incomePerSec() * 180); state.money += v; return `+${fmt(v)} coins`; }
+    case 'mint': { const v = Math.max(100, incomePerSec() * 180); earn(v); return `+${fmt(v)} coins`; }
     case 'sidebet': state.chipBonus += 0.05; return '+5% chips on your next cash-out';
     case 'jar': state.tokens += 10; return '+10 tokens';
     case 'spinner': state.wheelSpins = Math.min(wheelCap() + 4, state.wheelSpins + 4); return '+4 wheel spins';
@@ -437,7 +438,7 @@ function frameCard(c) {
 function incomeFactors() {
   const albumPer = CONFIG.albumBonus * (1 + lvl(state.vault, 'album'));
   const f = [
-    ['House Edge', Math.pow(1.5, lvl(state.chipShop, 'house'))],
+    ['House Edge', Math.pow(2, lvl(state.chipShop, 'house'))],
     ['Golden Reels', Math.pow(3, lvl(state.vault, 'golden'))],
     ['Hearts', 1 + 0.04 * suitSum(0)],
     [`Poker hand (${bestHand(normalHand()).name})`, inC('sleeve') ? 1 : bestHand(normalHand()).mult],
@@ -500,15 +501,19 @@ const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
-const runBonusNow = () => (state.stats.cashouts === 0 ? Math.max(1, CONFIG.runBonus(runMinutes())) : CONFIG.runBonus(runMinutes()));
 function chipsOnCashout() {
   const L = totalLevels();
-  if (L < CONFIG.cashoutMinLevels) return 0;
-  return Math.floor(CONFIG.chipsFor(L) * runBonusNow() * Math.pow(1.2, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
+  if (L < CONFIG.cashoutMinLevels || (state.earned || 0) < runToBeat()) return 0;
+  return Math.floor(CONFIG.chipsFor(state.earned || 0) * Math.pow(1.4, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1));
 }
+// Total coins this run must reach for 10% more chips than now
+// Total coins this run must reach for 10% more chips than now
+const nextChipCoins = () => Math.pow(Math.max(10, state.earned || 0), Math.pow(1.1, 1 / CONFIG.chipPower));
+// A cash-out needs this run to out-earn the previous one
+const runToBeat = () => state.lastEarned || 0;
 function challengeChipMult() {
   let bonus = 0;
   for (const t of CHALLENGES) { const r = state.challenges[t.id]; if (r) bonus += Math.max(0, r.best - 5) * CHALLENGE_BONUS_PER_DRAW; }
@@ -616,7 +621,7 @@ function resolveSpin(manual = false, k = 1) {
     }
     return { syms, combo, win, shards };
   });
-  state.money += total;
+  earn(total);
   state.stats.spins++;
   let freeStarted = 0;
   if (scatters >= 3) {
@@ -630,6 +635,8 @@ function resolveSpin(manual = false, k = 1) {
   return { lines, total, free, k, scatters, freeStarted, manual };
 }
 
+// All coin income goes through here, so a cash-out knows what the run earned
+function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; }
 function medianRoll() {
   const a = [...state.lastRolls].sort((x, y) => x - y);
   if (!a.length) return 0;
@@ -696,6 +703,7 @@ function newRun() {
 }
 function collectChips() {
   const f = chipsOnCashout();
+  if (f > 0) state.lastEarned = state.earned;
   if (f > 0) { state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
   return f;
 }
@@ -747,7 +755,7 @@ function smelt() {
   const g = newGem(types[rand(types.length)], tier);
   state.gems.push(g);
   state.gold += gold;
-  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {};
+  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {}; state.lastEarned = 0;
   state.framed = {}; state.frames = 0;
   state.challenges = {}; state.challenge = null;
   state.stats.smelts++;
@@ -868,7 +876,7 @@ const spinsPerTurn = () => 1 + lvl(state.tokenShop, 'multi');
 function grantPrize(id, n) {
   const s = prizeStrength(id) * Math.pow(n, CONFIG.wheelMultiPower);
   switch (id) {
-    case 'coins': { const v = Math.max(25, incomePerSec()) * 45 * s; state.money += v; return `+${fmt(v)} coins`; }
+    case 'coins': { const v = Math.max(25, incomePerSec()) * 45 * s; earn(v); return `+${fmt(v)} coins`; }
     case 'card': {
       const before = state.drawsRun;
       addMeterRaw(cardNeed(before) * 0.2 * s);
@@ -994,7 +1002,7 @@ function applyOffline() {
   if (secs < 30) return null;
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
   const earned = spins * medianRoll();
-  state.money += earned;
+  earn(earned);
   const before = state.wheelSpins;
   tickWheel(secs);
   return { secs, away, capped: away > maxSecs, earned, spins, wheel: state.wheelSpins - before, maxSecs };
@@ -1043,7 +1051,7 @@ function rewardAd() {
 function timeWarp(secs) {
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
   const v = spins * medianRoll();
-  state.money += v;
+  earn(v);
   tickWheel(secs);
   return `+${fmt(v)} coins`;
 }

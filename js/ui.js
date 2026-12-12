@@ -118,13 +118,13 @@ function tabAlert(id) {
   return '';
 }
 // A new player should not wait for a gild to learn the prestige loop
-const firstCashoutReady = () => state.stats.cashouts === 0 && totalLevels() >= CONFIG.cashoutMinLevels && runMinutes() >= CONFIG.firstCashoutMin && chipsOnCashout() >= rungCost(0);
+const firstCashoutReady = () => state.stats.cashouts === 0 && chipsOnCashout() >= rungCost(0);
 function cashoutWorthIt() {
   const f = chipsOnCashout();
   if (f <= 0) return false;
-  const rc = rungCost(state.ladder), b = runBonusNow();
+  const rc = rungCost(state.ladder);
   if (state.stats.cashouts === 0) return state.stats.gilds > 0 || firstCashoutReady();
-  return (state.chips < rc && state.chips + f >= rc) || (b >= CONFIG.runBonusMax && f >= state.chips / 4) || (b >= 2 && f >= state.chips);
+  return (state.chips < rc && state.chips + f >= rc) || f >= Math.max(state.chips, 0.5 * state.chipsThisSmelt);
 }
 function updateTabs() {
   state.tabsNew = state.tabsNew || {};
@@ -731,11 +731,11 @@ function renderCards() {
 
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
-  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips grow faster than your levels (now ${L}, minimum ${CONFIG.cashoutMinLevels}), and the run length multiplies them: ×1 at 15 minutes, up to ×${CONFIG.runBonusMax} at 30 minutes. Staying longer never lowers your chips per minute.
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once this run out-earned your last one.
     Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
-    <div class="run-bonus"><b>Run length ×${runBonusNow().toFixed(2)}</b> · run time ${fmtTime(runMinutes() * 60)}${runBonusNow() < CONFIG.runBonusMax ? ` · max in ${fmtTime(Math.max(0, 30 * 60 - runMinutes() * 60))}` : ' · maxed'}<div class="progress thin"><i style="width:${(100 * runBonusNow()) / CONFIG.runBonusMax}%"></i></div></div>
+    <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${runToBeat() ? ` · last run ${fmt(runToBeat())}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
-    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L >= CONFIG.cashoutMinLevels ? '0' : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : L >= CONFIG.cashoutMinLevels ? 'run too short' : 'levels to go'}</div>
+    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : fmt(runToBeat() - (state.earned || 0))}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'coins to beat your last run'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
@@ -757,7 +757,7 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Run length ×${runBonusNow().toFixed(2)} after ${fmtTime(runMinutes() * 60)}${runBonusNow() < 1 ? ': a longer run pays more per minute' : ''}. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
   if (!ok) return;
   const res = cashOut();
   if (!res) return;
