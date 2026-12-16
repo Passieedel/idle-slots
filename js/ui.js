@@ -122,13 +122,13 @@ function tabAlert(id) {
   return '';
 }
 // A new player should not wait for a gild to learn the prestige loop
-const firstCashoutReady = () => state.stats.cashouts === 0 && totalLevels() >= CONFIG.cashoutMinLevels && runMinutes() >= CONFIG.firstCashoutMin && chipsOnCashout() >= rungCost(0);
+const firstCashoutReady = () => state.stats.cashouts === 0 && chipsOnCashout() >= rungCost(0);
 function cashoutWorthIt() {
   const f = chipsOnCashout();
   if (f <= 0) return false;
-  const rc = rungCost(state.ladder), b = runBonusNow();
+  const rc = rungCost(state.ladder);
   if (state.stats.cashouts === 0) return state.stats.gilds > 0 || firstCashoutReady();
-  return (state.chips < rc && state.chips + f >= rc) || (b >= CONFIG.runBonusMax && f >= state.chips / 4) || (b >= 2 && f >= state.chips);
+  return (state.chips < rc && state.chips + f >= rc) || f >= Math.max(state.chips, 0.5 * state.chipsThisSmelt);
 }
 function updateTabs() {
   state.tabsNew = state.tabsNew || {};
@@ -679,6 +679,10 @@ function shopHtml(items, shopKey, currency, unit) {
   return '<div class="shop">' + items.map((it) => {
     const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, cost = it.cost(l);
     const blocked = it.canBuy && !it.canBuy();
+    if (it.perk && !hasPerk(it.perk)) {
+      const ch = CHALLENGES.find((t) => t.id === it.perk);
+      return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 Beat the hard challenge ${esc(ch.name)}</div></div><button class="btn buy" disabled>Locked</button></div>`;
+    }
     return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
       <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>${unit}</small>`}</button></div>`;
   }).join('') + '</div>';
@@ -717,7 +721,7 @@ function renderCards() {
     const open = specUnlocked(sp), on = inDeck(sp.id), inh = state.hand.includes(specId(sp.id));
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !on ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-deck="${sp.id}"` : ''}>
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${inh ? ' <span class="tag">in hand</span>' : ''}</div><div class="small">${esc(sp.desc)}</div>
-      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`}</div></div>`;
+      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 ${specUnlockText(sp)}`}</div></div>`;
   };
   html += `</div><h3>Deck builder <small class="muted">${state.deck.length}/${deckSlots()} casino card slots · ${owned.length}/${SPECIALS.length} collected</small></h3>
     <p class="small muted">Your deck holds ${52 - state.cut.length} number cards plus the casino cards you choose. Pick the ones that fit your plan; changes count from the next draw. More slots: Card Sleeves (chips) and Deck Box (gold).</p>
@@ -739,11 +743,11 @@ function renderCards() {
 
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
-  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips grow faster than your levels (now ${L}, minimum ${CONFIG.cashoutMinLevels}), and the run length multiplies them: ×1 at 15 minutes, up to ×${CONFIG.runBonusMax} at 30 minutes. Staying longer never lowers your chips per minute.
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once this run out-earned your last one.
     Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
-    <div class="run-bonus"><b>Run length ×${runBonusNow().toFixed(2)}</b> · run time ${fmtTime(runMinutes() * 60)}${runBonusNow() < CONFIG.runBonusMax ? ` · max in ${fmtTime(Math.max(0, 30 * 60 - runMinutes() * 60))}` : ' · maxed'}<div class="progress thin"><i style="width:${(100 * runBonusNow()) / CONFIG.runBonusMax}%"></i></div></div>
+    <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${runToBeat() ? ` · last run ${fmt(runToBeat())}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
-    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L >= CONFIG.cashoutMinLevels ? '0' : fmt(CONFIG.cashoutMinLevels - L)}</div><div class="small muted">${f > 0 ? 'chips now' : L >= CONFIG.cashoutMinLevels ? 'run too short' : 'levels to go'}</div>
+    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : fmt(runToBeat() - (state.earned || 0))}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'coins to beat your last run'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
@@ -765,7 +769,7 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>Run length ×${runBonusNow().toFixed(2)} after ${fmtTime(runMinutes() * 60)}${runBonusNow() < 1 ? ': a longer run pays more per minute' : ''}. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
   if (!ok) return;
   const res = cashOut();
   if (!res) return;
@@ -788,7 +792,7 @@ function renderChallenges() {
   for (const t of CHALLENGES) {
     const open = challengeUnlocked(t), rec = state.challenges[t.id] || { best: 0, done: false };
     const need = t.unlock.smelts ? `${t.unlock.smelts} smelt${t.unlock.smelts > 1 ? 's' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
-    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done ? '🏆 ' : ''}${esc(t.name)}</div>
+    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
       <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws</div>
       ${open ? (state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`) : `<div class="small muted">🔒 After ${need}</div>`}</div>`;
