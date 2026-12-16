@@ -14,7 +14,7 @@
 const AD_SETUP = {
   testMode: false,
   rewarded: {
-    android: 'ca-app-pub-3151782348693965/1050139895',
+    android: 'ca-app-pub-3151782348693965/2197580934', // AdMob unit "Crowns reward"
     ios: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN',
   },
   // Google's own demo units; they always serve test ads and are safe to tap
