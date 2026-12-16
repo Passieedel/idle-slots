@@ -257,12 +257,14 @@ function syncDeck() {
   if (fresh.length) hook('cardUnlock', fresh);
   return fresh;
 }
+// Casino cards in hand that were taken out of the deck this round still use their slot until the deck comes around
+const heldOutOfDeck = () => state.hand.filter((c) => isSpec(c) && !inDeck(specOf(c).id)).length;
 function toggleDeck(id) {
   const sp = specById(id);
   if (!sp || !specUnlocked(sp)) return false;
   syncDeck();
   if (inDeck(id)) { state.deck = state.deck.filter((x) => x !== id); return true; }
-  if (state.deck.length >= deckSlots()) return false;
+  if (state.deck.length + heldOutOfDeck() >= deckSlots()) return false;
   state.deck.push(id);
   return true;
 }
@@ -342,7 +344,10 @@ function processDraws() {
   let guard = 0;
   while (state.pendingDraws > 0 && !state.offer && guard++ < 60) {
     const left = deckLeft();
-    if (!left.length) { state.pendingDraws = 0; break; }
+    if (!left.length) {
+      if (state.hand.length) { finishRound(); continue; } // e.g. the last undrawn casino card was taken out of the deck
+      state.pendingDraws = 0; break;
+    }
     const k = Math.min(choiceCount(), left.length);
     const pick = [];
     while (pick.length < k) pick.push(left.splice(rand(left.length), 1)[0]);
@@ -373,18 +378,19 @@ function takeCard(c) {
     const after = bestHand(normalHand());
     hook('card', { label: cardLabel(c), card: c, isNew, hand: after.mult > before.mult ? after : null });
   }
-  if (deckLeft().length === 0) {
-    state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
-    const key = inHand('key'), heir = inHand('heirloom');
-    state.rounds++;
-    state.stats.rounds = (state.stats.rounds || 0) + 1;
-    state.hand = [];
-    state.burned = [];
-    state.pitSec = 0;
-    if (key) state.gold += 1;
-    if (heir) state.frames += 1;
-    hook('round', { key, heir });
-  }
+  if (deckLeft().length === 0) finishRound();
+}
+function finishRound() {
+  state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
+  const key = inHand('key'), heir = inHand('heirloom');
+  state.rounds++;
+  state.stats.rounds = (state.stats.rounds || 0) + 1;
+  state.hand = [];
+  state.burned = [];
+  state.pitSec = 0;
+  if (key) state.gold += 1;
+  if (heir) state.frames += 1;
+  hook('round', { key, heir });
 }
 function onSpecialDraw(id) {
   switch (id) {
@@ -606,7 +612,7 @@ function scoreRow(syms) {
 // One spin of the machine. Returns the full result for the UI to animate.
 function resolveSpin(manual = false, k = 1) {
   const free = state.freeSpins > 0;
-  if (free) { state.freeSpins--; k = 1; }
+  if (free) state.freeSpins--;
   const gm = globalMult() * (free ? state.freeMult : 1) * k;
   let total = 0, scatters = 0;
   const lines = state.rows.map((row, r) => {
@@ -643,7 +649,7 @@ function resolveSpin(manual = false, k = 1) {
     state.stats.freeRounds++;
     addMeter(CONFIG.freeSpinCardPts);
   }
-  if (!free) { state.lastRolls.push(total); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
+  if (!free) { state.lastRolls.push(total / turboNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
   return { lines, total, free, k, scatters, freeStarted, manual };
 }
 
@@ -655,7 +661,10 @@ function medianRoll() {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-const incomePerSec = () => (autoOn() ? medianRoll() / (spinDelay() / 1000) : 0);
+// lastRolls hold one plain spin (no turbo, no multi-spin), so offline time and Time Warp never pay a turbo that has run out
+const turboNow = () => (Date.now() < state.turboUntil ? turboMult() : 1);
+const baseIncomePerSec = () => (autoOn() ? medianRoll() * multiK() / (spinDelay() / 1000) : 0);
+const incomePerSec = () => baseIncomePerSec() * turboNow();
 const interestRate = () => 0.02 * lvl(state.chipShop, 'interest');
 function interestPerSec() {
   const rate = interestRate();
@@ -715,17 +724,16 @@ function newRun() {
 }
 function collectChips() {
   const f = chipsOnCashout();
-  if (f > 0) state.lastEarned = state.earned;
-  if (f > 0) { state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
+  if (f > 0) {
+    state.lastEarned = state.earned;
+    state.frames += state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
+    if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
   return f;
 }
 function cashOut() {
+  if (chipsOnCashout() <= 0) return null;
+  const frames = state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0, shards = hasC('house') ? 1 : 0;
   const f = collectChips();
-  if (f <= 0) return null;
-  const frames = state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
-  state.frames += frames;
-  let shards = 0;
-  if (hasC('house')) { state.shards += 1; shards = 1; }
   state.challenge = null;
   newRun();
   return { chips: f, frames, shards };
@@ -769,7 +777,8 @@ function smelt() {
   state.gold += gold;
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {}; state.lastEarned = 0;
   state.framed = {}; state.frames = 0;
-  state.challenges = {}; state.challenge = null;
+  // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
+  state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;
   newRun();
   return { gold, gem: g };
@@ -898,7 +907,7 @@ function grantPrize(id, n) {
     case 'tokens': { const v = Math.max(1, Math.floor(3 * s)); state.tokens += v; return `+${fmt(v)} tokens`; }
     case 'turbo': {
       const secs = 30 * Math.min(s, 20);
-      state.turboUntil = Math.min(Math.max(Date.now(), state.turboUntil) + secs * 1000, Date.now() + 15 * 60 * 1000);
+      state.turboUntil = Math.max(state.turboUntil, Math.min(Math.max(Date.now(), state.turboUntil) + secs * 1000, Date.now() + 15 * 60 * 1000)); // the wheel stacks up to 15 min, never shortens a turbo
       return `turbo ×${turboMult().toFixed(1)} for ${Math.round(secs)}s`;
     }
     case 'chips': { const b = 0.05 * Math.min(s, 20); state.chipBonus += b; return `+${Math.round(b * 100)}% chips on your next cash-out`; }
@@ -1013,7 +1022,7 @@ function applyOffline() {
   const secs = Math.min(maxSecs, away);
   if (secs < 30) return null;
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
-  const earned = spins * medianRoll();
+  const earned = spins * multiK() * medianRoll();
   earn(earned);
   const before = state.wheelSpins;
   tickWheel(secs);
@@ -1062,7 +1071,7 @@ function rewardAd() {
 }
 function timeWarp(secs) {
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
-  const v = spins * medianRoll();
+  const v = spins * multiK() * medianRoll();
   earn(v);
   tickWheel(secs);
   return `+${fmt(v)} coins`;

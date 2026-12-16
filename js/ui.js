@@ -76,7 +76,11 @@ function modal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = n
       <div class="modal-actions">${cancel ? `<button class="btn ghost" data-r="0">${cancel}</button>` : ''}<button class="btn primary" data-r="1">${ok}</button></div></div>`);
     m.classList.add('show');
     const done = (v) => { m.classList.remove('show'); m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') done(false);
+      // Enter on a focused button (Cancel too) is that button's own click; elsewhere it means OK, unless OK is disabled
+      if (e.key === 'Enter' && !(e.target && e.target.closest && e.target.closest('button')) && !m.querySelector('.btn.primary').disabled) done(true);
+    };
     document.addEventListener('keydown', onKey);
     m.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => done(b.dataset.r === '1')));
     m.onclick = (e) => { if (e.target === m && cancel) done(false); };
@@ -204,7 +208,8 @@ function renderMachine() { if (structureKey() !== machineKey) buildMachine(); up
 let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
-  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
+  if (document.hidden) return; // paused in the background; offline time is paid on return
+  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
   if (!autoOn()) { spinBar(0); return; }
   spinBar(spinDelay());
   spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, spinDelay());
@@ -271,7 +276,7 @@ function showResult(res) {
   let bestMult = 1, bestLineEl = null;
   res.lines.forEach((line, r) => {
     const el = document.querySelector(`.line[data-row="${r}"]`);
-    if (!el) return;
+    if (!el || !el.querySelector('.line-win')) return; // the run ended during the spin
     const def = CONFIG.combos[line.combo.key];
     line.syms.forEach((s, c) => {
       if (def.mult > 1 && (line.combo.hit.includes(s) || s === SCATTER)) {
@@ -410,11 +415,11 @@ function updateUI() {
   const ips = incomePerSec(), intr = interestPerSec();
   $('rate').textContent = `${fmt(ips + intr)}/s`;
   $('mult').textContent = `×${fmt(globalMult())}`;
-  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b> chips`);
-  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b> gold`);
-  pill('w-shards', state.shards > 0 || state.gems.length > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b> shards`);
-  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b> tokens`);
-  pill('w-spins', wheelOpen(), `${inkSvg('i-wheel')}<b>${state.wheelSpins}</b> wheel<i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
+  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b><span class="wl"> chips</span>`);
+  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b><span class="wl"> gold</span>`);
+  pill('w-shards', state.shards > 0 || state.gems.length > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b><span class="wl"> shards</span>`);
+  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b><span class="wl"> tokens</span>`);
+  pill('w-spins', wheelOpen(), `${inkSvg('i-wheel')}<b>${state.wheelSpins}</b><span class="wl"> wheel</span><i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
   pill('w-crowns', state.tabsSeen.shop || state.crowns > 0, `${inkSvg('i-shop')}<b>${fmt(state.crowns)}</b>`);
 
   // badges
@@ -485,7 +490,7 @@ function updateMachine() {
     const cost = levelCost(gIndex(r, c), l, Math.max(1, k));
     b.className = 'lvl' + (state.money >= cost ? ' can' : '');
     b.querySelector('.lvl-top').textContent = `Lv ${l}/${cap}`;
-    b.querySelector('.lvl-cost').innerHTML = `${k > 1 ? `<span class="lvl-k">+${k} · </span>` : ''}${fmt(cost)}`;
+    b.querySelector('.lvl-cost').innerHTML = `${k > 1 ? `<span class="lvl-k">+${k}</span>` : ''}${fmt(cost)}`;
     const nx = Math.min(nextMilestone(l), cap), pv = prevMilestone(l);
     b.querySelector('.lvl-bar i').style.width = Math.min(100, (100 * (l - pv)) / Math.max(1, nx - pv)) + '%';
     b.title = nextMilestone(l) <= cap ? `Power ×2 at level ${nextMilestone(l)}` : `Gild at level ${cap}`;
@@ -619,7 +624,10 @@ function cardEffect(c) {
 }
 function renderOffer() {
   const el = $('offer');
-  if (!state.offer) { el.classList.remove('show'); el.innerHTML = ''; return; }
+  if (!state.offer) { el.classList.remove('show'); el.innerHTML = ''; el.dataset.k = ''; return; }
+  const key = state.offer.join(',') + '|' + state.pendingDraws;
+  if (el.dataset.k === key && el.classList.contains('show')) return; // rebuilding would swallow a tap
+  el.dataset.k = key;
   el.innerHTML = ink(`<div class="offer-card"><div class="offer-title">Pick a card${state.pendingDraws ? ` <small>(${state.pendingDraws} more to draw)</small>` : ''}</div><div class="offer-cards">`
     + state.offer.map((c) => `<button class="offer-pick" data-card="${c}">${cardHtml(c, 'big')}<small>${esc(cardEffect(c))}</small></button>`).join('')
     + '</div><div class="small muted">The croupier picks for you after 30 seconds.</div></div>');
@@ -729,7 +737,7 @@ function renderCards() {
   p.querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.frame; if (frameCard(c)) { sfx('gild'); flash(`🖼️ ${cardLabel(c)} framed: permanent bonus`); save(); renderCards(); } }));
   p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else sfx('error'); }));
   p.querySelectorAll('[data-deck]').forEach((el) => el.addEventListener('click', () => {
-    if (toggleDeck(el.dataset.deck)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(`Your deck is full (${deckSlots()} slots). Take a card out first.`); }
+    if (toggleDeck(el.dataset.deck)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(heldOutOfDeck() ? `Your deck is full (${deckSlots()} slots). A card you took out still holds its slot until the deck comes around.` : `Your deck is full (${deckSlots()} slots). Take a card out first.`); }
   }));
 }
 
@@ -775,7 +783,7 @@ async function confirmCashout() {
 function renderChallenges() {
   let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward;
     your best score in each challenge also gives +${CHALLENGE_BONUS_PER_DRAW * 100}% chips per draw above 5 (now ×${challengeChipMult().toFixed(2)}).
-    Starting a challenge cashes out your current run first. Smelting resets challenges.</p></div></div>`;
+    Starting a challenge cashes out your current run first. Beaten challenges keep their reward through smelts; smelting only resets your best scores.</p></div></div>`;
   if (state.challenge) {
     const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
     html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${state.drawsRun} · best ${rec.best} · goal ${t.goal}${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
@@ -809,7 +817,7 @@ function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
-    chips, the chip shop, framed cards and challenges reset (the chip ladder stays). You get gold for the vault and a forged gem (more chips, better gem).</p>
+    chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay). You get gold for the vault and a forged gem (more chips, better gem).</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / smeltNeed())}%"></i></div>
     <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(smeltNeed())} chips earned</p></div>
     <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= smeltNeed() ? 'gem chest is full' : 'not enough chips yet'}</div>
@@ -825,7 +833,7 @@ function renderSmelter() {
   p.innerHTML = ink(html);
   $('smelt').addEventListener('click', async () => {
     if (!canSmelt()) return;
-    if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, framed cards, challenges and your run reset. The chip ladder and High Stakes stay.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, mastery, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
+    if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, framed cards, challenge best scores and your run reset. The chip ladder, High Stakes and challenge rewards stay.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, mastery, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
     const res = smelt();
     if (!res) return;
     sfx('jackpot'); confetti(200); shown = []; machineKey = '';
@@ -1120,6 +1128,21 @@ async function startTutorial() {
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
+// Welcome-back dialog for offline earnings (fresh start or return from the background)
+function welcomeBack(off) {
+  if (!off || !(off.earned > 0)) return;
+  modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
+    <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>`, ok: 'Collect' })
+    .then(() => { sfx('cash'); flyCoins($('cabinet'), $('money'), 12); });
+}
+// The once-a-second panel refresh waits while the player is using the panel
+let lastInput = 0;
+function panelIdle() {
+  const p = $('panel-' + tab);
+  if (!p || Date.now() - lastInput < 1500) return false;
+  if (p.querySelector(':hover') || p.contains(document.activeElement)) return false;
+  return !$('modal').classList.contains('show');
+}
 function init() {
   document.body.insertAdjacentHTML('afterbegin', SPRITE);
   renderTabs();
@@ -1141,10 +1164,20 @@ function init() {
     else if (e.key === 'g' || e.key === 'G') $('gild-all').click();
     else if (/^[1-6]$/.test(e.key)) { const vis = NAV.filter((n) => n.tabs.some(tabSeen)); const n = vis[+e.key - 1]; if (n) document.querySelector(`.tab[data-nav="${n.id}"]`).click(); }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); musicStop(); } else if (audioCtx) musicStart(); });
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); save(); musicStop(); clearTimeout(spinTimer); return; }
+    if (audioCtx) musicStart();
+    // Back from the background (app switch, locked phone): pay the time away like a fresh start would
+    if (hiddenAt) { state.lastSeen = hiddenAt; hiddenAt = 0; welcomeBack(applyOffline()); save(); }
+    scheduleSpin(); renderAll();
+  });
+  // A tap or key press in the last 1.5 s, or focus inside the panel, holds off the once-a-second refresh
+  document.addEventListener('pointerdown', () => { lastInput = Date.now(); }, true);
+  document.addEventListener('keydown', () => { lastInput = Date.now(); }, true);
   const firstTouch = () => { musicStart(); document.removeEventListener('pointerdown', firstTouch); document.removeEventListener('keydown', firstTouch); };
   document.addEventListener('pointerdown', firstTouch); document.addEventListener('keydown', firstTouch);
-  window.addEventListener('beforeunload', save);
+  window.addEventListener('beforeunload', () => { if (!document.hidden) save(); }); // a hidden page saved when it went away
 
   const off = applyOffline();
   buildPocketMap();
@@ -1152,16 +1185,13 @@ function init() {
   renderAll();
   scheduleSpin();
   requestAnimationFrame(tickMoney);
-  if (off && off.earned > 0) {
-    modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
-      <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>`, ok: 'Collect' })
-      .then(() => { sfx('cash'); flyCoins($('cabinet'), $('money'), 12); });
-  }
+  welcomeBack(off);
 
   let last = Date.now(), ticks = 0;
   setInterval(() => {
     const now = Date.now(), dt = (now - last) / 1000;
     last = now;
+    if (document.hidden) return; // paused in the background; the time away is paid on return
     tickWheel(dt);
     state.money += interestPerSec() * dt;
     if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
@@ -1173,12 +1203,14 @@ function init() {
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();
-      if (tab === 'cards' && !document.querySelector('#panel-cards :hover')) renderCards();
-      if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop') { if (!document.querySelector(`#panel-${tab} :hover`)) renderAll(); }
+      if (panelIdle()) {
+        if (tab === 'cards') renderCards();
+        if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop') renderAll();
+      }
     }
     if (ticks % 8 === 0) autoWheelTick();
     updateUI();
   }, 250);
-  setInterval(save, 5000);
+  setInterval(() => { if (!document.hidden) save(); }, 5000);
 }
 init();
