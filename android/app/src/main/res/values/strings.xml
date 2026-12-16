@@ -4,6 +4,6 @@
     <string name="title_activity_main">Idle Slots</string>
     <string name="package_name">com.passieedel.idleslots</string>
     <string name="custom_url_scheme">com.passieedel.idleslots</string>
-    <!-- AdMob APP ID (has a ~, not a /). This is Google's sample ID: replace it with yours before release. -->
-    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+    <!-- AdMob APP ID (has a ~, not a /): the real Idle Slots Android app in AdMob. -->
+    <string name="admob_app_id">ca-app-pub-3151782348693965~2310416523</string>
 </resources>
