@@ -56,26 +56,25 @@ const CONFIG = {
   milestoneEvery: 50,
   milestoneMult: 2,
   milestoneCardPts: 1, // card meter points for each milestone reached (first card after a minute or two)
-  // Autospin speed: level 0 = pull the lever yourself (start of the first run); each chip level is 15% faster
+  // Autospin speed: level 0 = pull the lever yourself (start of the first run); each chip level is 20% faster (fastest at level 6)
   deckSlots: 3, // casino cards you can put in your deck before upgrades
   autospinAtReels: 3, // first run only: autospin turns on with the 3rd reel
-  speedInterval: (l) => 650 * Math.pow(0.85, Math.max(0, l - 1)),
+  speedInterval: (l) => 650 * Math.pow(0.8, Math.max(0, l - 1)),
   minInterval: 200,
   luckDecay: 0.96, // luck = 1 + 2 × (1 − 0.96^points)
 
   // Cash out (prestige 1) for chips
   cashoutMinLevels: 200,
-  firstCashoutMin: 5, // the goal offers the first cash-out after this many minutes (from 200 levels)
-  // Chips grow faster than levels, so a deeper run is worth more than two short ones
-  chipsFor: (levels) => Math.floor(40 * Math.pow(levels / 200, 1.4)),
-  // Run length on chips: grows a little faster than the minutes of the run, ×1 at 15 minutes, up to ×2.3 at 30 minutes.
-  // Chips per minute never drop for staying longer, so a quick cash-out is never the best play.
-  runBonus: (min) => Math.min(2.3, Math.pow(min / 15, 1.2)),
-  runBonusMax: 2.3,
+  // Chips come only from income, never from time: they grow with the number of digits of the coins this run earned
+  // (spins, wheel, cards, offline). chips = chipScale × digits^chipPower: 1e8 coins ≈ 40 chips, 1e12 ≈ 250, 1e16 ≈ 900.
+  // A cash-out opens once this run out-earned your previous run (and has 200 levels), so every run goes a bit deeper.
+  chipScale: 0.0035,
+  chipPower: 4.5,
+  chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
   // Smelt (prestige 2) for gold and a forged gem
   smeltMinChips: 10000,
-  smeltGrowth: 2.5, // each smelt needs 2.5× the chips of the one before
-  goldFor: (chips) => Math.floor(Math.sqrt(chips / 500)),
+  smeltGrowth: 4, // each smelt needs 4× the chips of the one before (chips scale with income now)
+  goldFor: (chips) => Math.floor(2.5 * Math.pow(chips / 500, 0.285)), // 10K chips = 5 gold, 1M = 21, 30M = 57
 
   // Cards
   cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
@@ -140,21 +139,25 @@ const MASTERY = { open: 3, max: 10, per: 0.5, cost: (i, l) => Math.ceil((2 + i) 
 
 // Chip shop: kept through cash-outs, reset when you smelt
 const CHIP_SHOP = [
-  { id: 'speed',    name: 'Spin Speed',      desc: 'Autospin runs 15% faster per level',                cost: (l) => 2 * Math.pow(2, l), max: 12 },
-  { id: 'luck',     name: 'Lucky Reels',     desc: '+1 luck per level: rare symbols land more often',   cost: (l) => 3 * Math.pow(1.6, l) },
-  { id: 'house',    name: 'House Edge',      desc: 'All income ×1.5 per level',                         cost: (l) => 2 * Math.pow(3, l) },
-  { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with 100 × 10^level coins',        cost: (l) => 2 * Math.pow(4, l) },
-  { id: 'respin',   name: 'Free Respin',     desc: 'Chance of a free extra spin (1 − 0.97^level)',      cost: (l) => 3 * Math.pow(2.5, l) },
-  { id: 'shuffler', name: 'Card Shuffler',   desc: 'Card meter fills ×1.25 faster per level',           cost: (l) => 5 * Math.pow(3, l) },
-  { id: 'table',    name: 'Wheel Regular',   desc: 'Wheel spins arrive 10% faster per level',           cost: (l) => 5 * Math.pow(3, l) },
-  { id: 'night',    name: 'Night Shift',     desc: '+2 hours of offline time per level',                cost: (l) => 4 * Math.pow(2, l) },
-  { id: 'press',    name: 'Chip Press',      desc: 'Chips from cash-outs ×1.2 per level',               cost: (l) => 10 * Math.pow(5, l) },
-  { id: 'wild',     name: 'Wild Deck',       desc: 'Wild chance +0.5% per reel per level',              cost: (l) => 4 * Math.pow(3, l), max: 6 },
-  { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 4 * Math.pow(3, l), max: 6 },
-  { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 6 * Math.pow(3, l) },
-  { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 6 * Math.pow(4, l), max: 5 },
-  { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 casino card slot in your deck per level',        cost: (l) => 20 * Math.pow(5, l), max: 3 },
-  { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 8 * Math.pow(6, l), max: 2 },
+  { id: 'speed',    name: 'Spin Speed',      desc: 'Autospin runs 20% faster per level',                cost: (l) => 12 * Math.pow(2.6, l), max: 6 },
+  { id: 'luck',     name: 'Lucky Reels',     desc: '+1 luck per level: rare symbols land more often',   cost: (l) => 12 * Math.pow(2.4, l) },
+  { id: 'house',    name: 'House Edge',      desc: 'All income ×2 per level',                           cost: (l) => 25 * Math.pow(3.2, l) },
+  { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with 100 × 10^level coins',        cost: (l) => 25 * Math.pow(3.5, l) },
+  { id: 'respin',   name: 'Free Respin',     desc: 'Chance of a free extra spin (1 − 0.97^level)',      cost: (l) => 30 * Math.pow(3, l) },
+  { id: 'shuffler', name: 'Card Shuffler',   desc: 'Card meter fills ×1.25 faster per level',           cost: (l) => 40 * Math.pow(3.5, l) },
+  { id: 'table',    name: 'Wheel Regular',   desc: 'Wheel spins arrive 10% faster per level',           cost: (l) => 40 * Math.pow(3.5, l) },
+  { id: 'night',    name: 'Night Shift',     desc: '+2 hours of offline time per level',                cost: (l) => 30 * Math.pow(3, l) },
+  { id: 'press',    name: 'Chip Press',      desc: 'Chips from cash-outs ×1.4 per level',               cost: (l) => 100 * Math.pow(4.5, l) },
+  { id: 'wild',     name: 'Wild Deck',       desc: 'Wild chance +0.5% per reel per level',              cost: (l) => 40 * Math.pow(3.5, l), max: 6 },
+  { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 40 * Math.pow(3.5, l), max: 6 },
+  { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 50 * Math.pow(3.5, l) },
+  { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 60 * Math.pow(4, l), max: 5 },
+  { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 casino card slot in your deck per level',        cost: (l) => 150 * Math.pow(6, l), max: 3 },
+  { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 100 * Math.pow(8, l), max: 2 },
+  // Opened by hard challenges (see CHALLENGES perk)
+  { id: 'hot',      name: 'Hot Streak',      desc: 'Card meter fills ×1.5 faster per level',            cost: (l) => 600 * Math.pow(6, l), max: 5, perk: 'cold' },
+  { id: 'vip',      name: 'VIP Table',       desc: 'All income ×3 per level',                           cost: (l) => 400 * Math.pow(6, l), max: 5, perk: 'grind' },
+  { id: 'cut',      name: "Croupier's Cut",  desc: 'Chips from cash-outs ×1.25 per level',              cost: (l) => 1500 * Math.pow(8, l), max: 5, perk: 'blind' },
 ];
 
 // Vault: bought with gold, kept forever
@@ -218,6 +221,10 @@ const CHALLENGES = [
   { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, goal: 8,  reward: 'Gilding gives ×2.5 instead of ×2' },
   { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { smelts: 8 }, goal: 15, reward: 'Level prices climb slower forever' },
   { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, goal: 10, reward: 'All income ×1.5 forever' },
+  // Hard challenges: two or three handicaps at once. Beating one opens a new chip upgrade, kept forever (also through smelts).
+  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2 }, goal: 100, reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
+  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3 }, goal: 150, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
+  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5 }, goal: 70, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
 const CHALLENGE_BONUS_PER_DRAW = 0.01;
 
@@ -316,6 +323,12 @@ const SPECIALS = [
   { id: 'vaultdoor',icon: '🚪', name: 'Vault Door',      desc: 'On draw: +2 gold',                                 unlock: { stat: 'smelts', n: 10, what: 'smelts' } },
   { id: 'legend',   icon: '👑', name: 'Living Legend',   desc: 'In hand: all income ×2',                           unlock: { stat: 'mastery', n: 40, what: 'mastery ranks' } },
   { id: 'heirloom', icon: '🧳', name: 'Heirloom',        desc: 'Finish a round through the deck with this in hand: +1 frame', unlock: { stat: 'smelts', n: 7, what: 'smelts' } },
+  // Trophy cards: unlocked by reaching a trophy tier (tier counts from 1)
+  { id: 'goose',    icon: '🏅', name: 'Golden Goose',    desc: 'In hand: all income ×1.75',                        unlock: { trophy: 'jackpot', tier: 3 } },
+  { id: 'ledger',   icon: '📖', name: 'Ledger',          desc: 'In hand: chips on cash-out +25%',                  unlock: { trophy: 'cashout', tier: 3 } },
+  { id: 'compass',  icon: '🌀', name: 'Compass',         desc: 'In hand: card meter fills ×1.5 faster',            unlock: { trophy: 'decks', tier: 2 } },
+  { id: 'medal',    icon: '🏆', name: 'Full Album',      desc: 'In hand: +8 luck',                                 unlock: { trophy: 'album', tier: 4 } },
+  { id: 'gauntlet', icon: '🔥', name: 'Gauntlet',        desc: 'In hand: chips on cash-out +40%',                  unlock: { trophy: 'contender', tier: 4 } },
 ];
 
 const SUITS = [
