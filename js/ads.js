@@ -12,9 +12,9 @@
 // The app IDs (with a "~") go in android/.../strings.xml and ios/App/App/Info.plist.
 // ---------------------------------------------------------------------------
 const AD_SETUP = {
-  testMode: true,
+  testMode: false,
   rewarded: {
-    android: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN',
+    android: 'ca-app-pub-3151782348693965/1050139895',
     ios: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN',
   },
   // Google's own demo units; they always serve test ads and are safe to tap
