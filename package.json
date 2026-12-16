@@ -9,7 +9,7 @@
     "sync": "npm run web && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios",
-    "assets": "capacitor-assets generate --iconBackgroundColor '#efe4cb' --splashBackgroundColor '#efe4cb'"
+    "assets": "capacitor-assets generate --iconBackgroundColor '#efe4cb' --splashBackgroundColor '#070b1a'"
   },
   "dependencies": {
     "@capacitor-community/admob": "^9.0.0",

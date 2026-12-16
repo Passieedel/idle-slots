@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Boreas Lumen mark, redrawn as vector from boreas-lumen.nl (three aurora arcs over a point of light) -->
+  <defs>
+    <linearGradient id="bl" gradientUnits="userSpaceOnUse" x1="30" y1="0" x2="226" y2="0">
+      <stop offset="0" stop-color="#4BE3A6"/>
+      <stop offset=".5" stop-color="#48AAE0"/>
+      <stop offset=".76" stop-color="#8B6CFF"/>
+      <stop offset="1" stop-color="#DE6CD2"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#bl)" stroke-linecap="round">
+    <path d="M36.5 207a91.5 91.5 0 0 1 183 0" stroke-width="23"/>
+    <path d="M64 207a64 64 0 0 1 128 0" stroke-width="20" opacity=".8"/>
+    <path d="M90 207a38 38 0 0 1 76 0" stroke-width="16" opacity=".6"/>
+  </g>
+  <circle cx="128" cy="210" r="10.5" fill="#fff"/>
+</svg>

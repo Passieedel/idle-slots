@@ -57,15 +57,21 @@ const Native = (() => {
       App.addListener('pause', () => { if (typeof save === 'function') save(); flush(); });
     }
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+    // The native splash shows the same Boreas Lumen mark; hand over to the web startup screen once it is painted
+    const Splash = plugin('SplashScreen');
+    if (Splash) requestAnimationFrame(() => setTimeout(() => Splash.hide({ fadeOutDuration: 150 }).catch(() => {}), 30));
     const Bar = plugin('StatusBar');
     // DARK = light text, for the ink-coloured top bar
     if (Bar) { Bar.setStyle({ style: 'DARK' }).catch(() => {}); }
   }
 
+  // The startup screen (inline in index.html) shows how far loading is
+  const loader = window.Boot || { progress() {}, ready() {} };
   function loadScripts(list) {
+    let done = 0;
     return list.reduce((p, src) => p.then(() => new Promise((ok, fail) => {
       const s = document.createElement('script');
-      s.src = src; s.onload = ok; s.onerror = fail;
+      s.src = src; s.onload = () => { loader.progress(0.2 + 0.8 * (++done / list.length)); ok(); }; s.onerror = fail;
       document.body.appendChild(s);
     })), Promise.resolve());
   }
@@ -73,7 +79,8 @@ const Native = (() => {
   async function boot() {
     setup();
     try { await restore(); } catch (e) { /* play on with what we have */ }
-    await loadScripts(['js/ads.js', 'js/core.js', 'js/story.js', 'js/ui.js']);
+    loader.progress(0.2);
+    try { await loadScripts(['js/ads.js', 'js/core.js', 'js/story.js', 'js/ui.js']); } finally { loader.ready(); }
     if (typeof Ads !== 'undefined') setTimeout(() => Ads.init(), 1200);
   }
 
