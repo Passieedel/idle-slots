@@ -168,4 +168,27 @@ t('ads and crowns', () => {
   assert.ok(g('buySkin("neon")')); assert.equal(g('state.skin'), 'neon');
   assert.ok(g('buyCrownUpgrade("night")')); assert.equal(g('offlineHours()'), g('CONFIG.offlineBaseHours') + 3 + 2 * g('lvl(state.chipShop, "night")'));
 });
+t('test pass fixes (Dec 12)', () => {
+  const fresh = () => g('state = newState(); buildPocketMap();');
+  // a wheel turbo never shortens a crown turbo
+  fresh(); g('state.crowns = 100; useCrownItem("turbo"); grantPrize("turbo", 1)');
+  assert.ok(g('state.turboUntil - Date.now()') > 29 * 60e3, 'crown turbo kept');
+  // beaten challenges survive a smelt, best scores reset
+  fresh(); g('state.challenges = { tight: { best: 15, done: true }, bare: { best: 9, done: false } }; state.chipsThisSmelt = 1e5; smelt()');
+  assert.ok(g('hasC("tight")')); assert.equal(g('state.challenges.tight.best'), 0); assert.equal(g('state.challenges.bare'), undefined);
+  // taking the last undrawn casino card out of the deck still ends the round
+  fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); addMeterRaw(cardNeed()*2)');
+  assert.equal(g('state.rounds'), 1); assert.ok(g('state.hand.length') >= 1, 'drawing goes on in round 2');
+  // a casino card taken out of the deck keeps its slot until the round ends
+  fresh(); g('state.stats.cashouts = 6; state.stats.jackpots = 5; syncDeck(); state.hand = state.deck.map(specId); toggleDeck("croupier")');
+  assert.equal(g('toggleDeck("pitboss")'), false);
+  // starting a challenge pays frames like a cash-out
+  fresh(); g('state.stats.cashouts = 1; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.runStart = Date.now() - 20 * 60e3; startChallenge("bare")');
+  assert.equal(g('state.frames'), 2);
+  // free spins keep the multi-spin count; the income median ignores turbo
+  fresh(); g('state.stats.cashouts = 1; state.speedLvl = 1; state.money = 1e9; for (let i = 0; i < 4; i++) buyReel(); state.freeSpins = 1; state.freeMult = 1;');
+  assert.equal(g('resolveSpin(false, 3).k'), 3);
+  g('state.freeSpins = 0; state.lastRolls = []; state.turboUntil = Date.now() + 60e3; var r1 = resolveSpin(false, 3)');
+  assert.ok(Math.abs(g('state.lastRolls[0] - r1.total / turboMult() / 3')) <= 1e-9 * g('r1.total + 1'), 'stored roll has no turbo and no multi-spin');
+});
 console.log(n, 'checks passed');

@@ -73,7 +73,7 @@ Things only you can do, in a sensible order. Rough costs as of December 2026.
       **Never tap your own real ads**; that can get the AdMob account banned. To test with real IDs, add your phone as a test device in AdMob.
 
 ### 4. Privacy policy (both stores require a public URL)
-- [ ] Fill in the `[DATE]`, `[DEVELOPER NAME]` and `[CONTACT EMAIL]` placeholders in `privacy.html`.
+- [x] `privacy.html` is filled in (Boreas Lumen, Dec 16) and served by GitHub Pages.
 - [ ] Put it online, e.g. GitHub Pages (needs a public repo or a paid plan), Netlify, or any web host.
 - [ ] Put that URL in `CONFIG.privacyUrl` in `js/config.js` so it shows in Settings, and in both store listings.
 
