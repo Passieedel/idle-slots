@@ -92,6 +92,26 @@ t('offline', () => {
   g('state.speedLvl = 3; state.lastRolls = [100,100,100]; state.lastSeen = Date.now() - 3600e3');
   const o = g('applyOffline()'); assert.ok(o && o.earned > 0 && o.spins > 0);
 });
+t('ad boost and doubled offline earnings', () => {
+  g('state.boostUntil = 0; state.adUses = { day: "", boost: 0, offline: 0 }');
+  assert.equal(g('boostNow()'), 1);
+  assert.equal(g('addBoost()'), 3600); assert.equal(g('boostNow()'), 2);
+  const ips = g('incomePerSec()'); g('state.boostUntil = 0'); assert.ok(Math.abs(ips - 2 * g('incomePerSec()')) <= 1e-9 * ips, 'boost doubles income');
+  g('state.boostUntil = 0'); for (let i = 0; i < 4; i++) assert.ok(g('addBoost()'));
+  assert.ok(!g('boostReady()'), 'stacks to 4 hours, no wasted ad'); assert.ok(g('boostLeft()') <= 4 * 3600 + 1);
+  g('state.boostUntil = Date.now() + 3600e3'); g('state.adUses.boost = CONFIG.adBoost.perDay'); assert.ok(!g('boostReady()'), 'daily limit');
+  // offline: 2 hours away, boost covered the first hour -> 1.5x a plain 2 hours
+  g('state.lastRolls = [100,100,100]; state.boostUntil = 0; state.lastSeen = Date.now() - 7200e3');
+  const plain = g('applyOffline()').earned;
+  g('state.lastSeen = Date.now() - 7200e3; state.boostUntil = state.lastSeen + 3600e3');
+  const o = g('applyOffline()');
+  assert.ok(Math.abs(o.earned / plain - 1.5) < 0.01, 'boosted hour pays double offline');
+  const m = g('state.money'); assert.ok(g('offlineAdReady()'));
+  const extra = g('doubleOffline()'); assert.ok(Math.abs(extra - o.earned) < 1e-6 * o.earned); assert.ok(g('state.money') > m);
+  assert.equal(g('doubleOffline()'), 0, 'only once');
+  g('state.lastSeen = Date.now() - 120e3; applyOffline()'); assert.ok(!g('offlineAdReady()'), 'short breaks get no offer');
+  g('state.boostUntil = 0');
+});
 t('daily', () => { assert.ok(g('dailyReady()')); assert.ok(g('claimDaily()')); assert.ok(!g('dailyReady()')); });
 t('challenge', () => {
   g('state.stats.cashouts = 50; state.stats.smelts = 5'); const id = g('CHALLENGES[0].id');

@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 let tab = 'machine';
-let buyMode = 'max';
+let buyMode = 'max'; // replaced by the remembered choice in init()
 let spinning = false;
 let shown = [];          // symbol currently shown on each reel
 let machineKey = '';
@@ -306,9 +306,10 @@ function showResult(res) {
     const n = bestMult >= 777 ? 18 : bestMult >= 77 ? 10 : 5;
     if (tab === 'machine') flyCoins(bestLineEl, $('money'), n);
     buzz(bestMult >= 777 ? [60, 40, 120] : 40);
-    if (bestMult >= 7777) { sfx('jackpot'); bigWin('MEGA JACKPOT', '+' + fmt(res.total), res.total); confetti(220); shake(); }
-    else if (bestMult >= 777) { sfx('jackpot'); bigWin('JACKPOT', '+' + fmt(res.total), res.total); confetti(160); shake(); }
-    else if (bestMult >= 77) { sfx('big'); bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); }
+    const show = settings.bigWins !== false;
+    if (bestMult >= 7777) { sfx('jackpot'); if (show) { bigWin('MEGA JACKPOT', '+' + fmt(res.total), res.total); confetti(220); shake(); } }
+    else if (bestMult >= 777) { sfx('jackpot'); if (show) { bigWin('JACKPOT', '+' + fmt(res.total), res.total); confetti(160); shake(); } }
+    else if (bestMult >= 77) { sfx('big'); if (show) { bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); } }
     else sfx('win', bestMult);
   } else if (bestMult >= (res.manual ? 2 : 6)) sfx('win', bestMult);
   res.lines.forEach((line, r) => {
@@ -438,6 +439,9 @@ function updateUI() {
   const badges = [];
   for (const e of eventsOn()) badges.push(`<span class="badge event" title="${esc(e.desc)}">${e.icon} ${e.name}</span>`);
   if (turboLeft > 0) badges.push(`<span class="badge turbo">🔥 Turbo ×${turboMult().toFixed(1)} · ${fmtTime(turboLeft)}</span>`);
+  const bLeft = boostLeft();
+  if (bLeft > 0) badges.push(`<span class="badge boost">⚡ Ad Boost ×${CONFIG.adBoost.mult} · ${fmtTime(Math.ceil(bLeft / 60) * 60)}</span>`);
+  if (tab === 'machine' && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
   if (state.freeSpins > 0) badges.push(`<span class="badge free">🎟️ ${state.freeSpins} free spins · ×${state.freeMult}</span>`);
   if (state.chipBonus > 0) badges.push(`<span class="badge chip">🟡 +${Math.round(state.chipBonus * 100)}% chips next cash-out</span>`);
   if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${state.drawsRun}/${ch.goal}</span>`);
@@ -600,12 +604,28 @@ async function watchAd() {
   const n = rewardAd();
   if (n) { sfx('jackpot'); confetti(80); buzz(60); bigWin('+' + n + ' CROWNS', `${adsLeft()} ads left today`, 0); save(); renderAll(); }
 }
+// Ad Boost: an optional ad for income ×2 for an hour, stacking up to 4 hours
+async function watchBoostAd() {
+  if (!boostReady()) return;
+  const watched = await playAd('the boost');
+  if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
+  if (!watched || !addBoost()) return;
+  sfx('jackpot'); buzz(40);
+  bigWin(`INCOME ×${CONFIG.adBoost.mult}`, `Ad Boost for ${fmtTime(boostLeft())}`, 0);
+  save(); renderAll();
+}
 function renderShop() {
   const ready = adReady(), left = adsLeft(), wait = adWait();
   let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40) or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
     <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today.</p></div>
     <div class="hero-side"><div class="big-num">${fmt(state.crowns)}</div><div class="small muted">crowns</div>
     <button id="watch-ad" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? '📺 Watch ad' : left ? `Next ad in ${fmtTime(wait)}` : 'Back tomorrow'}</button></div></div>`;
+  const bLeft = boostLeft(), bReady = boostReady();
+  html += `<h3>Free with an ad</h3><div class="shop"><div class="item"><div class="item-main"><div class="item-name">⚡ Ad Boost</div>
+    <div class="item-desc">Income ×${CONFIG.adBoost.mult} for 1 hour per ad, stacks up to ${CONFIG.adBoost.maxSecs / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
+    <button class="btn buy" id="boost-ad" ${bReady ? '' : 'disabled'}>${bReady ? '📺 Watch' : boostAdsLeft() ? 'Full' : 'Tomorrow'}</button></div>
+    <div class="item"><div class="item-main"><div class="item-name">💰 Double offline earnings</div>
+    <div class="item-desc">When you come back after ${Math.round(CONFIG.offlineAd.minSecs / 60)} minutes or more, the Welcome back screen offers an ad that doubles what the machine earned while you were away. ${Math.max(0, CONFIG.offlineAd.perDay - adUses().offline)} of ${CONFIG.offlineAd.perDay} left today.</div></div></div></div>`;
   html += '<h3>Boosts</h3><div class="shop">' + CROWN_SHOP.map((it) => {
     const ok = !it.ok || it.ok();
     return `<div class="item"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>
@@ -624,6 +644,7 @@ function renderShop() {
   const p = $('panel-shop');
   p.innerHTML = ink(html);
   $('watch-ad').addEventListener('click', watchAd);
+  $('boost-ad').addEventListener('click', watchBoostAd);
   p.querySelectorAll('[data-crown]').forEach((b) => b.addEventListener('click', async () => {
     const it = CROWN_SHOP.find((x) => x.id === b.dataset.crown);
     if (!(await modal({ title: `${it.icon} ${esc(it.name)}?`, body: `<p>${esc(it.desc)}. Costs ${it.cost} crowns.</p>`, ok: 'Use', cancel: 'Cancel' }))) return;
@@ -1090,6 +1111,7 @@ async function storyTick() {
   storyBusy = true;
   markStory(ch.id); save();
   sfx('card');
+  if (settings.storyPopups === false) { toast(`New letter: ${ch.title} (More > Story)`, '✉️'); storyBusy = false; updateTabs(); return; }
   await modal({ title: '', body: letterHtml(ch, STORY.indexOf(ch) + 1), ok: STORY.indexOf(ch) === 0 ? 'Pull the lever' : 'Keep playing' });
   storyBusy = false;
   updateTabs();
@@ -1103,6 +1125,17 @@ function renderStory() {
   $('panel-story').innerHTML = ink(html + '</div>');
 }
 
+const TEXT_SIZES = [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']];
+function applyTextSize() {
+  document.documentElement.style.fontSize = { large: '112.5%', larger: '125%' }[settings.textSize] || '';
+}
+// Screen wake lock (Chrome 84+); asked again when the game comes back to the front
+let wakeLock = null;
+function keepAwake() {
+  if (!settings.keepAwake) { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } return; }
+  if (wakeLock || document.hidden || !navigator.wakeLock) return;
+  navigator.wakeLock.request('screen').then((l) => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }, () => {});
+}
 function renderSettings() {
   const chk = (id, on, label, note = '') => `<label class="set"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> <span>${label}${note ? `<small class="muted"> · ${note}</small>` : ''}</span></label>`;
   const range = (id, v, label) => `<label class="set">${label} <input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"></label>`;
@@ -1117,7 +1150,14 @@ function renderSettings() {
     ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
     ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
     ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
-    <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></section>
+    ${chk('set-bigwins', settings.bigWins !== false, 'Big win celebrations', 'the BIG WIN and JACKPOT banners')}
+    ${chk('set-story', settings.storyPopups !== false, 'Open story letters when they arrive', 'off: a short note, read them in More > Story')}
+    ${chk('set-welcome', settings.welcomeBack !== false, 'Welcome back summary', 'off: a short note instead of a window')}
+    ${navigator.wakeLock ? chk('set-awake', !!settings.keepAwake, 'Keep the screen on', 'while the game is open') : ''}
+    <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
+    <div class="set">Text size: ${TEXT_SIZES.map(([k, t]) => `<label><input type="radio" name="tsize" value="${k}" ${(settings.textSize || 'normal') === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></section>
+    <section class="set-group"><h2>Ad offers</h2><p class="small muted">Ads are always your choice and never needed to progress.</p>
+    ${chk('set-offers', settings.adOffers !== false, 'Show ad offers in the game', 'boost button and double-it offer; the Shop always has them')}</section>
     <section class="set-group"><h2>Save</h2><p class="small muted">Your game saves on this device by itself. Copy your save code to back it up or move it to another device; paste a code and press Import to load it.</p>
     <textarea id="save-code" rows="3" spellcheck="false" placeholder="Save code"></textarea>
     <div class="row-btns"><button class="btn" id="exp">Export</button><button class="btn" id="copy">Copy</button><button class="btn" id="imp">Import</button></div>
@@ -1136,6 +1176,13 @@ function renderSettings() {
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
   $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
+  const toggle = (id, key, after) => $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(); if (after) after(); });
+  toggle('set-bigwins', 'bigWins');
+  toggle('set-story', 'storyPopups');
+  toggle('set-welcome', 'welcomeBack');
+  if ($('set-awake')) toggle('set-awake', 'keepAwake', keepAwake);
+  toggle('set-offers', 'adOffers', updateUI);
+  p.querySelectorAll('input[name="tsize"]').forEach((r) => r.addEventListener('change', () => { settings.textSize = r.value; saveSettings(); applyTextSize(); }));
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
   if ($('ad-privacy')) $('ad-privacy').addEventListener('click', () => Ads.openPrivacyOptions());
   $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); state.feats.export = 1; $('save-msg').textContent = 'Your save code is above.'; });
@@ -1202,11 +1249,22 @@ async function startTutorial() {
 // Start
 // ---------------------------------------------------------------------------
 // Welcome-back dialog for offline earnings (fresh start or return from the background)
-function welcomeBack(off) {
+async function welcomeBack(off) {
   if (!off || !(off.earned > 0)) return;
-  modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
-    <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>`, ok: 'Collect' })
-    .then(() => { sfx('cash'); flyCoins($('cabinet'), $('money'), 12); });
+  const offer = settings.adOffers !== false && offlineAdReady();
+  const done = () => { state.offlinePending = 0; sfx('cash'); flyCoins($('cabinet'), $('money'), 12); };
+  if (settings.welcomeBack === false) { toast(`Welcome back! +${fmt(off.earned)} while you were away`, '💰'); done(); return; }
+  const ok = await modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
+    <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.boosted > 0 ? `, ${fmtTime(off.boosted)} of it with the Ad Boost` : ''}${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>
+    ${offer ? `<p class="small muted">Watch an optional ad to double it to +${fmt(off.earned * CONFIG.offlineAd.mult)}.</p>` : ''}`,
+  ok: offer ? `📺 Double it` : 'Collect', cancel: offer ? 'Collect' : null });
+  if (!ok || !offer) { done(); return; }
+  const watched = await playAd('double earnings');
+  if (watched === null) flash('No ad available right now. You keep what you earned.');
+  const extra = watched ? doubleOffline() : 0;
+  done();
+  if (extra > 0) { confetti(60); buzz(60); bigWin('DOUBLED!', `+${fmt(extra)} extra`, extra); }
+  save(); renderAll();
 }
 // The once-a-second panel refresh waits while the player is using the panel
 let lastInput = 0;
@@ -1220,13 +1278,16 @@ function init() {
   document.body.insertAdjacentHTML('afterbegin', SPRITE);
   renderTabs();
   $('lever').addEventListener('click', pullLever);
+  $('badges').addEventListener('click', (e) => { if (e.target.closest('[data-boost]')) watchBoostAd(); });
   document.querySelector('.brand .logo').addEventListener('click', () => { state.feats.logo = (state.feats.logo || 0) + 1; });
   $('buy-all').addEventListener('click', () => {
     const g = gildAll(), n = buyCheapest(5000);
     if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
   });
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
-  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
+  if (settings.buyMode) buyMode = settings.buyMode;
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
+  applyTextSize(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
@@ -1244,6 +1305,7 @@ function init() {
     if (audioCtx) musicStart();
     // Back from the background (app switch, locked phone): pay the time away like a fresh start would
     if (hiddenAt) { state.lastSeen = hiddenAt; hiddenAt = 0; welcomeBack(applyOffline()); save(); }
+    keepAwake();
     scheduleSpin(); renderAll();
   });
   // A tap or key press in the last 1.5 s, or focus inside the panel, holds off the once-a-second refresh
