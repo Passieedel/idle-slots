@@ -234,55 +234,102 @@ function buyShop(shopKey, items, currency, id) {
 // ---------------------------------------------------------------------------
 // Cards
 // ---------------------------------------------------------------------------
-const JINX = 100, SPEC = 200;
+// Card ids: 0-51 number cards, 100-199 jinx cards, 200+ casino cards (copy k of a casino card = its id + k × COPY)
+const JINX = 100, SPEC = 200, COPY = 1000;
 const cardSuit = (c) => Math.floor(c / 13);
 const cardRank = (c) => (c % 13) + 2;
 const isJinx = (c) => c >= JINX && c < SPEC;
 const isSpec = (c) => c >= SPEC;
 const isNormal = (c) => c >= 0 && c < 52;
-const specOf = (c) => SPECIALS[c - SPEC];
-const specId = (id) => SPEC + SPECIALS.findIndex((x) => x.id === id);
+const specOf = (c) => SPECIALS[(c - SPEC) % COPY];
+const specId = (id, k = 0) => SPEC + SPECIALS.findIndex((x) => x.id === id) + k * COPY;
 const cardLabel = (c) => (isJinx(c) ? '☠️ Jinx' : isSpec(c) ? `${specOf(c).icon} ${specOf(c).name}` : RANKS[c % 13] + SUITS[cardSuit(c)].icon);
 const normalHand = () => state.hand.filter(isNormal);
 const jinxInHand = () => state.hand.filter(isJinx).length;
-const inHand = (id) => state.hand.includes(specId(id));
-const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.vault, 'dealer'));
-const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
-const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound()); // jinx ids stay below SPEC
-const cutSlots = () => 4 * lvl(state.vault, 'scissors');
-const specUnlocked = (sp) => (sp.unlock.daily ? dailyTotal() >= sp.unlock.daily : sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
+// Casino cards in hand, counted per card id. Cached: the hand only changes by push/splice or a new array.
+let handMemo = { arr: null, len: -1, n: {} };
+function handCounts() {
+  if (handMemo.arr !== state.hand || handMemo.len !== state.hand.length) {
+    const n = {};
+    for (const c of state.hand) if (isSpec(c)) { const id = specOf(c).id; n[id] = (n[id] || 0) + 1; }
+    handMemo = { arr: state.hand, len: state.hand.length, n };
+  }
+  return handMemo.n;
+}
+const inHandN = (id) => handCounts()[id] || 0;
+const inHand = (id) => inHandN(id) > 0;
+const riskyInHand = () => SPECIALS.filter((sp) => sp.risky && inHand(sp.id)).length;
+const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.vault, 'dealer')) * deckWeight();
+// A deck above its minimum is heavier: every extra card makes a draw a little costlier (big decks are a choice, not free)
+const deckWeight = () => Math.pow(1 + CONFIG.deckWeight, Math.max(0, deckCount() - deckMin()));
+const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm') - (inDeck('ward') ? 1 : 0));
+const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound() + (inDeck('idol') ? 2 * state.rounds : 0)); // jinx ids stay below SPEC
+const specUnlocked = (sp) => (sp.unlock.ch ? !!state.challenges[sp.unlock.ch] : sp.unlock.daily ? dailyTotal() >= sp.unlock.daily : sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
 function specUnlockText(sp) {
+  if (sp.unlock.ch) return `Play the challenge ${CHALLENGES.find((t) => t.id === sp.unlock.ch).name} once`;
   if (sp.unlock.daily) return `Collect ${fmt(sp.unlock.daily)} daily bonuses (${fmt(dailyTotal())})`;
   if (!sp.unlock.trophy) return `After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`;
   const tr = TROPHIES.find((x) => x.id === sp.unlock.trophy);
   return `Trophy ${tr.name} tier ${sp.unlock.tier}: ${fmt(tr.tiers[sp.unlock.tier - 1])} ${tr.what} (${fmt(tr.val())})`;
 }
-// Deck building: unlocked casino cards go into your collection; only deckSlots() of them fit in the deck
-const deckSlots = () => CONFIG.deckSlots + lvl(state.chipShop, 'sleeves') + lvl(state.vault, 'deckbox');
+// Deck building (Dec 17, like the original's card decks): the deck holds at least deckMin() cards you chose, number cards
+// and casino cards together (jinx cards don't count), and has no upper limit. Take number cards out (state.cut) to make room,
+// add casino cards, also copies of the same card (state.deck lists one id per copy), or let the deck grow as big as you like.
+const deckMin = () => Math.max(1, CONFIG.deckMin - 4 * lvl(state.vault, 'scissors'));
+const copyCap = () => CONFIG.deckCopies + lvl(state.chipShop, 'sleeves') + lvl(state.vault, 'deckbox');
 const specById = (id) => SPECIALS.find((x) => x.id === id);
+const copiesOf = (id) => (state.deck || []).filter((x) => x === id).length;
 const inDeck = (id) => (state.deck || []).includes(id);
-const specsInDeck = () => (state.deck || []).filter((id) => specById(id) && specUnlocked(specById(id))).map(specId);
-// Adds newly unlocked cards (while there is room) and trims the deck when slots shrink. Returns new unlocks.
+function specsInDeck() {
+  const seen = {}, out = [];
+  for (const id of state.deck || []) {
+    const sp = specById(id);
+    if (!sp || !specUnlocked(sp)) continue;
+    const k = seen[id] || 0; seen[id] = k + 1;
+    out.push(specId(id, k));
+  }
+  return out;
+}
+const numbersInDeck = () => 52 - state.cut.length;
+const deckCount = () => numbersInDeck() + specsInDeck().length; // the cards you chose (no jinx)
+// Adds newly unlocked cards, keeps copies within the cap and the deck at its minimum. Returns new unlocks.
 function syncDeck() {
   if (!Array.isArray(state.deck)) {
-    state.deck = SPECIALS.filter((sp) => specUnlocked(sp) && !state.specOff[sp.id]).map((sp) => sp.id).slice(0, deckSlots());
+    state.deck = SPECIALS.filter((sp) => specUnlocked(sp) && !sp.risky && !state.specOff[sp.id]).map((sp) => sp.id);
     state.deckSeen = SPECIALS.filter(specUnlocked).map((sp) => sp.id);
+    state.deckV = 2;
+  }
+  if (state.deckV !== 2) { // saves from the slot deck: every unlocked card that had no room joins now
+    for (const sp of SPECIALS) if (specUnlocked(sp) && !sp.risky && !inDeck(sp.id)) state.deck.push(sp.id);
+    state.deckV = 2;
   }
   const fresh = SPECIALS.filter((sp) => specUnlocked(sp) && !state.deckSeen.includes(sp.id));
-  for (const sp of fresh) { state.deckSeen.push(sp.id); if (state.deck.length < deckSlots()) state.deck.push(sp.id); }
-  if (state.deck.length > deckSlots()) state.deck = state.deck.slice(0, deckSlots());
+  for (const sp of fresh) { state.deckSeen.push(sp.id); if (!sp.risky && !inDeck(sp.id)) state.deck.push(sp.id); }
+  const cap = copyCap(), n = {};
+  state.deck = state.deck.filter((id) => (n[id] = (n[id] || 0) + 1) <= cap);
+  while (deckCount() < deckMin() && state.cut.length) state.cut.pop();
   if (fresh.length) hook('cardUnlock', fresh);
   return fresh;
 }
-// Casino cards in hand that were taken out of the deck this round still use their slot until the deck comes around
-const heldOutOfDeck = () => state.hand.filter((c) => isSpec(c) && !inDeck(specOf(c).id)).length;
-function toggleDeck(id) {
+function addCard(id) {
   const sp = specById(id);
   if (!sp || !specUnlocked(sp)) return false;
   syncDeck();
-  if (inDeck(id)) { state.deck = state.deck.filter((x) => x !== id); return true; }
-  if (state.deck.length + heldOutOfDeck() >= deckSlots()) return false;
+  if (copiesOf(id) >= copyCap()) return false;
   state.deck.push(id);
+  return true;
+}
+function removeCard(id) {
+  syncDeck();
+  if (!inDeck(id) || deckCount() - 1 < deckMin()) return false;
+  state.deck.splice(state.deck.lastIndexOf(id), 1);
+  return true;
+}
+// One tap: in the deck → out (all copies), out → in (one copy)
+function toggleDeck(id) {
+  if (!inDeck(id)) return addCard(id);
+  if (deckCount() - copiesOf(id) < deckMin()) return false;
+  state.deck = state.deck.filter((x) => x !== id);
   return true;
 }
 function deckIds() {
@@ -304,11 +351,13 @@ const choiceCount = () => 1 + (hasRung('choice2') ? 1 : 0) + (hasRung('choice3')
 
 function handSuitSum(suit) {
   let sum = 0, n = 0;
-  for (const c of state.hand) if (isNormal(c) && cardSuit(c) === suit) { sum += cardRank(c); n++; }
+  const low = inHand('lowball');
+  for (const c of state.hand) if (isNormal(c) && cardSuit(c) === suit) { sum += low && cardRank(c) <= 5 ? 10 : cardRank(c); n++; }
   return n === 13 ? sum * 2 : sum; // a full suit in hand counts double
 }
+const suitsOff = () => inC('sleeve') || inHand('hidden') || inHand('mirror');
 function suitSum(suit) {
-  if (inC('sleeve')) return 0;
+  if (suitsOff()) return 0;
   let framed = 0;
   for (const [c, n] of Object.entries(state.framed)) if (cardSuit(+c) === suit) framed += cardRank(+c) * n;
   return handSuitSum(suit) + (state.suitStack[suit] || 0) + framed;
@@ -386,9 +435,13 @@ function takeCard(c) {
   const before = bestHand(normalHand());
   state.hand.push(c);
   state.stats.draws = (state.stats.draws || 0) + 1;
-  if (wheelOpen()) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
+  if (wheelOpen() && !inHand('spoke')) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
   if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
-  else if (isSpec(c)) hook('card', { special: true, label: cardLabel(c), text: onSpecialDraw(specOf(c).id) });
+  else if (isSpec(c)) {
+    const id = specOf(c).id, text = onSpecialDraw(id);
+    if (ON_DRAW.has(id)) state.lastSpec = id;
+    hook('card', { special: true, label: cardLabel(c), text });
+  }
   else {
     const isNew = !state.album.includes(c);
     if (isNew) state.album.push(c);
@@ -400,15 +453,17 @@ function takeCard(c) {
 }
 function finishRound() {
   state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
-  const key = inHand('key'), heir = inHand('heirloom');
+  const key = inHand('key'), heir = inHand('heirloom'), finale = inHand('finale');
+  if (finale) { earn(Math.max(500, incomePerSec() * 900)); state.wheelSpins = Math.min(wheelCap() + 3, state.wheelSpins + 3); feat('finales'); }
   state.rounds++;
   state.stats.rounds = (state.stats.rounds || 0) + 1;
   state.hand = [];
   state.burned = [];
   state.pitSec = 0;
+  state.glassSec = 0;
   if (key) state.gold += 1;
   if (heir) state.frames += 1;
-  hook('round', { key, heir });
+  hook('round', { key, heir, finale });
 }
 function onSpecialDraw(id) {
   switch (id) {
@@ -437,8 +492,28 @@ function onSpecialDraw(id) {
     }
     case 'cutter': state.shards += 1; return '+1 gem shard';
     case 'vaultdoor': state.gold += 2; return '+2 gold';
+    case 'pickpocket': { const n = 3 * state.hand.length; state.tokens += n; state.meter = Math.max(0, state.meter - 0.25 * cardNeed()); return `+${n} tokens, card meter −25%`; }
+    case 'gamble':
+      if (Math.random() < 0.5) { const v = Math.max(500, incomePerSec() * 600); earn(v); feat('gambleWin'); return `Won: +${fmt(v)} coins`; }
+      state.money = state.money / 2; feat('gambleLoss'); return 'Lost: half your coins are gone';
+    case 'echo': {
+      const last = state.lastSpec;
+      if (!last || last === 'echo' || !ON_DRAW.has(last)) return 'nothing to repeat yet';
+      feat('echoes'); return `${specById(last).name} again: ${onSpecialDraw(last)}`;
+    }
     case 'coffee': state.wheelSpins = Math.min(wheelCap() + 1, state.wheelSpins + 1); state.meter += 0.25 * cardNeed(); return '+1 wheel spin, card meter +25%';
     default: return specById(id).desc;
+  }
+}
+// Casino cards that do something when drawn (Echo can repeat these)
+const ON_DRAW = new Set(['croupier', 'chip', 'generous', 'tablecash', 'shuffle', 'burner', 'mint', 'sidebet', 'jar', 'spinner', 'encore', 'leaf', 'cutter', 'vaultdoor', 'coffee', 'pickpocket', 'gamble']);
+// Time-based card effects; called every tick with the seconds passed
+function tickHand(dt) {
+  const d = Math.min(5, dt);
+  if (inHand('pitboss')) state.pitSec += d;
+  if (inHand('hourglass')) {
+    state.glassSec = (state.glassSec || 0) + d;
+    while (state.glassSec >= 600) { state.glassSec -= 600; state.shards += 1; }
   }
 }
 const pitBonus = () => (inHand('pitboss') ? Math.min(0.4, 0.02 * Math.floor(state.pitSec / 60)) : 0);
@@ -452,12 +527,21 @@ function burnJinx() {
   state.burned.push(c);
   return true;
 }
+// Take a number card out of the deck (or put it back). The deck has to stay at its minimum.
 function toggleCut(c) {
+  if (!isNormal(c)) return false;
   if (state.cut.includes(c)) { state.cut = state.cut.filter((x) => x !== c); return true; }
-  if (state.cut.length >= cutSlots() || state.hand.includes(c) || deckLeft().length <= 1) return false;
+  if (deckCount() - 1 < deckMin() || state.hand.includes(c) || deckLeft().length <= 1) return false;
   state.cut.push(c);
   return true;
 }
+// Many at once: take out every number card that passes test (as far as the minimum allows), or put them all back
+function cutWhere(test) {
+  let n = 0;
+  for (let c = 0; c < 52; c++) if (test(c) && !state.cut.includes(c) && toggleCut(c)) n++;
+  return n;
+}
+function uncutAll() { const n = state.cut.length; state.cut = []; return n; }
 function frameCard(c) {
   if (!(state.frames > 0) || !isNormal(c) || !state.album.includes(c)) return false;
   state.frames--;
@@ -475,9 +559,9 @@ function incomeFactors() {
     ['House Edge', Math.pow(2, lvl(state.chipShop, 'house'))],
     ['Golden Reels', Math.pow(3, lvl(state.vault, 'golden'))],
     ['Hearts', 1 + 0.04 * suitSum(0)],
-    [`Poker hand (${bestHand(normalHand()).name})`, inC('sleeve') ? 1 : bestHand(normalHand()).mult],
+    [`Poker hand (${bestHand(normalHand()).name})`, pokerMult()],
     ['Deck rounds', 1 + CONFIG.roundBonus * state.rounds],
-    ['Jinx cards', Math.pow(0.8, jinxInHand())],
+    ['Jinx cards', Math.pow(inHand('blackcat') ? 0.6 : 0.8, jinxInHand())],
     ['Album', 1 + albumPer * state.album.length],
     ['Turbo', Date.now() < state.turboUntil ? turboMult() : 1],
     ['Ad Boost', boostNow()],
@@ -486,7 +570,7 @@ function incomeFactors() {
     ['Trophies', 1 + trophyBoost('income')],
     ['Pit Boss', 1 + pitBonus()],
     ['Night Banker', inHand('banker') ? 1 + Math.min(0.6, 0.03 * state.hand.length) : 1],
-    ['Royal Seal', inHand('seal') && !inC('sleeve') ? 1.5 : 1],
+    ['Royal Seal', inHand('seal') && !inC('sleeve') && !inHand('hidden') ? 1.5 : 1],
     ['Golden Day', eventOn('golden') ? 1.5 : 1],
     ['High Stakes', Math.pow(STAKES.income, state.stakes || 0)],
     ['Rush Hour', (inC('rush') ? 3 : 1) * (hasC('rush') ? 1.5 : 1)],
@@ -495,6 +579,7 @@ function incomeFactors() {
     ['Golden Goose', inHand('goose') ? 1.75 : 1],
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
+    ...deckCardFactors(),
     ['Gull Roost', gullMult()],
     ['Big Money', Math.pow(10, lvl(state.bank, 'bigmoney'))],
     ['Foundry Paths', pathFx('income') * pathFx('slow')],
@@ -502,12 +587,30 @@ function incomeFactors() {
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
+// The deck builder cards (Dec 17) that change income, each on its own line
+function deckCardFactors() {
+  const f = [];
+  const add = (id, v) => { if (inHand(id)) f.push([specById(id).name, v]); };
+  add('penny', 1 + 0.15 * inHandN('penny'));
+  add('court', 1 + 0.04 * state.hand.filter((c) => isNormal(c) && c % 13 >= 9 && c % 13 <= 11).length);
+  add('overtime', 2); add('loan', 2.5); add('allin', 0.6); add('idol', 3);
+  add('thick', 1 + Math.min(0.6, 0.01 * Math.max(0, deckCount() - 52)));
+  add('hidden', 2.5); add('coupon', 0.7); add('comped', 0.4); add('paste', 2); add('lens', 0.7); add('purist', 2);
+  return f;
+}
+// Poker hand bonus: nothing in Nothing Up the Sleeve or with Hidden Ace, squared with Cracked Mirror
+function pokerMult() {
+  if (inC('sleeve') || inHand('hidden')) return 1;
+  const m = bestHand(normalHand()).mult;
+  return inHand('mirror') ? m * m : m;
+}
 const globalMult = () => incomeFactors().reduce((a, [, v]) => a * v, 1);
 
 function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
-  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed');
+  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed')
+    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1);
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -515,7 +618,8 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck');
+  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck')
+    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0);
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -525,12 +629,13 @@ function rowWeights(r) {
 }
 function activeGem(r) {
   const s = state.sockets[r];
-  if (!s || inC('nogems')) return null;
+  if (!s || gemsOff()) return null;
   return { type: s.type, lvl: FORGE.tiers[s.tier].lvl * (hasC('nogems') ? 1.5 : 1) };
 }
 const traitValue = (g) => TRAITS[g.trait].base * g.q * FORGE.tiers[g.tier].power;
+const gemsOff = () => inC('nogems') || inHand('paste');
 function traitSum(k) {
-  if (inC('nogems')) return 0;
+  if (gemsOff()) return 0;
   let v = 0;
   for (const g of state.sockets) if (g && g.trait === k) v += traitValue(g);
   return v;
@@ -591,7 +696,8 @@ function tickGulls(dt) {
 const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
 const meterMult = () => (1 + chTimeTotal()) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
-  * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
+  * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
+  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 function chipsOnCashout() {
@@ -603,7 +709,8 @@ function chipsOnCashout() {
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
     * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
-    * pathFx('chips') * pathFx('quick') * Math.pow(3, lvl(state.bank, 'notepress')));
+    * pathFx('chips') * pathFx('quick') * Math.pow(3, lvl(state.bank, 'notepress'))
+    * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1));
 }
 // Regular's bonus: every daily bonus ever collected adds a permanent +1% chips on cash-out (survives smelts)
 const dailyTotal = () => (state.daily && state.daily.total) || 0;
@@ -621,8 +728,8 @@ function challengeChipMult() {
 // Rolling and scoring
 // ---------------------------------------------------------------------------
 const NSYM = 7, WILD = 7, SCATTER = 8;
-const wildChance = () => (inC('straight') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0));
-const scatterChance = () => (inC('straight') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0));
+const wildChance = () => (inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0));
+const scatterChance = () => (inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0));
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -637,7 +744,8 @@ function rollReel(w) {
 }
 const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1)
   * (1 + MASTERY.per * masteryRank(x))
-  * (x === 0 && inHand('cherry') ? 5 : 1) * (x === 3 && inHand('bell') ? 4 : 1) * (x === 5 && inHand('eye') ? 3 : 1);
+  * (x === 0 && inHand('cherry') ? 5 : 1) * (x === 3 && inHand('bell') ? 4 : 1) * (x === 5 && inHand('eye') ? 3 : 1)
+  * (x === 0 && inHand('horseshoe') ? 0 : 1);
 
 function findRun(syms, len) {
   const set = new Set(syms);
@@ -706,7 +814,8 @@ function resolveSpin(manual = false, k = 1) {
       base += v * reelPower(r, c);
     });
     const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
-    const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 && hasC('bandit') ? 10 : 1) * (manual && hasC('lever') ? 3 : 1);
+    const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 && hasC('bandit') ? 10 : 1) * (manual && hasC('lever') ? 3 : 1)
+      * (manual && inHand('grip') ? 6 : 1) * (inHand('solo') ? (r === 0 ? 5 : 0) : 1) * (inHand('plain') ? (combo.key === 'none' ? 4 : 0.75) : 1);
     total += win;
     if (def.mult >= CONFIG.combos.full.mult && inHand('houserule')) addMeterRaw(0.1 * cardNeed());
     let shards = 0;
@@ -874,6 +983,7 @@ function trackChallenge() {
   // Time record: how fast the goal was reached (kept through smelts in state.chTimes)
   if (state.drawsRun >= t.goal && !state.chTimed) {
     state.chTimed = true;
+    if (SPECIALS.some((sp) => sp.helps === t.id && inHand(sp.id))) flag('cheat');
     state.chTimes = state.chTimes || {};
     const min = +Math.max(0.05, runMinutes()).toFixed(2), old = state.chTimes[t.id];
     if (!old || min < old) { state.chTimes[t.id] = min; if (old) hook('challengeRecord', { t, min, old }); }
@@ -996,7 +1106,7 @@ const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 't
 const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray');
 const wheelOpen = () => !inC('closed') && (state.rows.length >= 2 || state.stats.cashouts > 0);
 function tickWheel(dt) {
-  if (!wheelOpen()) return;
+  if (!wheelOpen() || inHand('spoke')) return;
   if (state.wheelSpins >= wheelCap()) { state.wheelTimer = 0; return; }
   state.wheelTimer += dt;
   const need = wheelSecs();

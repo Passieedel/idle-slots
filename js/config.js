@@ -57,7 +57,11 @@ const CONFIG = {
   milestoneMult: 2,
   milestoneCardPts: 1, // card meter points for each milestone reached (first card after a minute or two)
   // Autospin speed: level 0 = pull the lever yourself (start of the first run); each chip level is 20% faster (fastest at level 6)
-  deckSlots: 3, // casino cards you can put in your deck before upgrades
+  // Deck: at least deckMin cards you chose (number cards + casino cards; jinx cards don't count), no upper limit.
+  // Take number cards out to make room, add casino cards (also copies of the same card), or let the deck grow as big as you like.
+  deckMin: 52,
+  deckCopies: 3, // copies of one casino card allowed before upgrades
+  deckWeight: 0.03, // every card above the minimum makes a card draw 3% costlier (compounding)
   autospinAtReels: 3, // first run only: autospin turns on with the 3rd reel
   speedInterval: (l) => 650 * Math.pow(0.8, Math.max(0, l - 1)),
   minInterval: 200,
@@ -73,7 +77,7 @@ const CONFIG = {
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
   // Smelt (prestige 2) for gold and a forged gem
   smeltMinChips: 10000,
-  smeltGrowth: 4, // each smelt needs 4× the chips of the one before (chips scale with income now)
+  smeltGrowth: 5, // each smelt needs 5× the chips of the one before (was 4× until the open deck of Dec 17 made cards stronger)
   goldFor: (chips) => Math.floor(2.5 * Math.pow(chips / 500, 0.285)), // 10K chips = 5 gold, 1M = 21, 30M = 57
 
   // Cards
@@ -124,10 +128,11 @@ const SKINS = [
   { id: 'gull',    name: 'Gilded Gull',  cost: 0, earned: true, c1: '#e0a412', c2: '#a8760a', trim: '#211c16' },
 ];
 
-// Challenges modify a few costs
+// Challenges (and a few casino cards) modify a few costs
 for (const key of ['reelPrice', 'levelBase']) {
   const base = CONFIG[key];
-  CONFIG[key] = (...a) => base(...a) * (inC('tight') ? 10 : 1) * (key === 'levelBase' && hasC('tight') ? 0.8 : 1);
+  CONFIG[key] = (...a) => base(...a) * (inC('tight') ? 10 : 1) * (key === 'levelBase' && hasC('tight') ? 0.8 : 1)
+    * (inHand('coupon') ? 0.25 : 1) * (key === 'levelBase' && inHand('oil') ? 2 : 1); // casino cards Coupon Book and Machine Oil
 }
 
 // Chip ladder: one-time unlocks bought in order, each 10× the last. Kept forever, also through smelts.
@@ -160,7 +165,7 @@ const CHIP_SHOP = [
   { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 40 * Math.pow(3.5, l), max: 6 },
   { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 50 * Math.pow(3.5, l) },
   { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 60 * Math.pow(4, l), max: 5 },
-  { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 casino card slot in your deck per level',        cost: (l) => 150 * Math.pow(6, l), max: 3 },
+  { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 copy allowed of every casino card per level',           cost: (l) => 150 * Math.pow(6, l), max: 3 },
   { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 100 * Math.pow(8, l), max: 2 },
   // Opened by hard challenges (see CHALLENGES perk)
   { id: 'hot',      name: 'Hot Streak',      desc: 'Card meter fills ×1.5 faster per level',            cost: (l) => 600 * Math.pow(6, l), max: 5, perk: 'cold' },
@@ -176,8 +181,8 @@ const VAULT_SHOP = [
   { id: 'headstart',name: 'Head Start',      desc: 'Start every run with an extra reel on payline 1',   cost: (l) => 3 * Math.pow(3, l), max: 4 },
   { id: 'album',    name: 'Golden Album',    desc: 'Album bonus +0.5% extra per card per level',        cost: (l) => 2 * Math.pow(2.5, l) },
   { id: 'dealer',   name: 'Smooth Dealer',   desc: 'Card draws cost 15% fewer points per level',        cost: (l) => 2 * Math.pow(2, l), max: 5 },
-  { id: 'deckbox',  name: 'Deck Box',        desc: '+1 casino card slot in your deck per level',        cost: (l) => 3 * Math.pow(3, l), max: 4 },
-  { id: 'scissors', name: 'Card Scissors',   desc: 'Cut 4 number cards per level out of your deck',     cost: (l) => 2 * Math.pow(2, l), max: 6 },
+  { id: 'deckbox',  name: 'Deck Box',        desc: '+1 copy allowed of every casino card per level',           cost: (l) => 3 * Math.pow(3, l), max: 4 },
+  { id: 'scissors', name: 'Card Scissors',   desc: 'Your deck may hold 4 fewer cards per level (minimum 52)',   cost: (l) => 2 * Math.pow(2, l), max: 6 },
   { id: 'memory',   name: 'Ladder Discount', desc: 'Chip ladder rungs cost 25% less per level',          cost: (l) => 4 * Math.pow(3, l), max: 3 },
   { id: 'royal',    name: 'Royal Croupier',  desc: 'All wheel prizes ×2 per level',                     cost: (l) => 1 * Math.pow(2, l) },
   { id: 'chest',    name: 'Bigger Chest',    desc: '+6 gem chest slots per level',                      cost: (l) => 2 * Math.pow(2, l), max: 5 },
@@ -360,6 +365,8 @@ const EVENTS = [
 const WEEKEND_EVENT = { id: 'weekend', icon: '🥂', name: 'Casino Weekend', desc: 'Wheel prizes ×2 and +20% chips on cash-out' };
 
 // Casino cards: unlock into your collection; you choose which go into your deck (limited slots)
+// risky: a card with a good and a bad side (it never joins your deck by itself). helps: the challenge it makes easier.
+// unlock: { stat, n } a lifetime stat, { trophy, tier }, { daily: n } daily bonuses, or { ch: id } play that challenge once.
 const SPECIALS = [
   { id: 'croupier', icon: '🎩', name: 'Croupier',        desc: 'On draw: +2 wheel spins',                          unlock: { stat: 'cashouts', n: 1, what: 'cash-out' } },
   { id: 'chip',     icon: '🪙', name: 'Lucky Chip',      desc: 'On draw: coins worth 60 seconds of income',        unlock: { stat: 'cashouts', n: 2, what: 'cash-outs' } },
@@ -408,6 +415,37 @@ const SPECIALS = [
   { id: 'punch',    icon: '🎫', name: 'Punch Card',      desc: 'In hand: chips on cash-out +1% per daily bonus collected, up to +50%', unlock: { daily: 30 } },
   { id: 'regular',  icon: '🗝️', name: "Regular's Key",   desc: 'In hand: all income ×1.5 and +5 luck',             unlock: { daily: 100 } },
   { id: 'anniv',    icon: '🎂', name: 'Anniversary',     desc: 'In hand: all income ×2 and chips on cash-out +50%', unlock: { daily: 365 } },
+  // Deck builder cards (Dec 17): mixed cards with a good and a bad side, challenge helpers and cards that reward big or lean decks
+  { id: 'penny',    icon: '🪙', name: 'Lucky Penny',     desc: 'In hand: income +15% for every Lucky Penny in your hand (take copies!)', unlock: { stat: 'draws', n: 300, what: 'cards drawn' } },
+  { id: 'lowball',  icon: '🔻', name: 'Lowball',         desc: 'In hand: 2s to 5s count as 10 for suit bonuses',  unlock: { stat: 'draws', n: 800, what: 'cards drawn' } },
+  { id: 'court',    icon: '🤴', name: 'Court Painter',   desc: 'In hand: income +4% for every J, Q and K in your hand', unlock: { stat: 'rounds', n: 3, what: 'rounds through the deck' } },
+  { id: 'overtime', icon: '⏱️', name: 'Overtime',        desc: 'In hand: all income ×2, but spins 30% slower',     unlock: { stat: 'draws', n: 450, what: 'cards drawn' }, risky: true },
+  { id: 'loan',     icon: '🦈', name: 'Loan Shark',      desc: 'In hand: all income ×2.5, but chips on cash-out −30%', unlock: { stat: 'cashouts', n: 12, what: 'cash-outs' }, risky: true },
+  { id: 'allin',    icon: '🎲', name: 'All In',          desc: 'In hand: chips on cash-out +60%, but all income ×0.6', unlock: { stat: 'cashouts', n: 30, what: 'cash-outs' }, risky: true },
+  { id: 'thick',    icon: '📚', name: 'Thick Stack',     desc: 'In hand: income +1% for every card in your deck above 52, up to +60%', unlock: { stat: 'rounds', n: 20, what: 'rounds through the deck' } },
+  { id: 'lean',     icon: '🔪', name: 'Lean Deck',       desc: 'In hand: chips on cash-out +40% while your deck holds no more than its minimum', unlock: { stat: 'draws', n: 1100, what: 'cards drawn' } },
+  { id: 'pickpocket', icon: '👛', name: 'Pickpocket',    desc: 'On draw: +3 tokens per card in hand, but the card meter loses a quarter of a draw', unlock: { stat: 'wheelSpins', n: 600, what: 'wheel spins' }, risky: true },
+  { id: 'gamble',   icon: '🪙', name: 'Double or Nothing', desc: 'On draw: half the time coins worth 10 minutes of income, else lose half your coins', unlock: { stat: 'cashouts', n: 45, what: 'cash-outs' }, risky: true },
+  { id: 'blackcat', icon: '🐈', name: 'Black Cat',       desc: 'In hand: +20 luck, but each jinx card in hand costs 40% income instead of 20%', unlock: { stat: 'jinxBurned', n: 3, what: 'jinx cards burned' }, risky: true },
+  { id: 'mirror',   icon: '🪞', name: 'Cracked Mirror',  desc: 'In hand: your poker hand bonus counts twice, but suit bonuses do nothing', unlock: { stat: 'draws', n: 1800, what: 'cards drawn' }, risky: true },
+  { id: 'echo',     icon: '🔁', name: 'Echo',            desc: 'On draw: repeats what the last casino card you drew did when drawn', unlock: { stat: 'draws', n: 2800, what: 'cards drawn' } },
+  { id: 'ward',     icon: '🧿', name: 'Hex Ward',        desc: 'In your deck: 1 fewer jinx card per round through the deck', unlock: { stat: 'jinxBurned', n: 12, what: 'jinx cards burned' } },
+  { id: 'idol',     icon: '🗿', name: 'Cursed Idol',     desc: 'In hand: all income ×3, but while it is in your deck 2 extra jinx cards join every round', unlock: { stat: 'smelts', n: 2, what: 'smelts' }, risky: true },
+  { id: 'hourglass',icon: '⏳', name: 'Hourglass',       desc: 'In hand: +1 gem shard for every 10 minutes it stays in your hand', unlock: { stat: 'smelts', n: 3, what: 'smelts' } },
+  { id: 'finale',   icon: '🎆', name: 'Grand Finale',    desc: 'Finish a round through the deck with this in hand: coins worth 15 minutes of income and +3 wheel spins', unlock: { stat: 'rounds', n: 50, what: 'rounds through the deck' } },
+  // Challenge helpers: they unlock when you first play that challenge, and make its goal much easier
+  { id: 'plain',    icon: '🫥', name: 'Plain Spin',      desc: 'In hand: paylines without a combo pay ×4, paylines with a combo pay ×0.75', unlock: { ch: 'bare' }, helps: 'bare', risky: true },
+  { id: 'spoke',    icon: '🛞', name: 'Broken Spoke',    desc: 'In hand: card meter fills ×1.75 faster, but no wheel spins arrive', unlock: { ch: 'closed' }, helps: 'closed', risky: true },
+  { id: 'solo',     icon: '🎤', name: 'Solo Act',        desc: 'In hand: payline 1 earns ×5, every other payline earns nothing', unlock: { ch: 'bandit' }, helps: 'bandit', risky: true },
+  { id: 'hidden',   icon: '🂡', name: 'Hidden Ace',      desc: 'In hand: all income ×2.5, but suit bonuses and poker hands do nothing', unlock: { ch: 'sleeve' }, helps: 'sleeve', risky: true },
+  { id: 'coupon',   icon: '✂️', name: 'Coupon Book',     desc: 'In hand: reels and levels cost 75% less, but all income ×0.7', unlock: { ch: 'tight' }, helps: 'tight', risky: true },
+  { id: 'grip',     icon: '✊', name: 'Iron Grip',       desc: 'In hand: lever pulls earn ×6, but autospin is 50% slower', unlock: { ch: 'lever' }, helps: 'lever', risky: true },
+  { id: 'comped',   icon: '🛎️', name: 'Comped Suite',    desc: 'In hand: card meter fills ×3 faster, but all income ×0.4', unlock: { ch: 'house' }, helps: 'house', risky: true },
+  { id: 'horseshoe',icon: '🧲', name: 'Bent Horseshoe',  desc: 'In hand: +30 luck, but Cherries pay nothing',      unlock: { ch: 'jinx' }, helps: 'jinx', risky: true },
+  { id: 'oil',      icon: '🛢️', name: 'Machine Oil',     desc: 'In hand: spins 40% faster, but levels cost ×2',    unlock: { ch: 'snail' }, helps: 'snail', risky: true },
+  { id: 'paste',    icon: '💍', name: 'Paste Jewels',    desc: 'In hand: all income ×2, but your gems do nothing', unlock: { ch: 'nogems' }, helps: 'nogems', risky: true },
+  { id: 'lens',     icon: '🔍', name: 'Clear Lens',      desc: 'In hand: card meter fills ×2 faster, but all income ×0.7', unlock: { ch: 'fog' }, helps: 'fog', risky: true },
+  { id: 'purist',   icon: '📏', name: 'Purist',          desc: 'In hand: all income ×2, but no wilds or scatters land', unlock: { ch: 'straight' }, helps: 'straight', risky: true },
 ];
 
 const SUITS = [

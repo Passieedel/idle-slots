@@ -720,7 +720,7 @@ hooks.round = (e) => {
   toast(`Deck complete (round ${state.rounds})! Suit bonuses stack and income gets +${CONFIG.roundBonus * 100}%.${e.key ? ' Vault Key: +1 gold.' : ''}${jinxInDeck() ? ` ${jinxInDeck()} jinx cards are now in the deck.` : ''}`, '🃏');
 };
 hooks.offer = () => renderOffer();
-hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : 'Your deck is full: add it in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
+hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
   if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
@@ -762,7 +762,7 @@ function renderCards() {
   if (state.frames > 0) html += `<div class="callout">🖼️ You have ${state.frames} frame${state.frames > 1 ? 's' : ''}. Click a card in your album to frame it: its suit bonus then applies forever.</div>`;
   html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
   html += `<h3>Album <small class="muted">${state.album.length}/52 · +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% income per card</small></h3>`;
-  if (cutSlots() > 0) html += `<p class="small">✂️ Card Scissors: ${state.cut.length}/${cutSlots()} cut (deck: ${deckSize()} cards). <button class="btn small" id="cut-mode">${cutMode ? 'Done cutting' : 'Cut cards'}</button></p>`;
+  if (cutMode) html += `<p class="callout small">Tap number cards to take them out of your deck or put them back. Your deck keeps at least ${deckMin()} cards.</p>`;
   html += '<div class="album">';
   for (let si = 0; si < 4; si++) {
     html += '<div class="album-row">';
@@ -776,17 +776,25 @@ function renderCards() {
   }
   syncDeck();
   const owned = SPECIALS.filter(specUnlocked), locked = SPECIALS.filter((sp) => !specUnlocked(sp));
+  const helpName = (sp) => (sp.helps ? CHALLENGES.find((t) => t.id === sp.helps).name : '');
   const specTile = (sp) => {
-    const open = specUnlocked(sp), on = inDeck(sp.id), inh = state.hand.includes(specId(sp.id));
-    return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !on ? 'off' : ''} ${inh ? 'on' : ''}" ${open ? `data-deck="${sp.id}"` : ''}>
-      <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${inh ? ' <span class="tag">in hand</span>' : ''}</div><div class="small">${esc(sp.desc)}</div>
-      <div class="small muted">${open ? (on ? 'In deck · tap to take out' : 'In collection · tap to add') : `🔒 ${specUnlockText(sp)}`}</div></div>`;
+    const open = specUnlocked(sp), n = copiesOf(sp.id), inh = inHandN(sp.id);
+    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '');
+    return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !n ? 'off' : ''} ${inh ? 'on' : ''}">
+      <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${tags}</div><div class="small">${esc(sp.desc)}</div>
+      ${sp.helps ? `<div class="small muted">Helps in the challenge ${esc(helpName(sp))}</div>` : ''}
+      ${open ? `<div class="copies"><button class="btn small" data-rem="${sp.id}" ${n ? '' : 'disabled'} aria-label="One copy less">−</button><b>${n ? `${n} in deck` : 'not in deck'}</b><button class="btn small" data-add="${sp.id}" ${n >= copyCap() ? 'disabled' : ''} aria-label="One copy more">+</button><small class="muted">max ${copyCap()}</small></div>`
+        : `<div class="small muted">🔒 ${specUnlockText(sp)}</div>`}</div>`;
   };
-  html += `</div><h3>Deck builder <small class="muted">${state.deck.length}/${deckSlots()} casino card slots · ${owned.length}/${SPECIALS.length} collected</small></h3>
-    <p class="small muted">Your deck holds ${52 - state.cut.length} number cards plus the casino cards you choose. Pick the ones that fit your plan; changes count from the next draw. More slots: Card Sleeves (chips) and Deck Box (gold).</p>
-    <div class="deck-slots">${Array.from({ length: deckSlots() }, (_, i) => { const sp = specById(state.deck[i]); return sp ? `<button class="slot full" data-deck="${sp.id}" title="Take out">${specMono(sp)}<small>${esc(sp.name)}</small></button>` : '<div class="slot empty">empty</div>'; }).join('')}</div>
-    <div class="grid-cards">${owned.filter((sp) => !inDeck(sp.id)).map(specTile).join('') || '<p class="small muted">Every card you own is in your deck.</p>'}</div>
-    ${locked.length ? `<details class="locked-cards"><summary>${locked.length} cards still to unlock</summary><div class="grid-cards">${locked.map(specTile).join('')}</div></details>` : ''}`;
+  const nSpec = specsInDeck().length, nJinx = jinxInDeck(), lowLeft = Array.from({ length: 52 }, (_, c) => c).filter((c) => cardRank(c) <= 5 && !cut.has(c)).length;
+  html += `</div><div class="deck-actions"><button class="btn small" id="cut-mode">${cutMode ? 'Done' : 'Pick number cards'}</button>
+      <button class="btn small" id="cut-low" ${lowLeft ? '' : 'disabled'}>Take out 2s to 5s</button>
+      <button class="btn small" id="cut-none" ${state.cut.length ? '' : 'disabled'}>Put all number cards back</button></div>
+    <h3>Deck builder <small class="muted">${deckCount()} cards · minimum ${deckMin()} · ${owned.length}/${SPECIALS.length} casino cards collected</small></h3>
+    <div class="deck-meter"><span style="flex:${numbersInDeck()}" class="dm-num">${numbersInDeck()} number</span>${nSpec ? `<span style="flex:${nSpec}" class="dm-spec">${nSpec} casino</span>` : ''}${nJinx ? `<span style="flex:${nJinx}" class="dm-jinx">${nJinx} jinx</span>` : ''}</div>
+    <p class="small muted">Your deck needs at least ${deckMin()} cards, number cards and casino cards together, and can be as big as you like. Take weak number cards out to make room, add casino cards and copies of them (up to ${copyCap()} each). Every card above the minimum makes a draw ${Math.round(CONFIG.deckWeight * 100)}% costlier${deckWeight() > 1.001 ? ` (now ×${deckWeight().toFixed(2)})` : ''}, so a big deck is a choice. Mixed cards have a good and a bad side; they never join your deck by themselves. Changes count from the next draw.</p>
+    <div class="grid-cards grid-deck">${owned.filter((sp) => inDeck(sp.id)).concat(owned.filter((sp) => !inDeck(sp.id))).map(specTile).join('') || '<p class="small muted">No casino cards yet. Cash out to unlock the first one.</p>'}</div>
+    ${locked.length ? `<details class="locked-cards"><summary>${locked.length} cards still to unlock</summary><div class="grid-cards grid-deck">${locked.map(specTile).join('')}</div></details>` : ''}`;
   html += `<h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
     <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p>`;
   const p = $('panel-cards');
@@ -794,10 +802,16 @@ function renderCards() {
   if ($('burn')) $('burn').addEventListener('click', () => { if (burnJinx()) { sfx('buy'); flash('☠️ Jinx burned: it stays out until the deck comes around'); save(); renderCards(); } });
   if ($('cut-mode')) $('cut-mode').addEventListener('click', () => { cutMode = !cutMode; renderCards(); });
   p.querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.frame; if (frameCard(c)) { sfx('gild'); flash(`🖼️ ${cardLabel(c)} framed: permanent bonus`); save(); renderCards(); } }));
-  p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else sfx('error'); }));
-  p.querySelectorAll('[data-deck]').forEach((el) => el.addEventListener('click', () => {
-    if (toggleDeck(el.dataset.deck)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(heldOutOfDeck() ? `Your deck is full (${deckSlots()} slots). A card you took out still holds its slot until the deck comes around.` : `Your deck is full (${deckSlots()} slots). Take a card out first.`); }
+  const atMin = () => flash(`Your deck needs at least ${deckMin()} cards. Add a card first, or put a number card back.`);
+  p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else { sfx('error'); if (deckCount() - 1 < deckMin()) atMin(); } }));
+  p.querySelectorAll('[data-add]').forEach((el) => el.addEventListener('click', () => {
+    if (addCard(el.dataset.add)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(`At most ${copyCap()} copies of one card. More with Card Sleeves (chips) and Deck Box (gold).`); }
   }));
+  p.querySelectorAll('[data-rem]').forEach((el) => el.addEventListener('click', () => {
+    if (removeCard(el.dataset.rem)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); atMin(); }
+  }));
+  if ($('cut-low')) $('cut-low').addEventListener('click', () => { const n = cutWhere((c) => cardRank(c) <= 5); if (n) { sfx('buy'); save(); renderCards(); } else { sfx('error'); atMin(); } });
+  if ($('cut-none')) $('cut-none').addEventListener('click', () => { if (uncutAll()) { sfx('buy'); save(); renderCards(); } });
 }
 
 function renderCashout() {
@@ -1212,7 +1226,7 @@ function renderGuide() {
   html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
     + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
-      <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> casino cards unlock into your collection; choose which fill your deck slots on the Cards tab.<br>
+      <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> your deck holds at least 52 cards and has no upper limit. Swap weak number cards for casino cards (also copies) on the Cards tab.<br>
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
@@ -1473,7 +1487,7 @@ function init() {
     tickWheel(dt);
     tickGulls(dt);
     state.money += interestPerSec() * dt;
-    if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
+    tickHand(dt);
     trackChallenge();
     checkTrophies();
     if (ticks % 4 === 2) { if (Date.now() - Math.max(lastInput, bootAt) > 600000) state.feats.idle = 1; checkAchievements(); }
