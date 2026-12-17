@@ -367,7 +367,7 @@ function renderSpinLog() {
   if (!spinLog.length) { el.innerHTML = '<p class="muted small">Your recent spins will show here.</p>'; return; }
   const max = Math.max(...spinLog.map((x) => x.total), 1);
   el.innerHTML = '<div class="bars">' + spinLog.slice().reverse().map((x) => `<div class="bar-col" title="${esc(fmt(x.total) + (CONFIG.combos[x.best].name ? ' · ' + CONFIG.combos[x.best].name : ''))}"><i class="${x.free ? 'free' : CONFIG.combos[x.best].mult >= 20 ? 'big' : ''}" style="height:${Math.max(4, 100 * x.total / max)}%"></i></div>`).join('') + '</div>'
-    + `<div class="small muted">Last: <b>${fmt(spinLog[0].total)}</b>${CONFIG.combos[spinLog[0].best].name ? ` · ${CONFIG.combos[spinLog[0].best].name}` : ''}${spinLog[0].k > 1 ? ` · ×${spinLog[0].k} multi-spin` : ''}</div>`;
+    + `<div class="small muted log-last">Last: <b>${fmt(spinLog[0].total)}</b>${CONFIG.combos[spinLog[0].best].name ? ` · ${CONFIG.combos[spinLog[0].best].name}` : ''}${spinLog[0].k > 1 ? ` · ×${spinLog[0].k} multi-spin` : ''}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,11 +442,13 @@ function updateUI() {
   if (turboLeft > 0) badges.push(`<span class="badge turbo">🔥 Turbo ×${turboMult().toFixed(1)} · ${fmtTime(turboLeft)}</span>`);
   const bLeft = boostLeft();
   if (bLeft > 0) badges.push(`<span class="badge boost">⚡ Ad Boost ×${CONFIG.adBoost.mult} · ${fmtTime(Math.ceil(bLeft / 60) * 60)}</span>`);
-  if (tab === 'machine' && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
   if (state.freeSpins > 0) badges.push(`<span class="badge free">🎟️ ${state.freeSpins} free spins · ×${state.freeMult}</span>`);
   if (state.chipBonus > 0) badges.push(`<span class="badge chip">🟡 +${Math.round(state.chipBonus * 100)}% chips next cash-out</span>`);
   if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${state.drawsRun}/${ch.goal}</span>`);
+  // the ad offer goes last, so in the one-row strip the status badges stay in view
+  if (tab === 'machine' && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
   const bh = badges.join('');
+  if (document.body.dataset.tab !== tab) document.body.dataset.tab = tab; // the Machine keeps a fixed badge strip (style.css)
   if ($('badges').dataset.h !== bh) { $('badges').dataset.h = bh; $('badges').innerHTML = ink(bh); }
 
   // card meter
@@ -549,7 +551,7 @@ function updateMachine() {
   if ($('goal').dataset.k !== gk) {
     $('goal').dataset.k = gk;
     $('goal').innerHTML = `<div class="goal-label">Next goal</div><div class="goal-title">${esc(g.title)}</div><div class="goal-text">${esc(g.text)}</div>
-      <div class="progress"><i></i></div>${g.cta ? `<button class="btn small" id="goal-btn">${g.cta}</button>` : ''}`;
+      <div class="goal-foot"><div class="progress"><i></i></div>${g.cta ? `<button class="btn small" id="goal-btn">${g.cta}</button>` : ''}</div>`;
     if (g.cta) $('goal-btn').addEventListener('click', g.act);
   }
   $('goal').querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
