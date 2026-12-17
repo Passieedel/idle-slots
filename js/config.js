@@ -266,6 +266,17 @@ const TROPHIES = [
   { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
 ];
 
+// Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
+const FOUNDRY = [
+  { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },
+  { n: 2,  name: 'Spare Sleeves',   desc: 'Card Sleeves keeps its levels through smelts',                 keep: ['sleeves'] },
+  { n: 3,  name: 'Kindling',        desc: 'Each smelt leaves you 5% of the chips you melted down',         purse: 0.05 },
+  { n: 5,  name: 'Loaded Reels',    desc: 'Lucky Reels, Wild Deck and Lucky Tickets keep their levels',   keep: ['luck', 'wild', 'scatter'] },
+  { n: 8,  name: 'Picture Rail',    desc: 'Framed cards stay framed through smelts',                       frames: true },
+  { n: 12, name: 'Steady Press',    desc: "Chip Press and Croupier's Cut keep their levels",                keep: ['press', 'cut'] },
+  { n: 20, name: 'Old Habits',      desc: 'Every other chip upgrade keeps half its levels',                half: true },
+];
+
 // Daily bonus: a 7-day streak that resets when you skip a day
 const DAILY = [
   { icon: '🎡', text: '3 wheel spins',                 give: () => { state.wheelSpins = Math.min(wheelCap() + 3, state.wheelSpins + 3); } },

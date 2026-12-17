@@ -811,6 +811,18 @@ const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
 const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / smeltNeed())) / Math.log(8))));
 const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts);
 const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
+// What the foundry milestones let you keep (milestones count the smelts done before this one)
+const foundryOn = () => FOUNDRY.filter((m) => state.stats.smelts >= m.n);
+function foundryKeep(melted) {
+  const on = foundryOn(), shop = {}, keep = new Set();
+  let purse = 0, frames = false, half = false;
+  for (const m of on) { (m.keep || []).forEach((id) => keep.add(id)); purse += m.purse || 0; frames = frames || !!m.frames; half = half || !!m.half; }
+  for (const id of Object.keys(state.chipShop)) {
+    const l = state.chipShop[id] || 0;
+    if (keep.has(id)) shop[id] = l; else if (half && Math.floor(l / 2) > 0) shop[id] = Math.floor(l / 2);
+  }
+  return { shop, chips: Math.floor(purse * melted), frames };
+}
 function smelt() {
   if (!canSmelt()) return null;
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
@@ -818,8 +830,9 @@ function smelt() {
   const g = newGem(types[rand(types.length)], tier);
   state.gems.push(g);
   state.gold += gold;
-  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = {}; state.lastEarned = 0;
-  state.framed = {}; state.frames = 0;
+  const kept = foundryKeep(state.chipsThisSmelt);
+  state.chips = kept.chips; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
+  if (!kept.frames) { state.framed = {}; state.frames = 0; }
   // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
   state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;

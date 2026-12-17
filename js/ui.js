@@ -869,11 +869,15 @@ function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
   const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
-    chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay). You get gold for the vault and a forged gem (more chips, better gem).</p>
+    chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay; foundry milestones below let you keep more). You get gold for the vault and a forged gem (more chips, better gem).</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / smeltNeed())}%"></i></div>
     <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(smeltNeed())} chips earned</p></div>
     <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= smeltNeed() ? 'gem chest is full' : 'not enough chips yet'}</div>
     <button id="smelt" class="btn primary big" ${can ? '' : 'disabled'}>Smelt</button></div></div>`;
+  html += `<h3>Foundry milestones <small class="muted">${foundryOn().length}/${FOUNDRY.length} · ${fmt(state.stats.smelts)} smelts so far</small></h3><div class="ladder">` + FOUNDRY.map((m) => {
+    const on = state.stats.smelts >= m.n;
+    return `<div class="rung ${on ? 'done' : state.stats.smelts + 1 >= m.n ? 'next' : 'locked'}"><div class="rung-n">${m.n}</div><div class="item-main"><div class="item-name">${esc(m.name)}</div><div class="item-desc">${esc(m.desc)}</div></div>${on ? '<span class="check">✓</span>' : `<span class="muted">${m.n} smelt${m.n === 1 ? '' : 's'}</span>`}</div>`;
+  }).join('') + '</div>';
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
@@ -890,6 +894,8 @@ function renderSmelter() {
     if (!res) return;
     sfx('jackpot'); confetti(200); shown = []; machineKey = '';
     bigWin('SMELTED', `+${fmt(res.gold)} gold · ${gemName(res.gem)}`, 0);
+    const ms = FOUNDRY.find((m) => m.n === state.stats.smelts);
+    if (ms) toast(`Foundry milestone: ${ms.name}. ${ms.desc}.`, '🔥');
     save(); scheduleSpin(); renderAll();
   });
   wireShop(p, VAULT_SHOP);

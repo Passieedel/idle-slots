@@ -254,4 +254,15 @@ t('run history', () => {
   assert.ok(g('bestRunRate()') > 0);
   assert.equal(g('load(JSON.stringify(Object.assign(newState(), { runs: undefined }))).runs.length'), 0, 'old saves get an empty log');
 });
+t('foundry milestones', () => {
+  g('state = newState(); syncDeck(); state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.framed = { 3: true }; state.frames = 2');
+  g('state.chipsThisSmelt = 1e9; smelt()');
+  assert.equal(g('JSON.stringify(state.chipShop)'), '{}', 'first smelt keeps nothing');
+  g('state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.chipsThisSmelt = 1e9; smelt()');
+  assert.equal(g('state.chipShop.speed'), 4, 'Spin Speed kept after 1 smelt');
+  assert.ok(!g('state.chipShop.luck'));
+  g('state.stats.smelts = 20; state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.framed = { 3: true }; state.chipsThisSmelt = 1e30; state.gems = []'); assert.ok(g('smelt()'));
+  assert.equal(g('state.chipShop.luck'), 6); assert.equal(g('state.chipShop.house'), 2, 'half of the rest');
+  assert.ok(Math.abs(g('state.chips') / 5e28 - 1) < 1e-6, '5% of melted chips'); assert.ok(g('state.framed[3]'), 'frames stay');
+});
 console.log(n, 'checks passed');
