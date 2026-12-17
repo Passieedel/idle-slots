@@ -407,4 +407,26 @@ t('break the bank', () => {
   const m = g('globalMult()'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "bigmoney")')); assert.ok(Math.abs(g('globalMult()') / m - 10) < 1e-9);
   const need = g('smeltNeed()'); g('state.notes = 10'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "hotfurnace")')); assert.ok(Math.abs(g('smeltNeed()') / need - 0.5) < 1e-9);
 });
+t('crown shop: upgrades, symbol sets and theme packs', () => {
+  g('state.crowns = 5000; state.crownUps = {}; state.skins = ["classic"]; state.symSets = ["fruit"]; state.skin = "classic"; state.symSet = "fruit";');
+  const cap = g('wheelCap()'), cool = g('adCooldown()'), bmax = g('boostMax()');
+  assert.ok(g('buyCrownUpgrade("tray")') && g('buyCrownUpgrade("reload")') && g('buyCrownUpgrade("battery")'));
+  assert.equal(g('wheelCap()'), cap + 3); assert.equal(g('adCooldown()'), cool - 30); assert.equal(g('boostMax()'), bmax + 3600);
+  const before = g('globalMult()'); g('buyCrownUpgrade("charm")'); assert.ok(Math.abs(g('globalMult()') / before - 1.1) < 1e-9, 'Lucky Charm +10%');
+  g("state.crowns = 1e6");
+  for (const u of g('CROWN_UPGRADES.map((x) => x.id)')) for (let k = 0; k < 6; k++) g(`buyCrownUpgrade("${u}")`);
+  assert.ok(g('CROWN_UPGRADES.every((x) => lvl(state.crownUps, x.id) === x.max)'), 'every upgrade stops at its max');
+  // packs: discount on what you don't own yet
+  const full = g('SKINS.find((x) => x.id === "harbour").cost + SYMBOL_SETS.find((x) => x.id === "pier").cost');
+  assert.ok(g('packCost("pierpack")') < full);
+  g('state.crowns = 1000'); assert.ok(g('buySymbolSet("pier")')); assert.equal(g('state.symSet'), 'pier');
+  assert.ok(g('packCost("pierpack")') < g('SKINS.find((x) => x.id === "harbour").cost'), 'owned set is not charged again');
+  assert.ok(g('buyPack("pierpack")') && g('packOwned("pierpack")') && g('state.skin') === 'harbour');
+  assert.equal(g('packCost("pierpack")'), 0);
+  // every set has art names for the 7 symbols; old saves get the fruit set
+  assert.ok(g('SYMBOL_SETS.every((x) => x.names.length === CONFIG.symbols.length)'));
+  const old = g('(() => { const o = JSON.parse(JSON.stringify(state)); delete o.symSets; delete o.symSet; return JSON.stringify(o); })()');
+  assert.deepEqual(g(`load(${JSON.stringify(old)}).symSets`), ['fruit']);
+  g('state.crowns = 0');
+});
 console.log(n, 'checks passed');

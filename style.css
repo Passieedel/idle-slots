@@ -664,6 +664,31 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
   .line > .socket > * { transform: none; }
   .line > .line-info { grid-area: info; grid-column: auto; align-items: center; }
 }
+/* Crown shop: three tabs (Boosts, Upgrades, Cosmetics) under the crowns card */
+.shop-tabs { display: flex; flex-wrap: nowrap; gap: 8px; margin: 16px 0 4px; }
+.shop-tabs .sub { flex: 1 1 0; min-width: 0; text-align: center; font-size: .95rem; padding: 8px 6px; }
+@media (max-width: 480px) { .shop-tabs { gap: 6px; } .shop-tabs .sub { font-size: .8rem; padding: 8px 3px; } .shop-tabs .sub svg.ink { margin-right: 2px; } }
+.shop-tabs .sub svg.ink { width: 1.1em; height: 1.1em; vertical-align: -0.2em; margin-right: 4px; }
+.item.maxed .btn.buy:disabled { opacity: .6; }
+/* Reel symbol sets: a printed strip of the set's symbols */
+.set-strip { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
+.set-strip svg { width: 30px; height: 30px; }
+.symsets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; }
+.symset { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px; text-align: center; background: var(--sheet); border: 2px solid var(--ink); box-shadow: var(--shadow); border-radius: 0; color: var(--ink); }
+.symset .set-strip { background: #fbf6ea; border: 1.5px solid var(--ink); padding: 4px; width: 100%; }
+.symset.on { box-shadow: 4px 4px 0 var(--red); }
+.symset:disabled { opacity: .55; cursor: default; }
+.symset small { font-family: var(--type); }
+/* Theme packs: cabinet colour plus a peek at the reels */
+.packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
+.pack { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--sheet); border: 2px solid var(--ink); box-shadow: var(--shadow); }
+.pack:nth-child(odd) { transform: rotate(-.4deg); } .pack:nth-child(even) { transform: rotate(.3deg); }
+.pack.on { box-shadow: 4px 4px 0 var(--red); }
+.pack .item-main { flex: 1; }
+.pack-art { flex: none; width: 92px; display: flex; flex-direction: column; gap: 4px; }
+.pack-art .skin-swatch { height: 26px; }
+.pack-art .set-strip { flex-wrap: nowrap; }
+.pack-art .set-strip svg { width: 22px; height: 22px; }
 
 /* Deck builder (Dec 17): deck of 52+ cards, copies per casino card */
 .deck-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }

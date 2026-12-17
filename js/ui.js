@@ -617,37 +617,71 @@ async function watchBoostAd() {
   bigWin(`INCOME ×${CONFIG.adBoost.mult}`, `Ad Boost for ${fmtTime(boostLeft())}`, 0);
   save(); renderAll();
 }
+// The Shop has three tabs: Boosts (used once), Upgrades (kept forever) and Cosmetics (looks only)
+const SHOP_TABS = [['boosts', '⚡ Boosts'], ['upgrades', '🏅 Upgrades'], ['cosmetics', '🎨 Cosmetics']];
+let shopTab = 'boosts';
+const crownBtn = (attr, id, cost, can, label) => `<button class="btn buy" ${attr}="${id}" ${can ? '' : 'disabled'}>${label || `${fmt(cost)} <small>👑</small>`}</button>`;
+function shopBoostsHtml() {
+  const bLeft = boostLeft(), bReady = boostReady();
+  let html = `<h3>Free with an ad</h3><div class="shop"><div class="item"><div class="item-main"><div class="item-name">⚡ Ad Boost</div>
+    <div class="item-desc">Income ×${CONFIG.adBoost.mult} for 1 hour per ad, stacks up to ${boostMax() / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
+    <button class="btn buy" id="boost-ad" ${bReady ? '' : 'disabled'}>${bReady ? '📺 Watch' : boostAdsLeft() ? 'Full' : 'Tomorrow'}</button></div>
+    <div class="item"><div class="item-main"><div class="item-name">💰 Double offline earnings</div>
+    <div class="item-desc">When you come back after ${Math.round(CONFIG.offlineAd.minSecs / 60)} minutes or more, the Welcome back screen offers an ad that doubles what the machine earned while you were away. ${Math.max(0, CONFIG.offlineAd.perDay - adUses().offline)} of ${CONFIG.offlineAd.perDay} left today.</div></div></div></div>`;
+  html += '<h3>Crown boosts <small class="muted">used once</small></h3><div class="shop">' + CROWN_SHOP.map((it) => {
+    const ok = !it.ok || it.ok();
+    const desc = it.id === 'turbo' && crownFuse() ? `Income ×2 for ${30 + crownFuse()} minutes` : it.id.startsWith('warp') && lvl(state.crownUps, 'warp') ? `${it.desc} (+${25 * lvl(state.crownUps, 'warp')}% Warp Drive)` : it.desc;
+    return `<div class="item ${ok ? '' : 'maxed'}"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)}</div><div class="item-desc">${esc(desc)}${ok ? '' : ' <span class="muted">(not open yet)</span>'}</div></div>
+      ${crownBtn('data-crown', it.id, it.cost, ok && state.crowns >= it.cost)}</div>`;
+  }).join('') + '</div>';
+  return html;
+}
+function shopUpgradesHtml() {
+  return '<h3>Crown upgrades <small class="muted">kept forever, also through every reset</small></h3><div class="shop">' + CROWN_UPGRADES.map((it) => {
+    const l = lvl(state.crownUps, it.id), maxed = l >= it.max, cost = it.cost(l);
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)} <span class="lv">Lv ${l}/${it.max}</span></div><div class="item-desc">${esc(it.desc)} per level</div></div>
+      ${crownBtn('data-cup', it.id, cost, !maxed && state.crowns >= cost, maxed ? 'MAX' : '')}</div>`;
+  }).join('') + '</div>';
+}
+const setStrip = (set, n = 7) => `<span class="set-strip">${[0, 1, 2, 3, 4, 5, 6, 7, 8].slice(0, n).map((i) => symSvg(i, set)).join('')}</span>`;
+function shopCosmeticsHtml() {
+  let html = '<h3>Theme packs <small class="muted">a cabinet and matching reels, cheaper together</small></h3><div class="packs">' + THEME_PACKS.map((pk) => {
+    const sk = SKINS.find((x) => x.id === pk.skin), owned = packOwned(pk.id), cost = packCost(pk.id), full = sk.cost + SYMBOL_SETS.find((x) => x.id === pk.set).cost;
+    const on = state.skin === pk.skin && state.symSet === pk.set;
+    return `<div class="pack ${on ? 'on' : ''}" style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}"><div class="pack-art"><span class="skin-swatch"></span>${setStrip(pk.set, 4)}</div>
+      <div class="item-main"><div class="item-name">${esc(pk.name)}</div><div class="item-desc">${esc(pk.desc)}.${owned ? '' : ` <s class="muted">${full}</s>`}</div></div>
+      ${owned ? `<button class="btn buy" data-pack="${pk.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use both'}</button>` : crownBtn('data-pack', pk.id, cost, state.crowns >= cost)}</div>`;
+  }).join('') + '</div>';
+  html += '<h3>Reel symbols <small class="muted">new art, same rules</small></h3><div class="symsets">' + SYMBOL_SETS.map((set) => {
+    const own = state.symSets.includes(set.id), on = state.symSet === set.id;
+    return `<button class="symset ${on ? 'on' : ''}" data-symset="${set.id}" ${!own && state.crowns < set.cost ? 'disabled' : ''}>${setStrip(set.id, 9)}
+      <b>${esc(set.name)}</b><span class="small muted">${esc(set.desc)}</span><small>${on ? 'In use' : own ? 'Use' : `${set.cost} 👑`}</small></button>`;
+  }).join('') + '</div>';
+  html += '<h3>Machine colours</h3><div class="skins">' + SKINS.map((sk) => {
+    const own = state.skins.includes(sk.id), on = state.skin === sk.id;
+    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? 'Every achievement' : `${sk.cost} 👑`}</small></button>`;
+  }).join('') + '</div>';
+  return html;
+}
+// New looks: repaint the cabinet and redraw the reels with the new symbols
+function applyLooks() { applySkin(); buildMachine(); }
+async function confirmCosmetic(name, cost) {
+  return modal({ title: `Buy ${esc(name)}?`, body: `<p>Costs ${cost} crowns. Looks only: it doesn't change the game.</p>`, ok: 'Buy', cancel: 'Cancel' });
+}
 function renderShop() {
   const ready = adReady(), left = adsLeft(), wait = adWait();
   let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40) or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
     <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today.</p></div>
     <div class="hero-side"><div class="big-num">${fmt(state.crowns)}</div><div class="small muted">crowns</div>
     <button id="watch-ad" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? '📺 Watch ad' : left ? `Next ad in ${fmtTime(wait)}` : 'Back tomorrow'}</button></div></div>`;
-  const bLeft = boostLeft(), bReady = boostReady();
-  html += `<h3>Free with an ad</h3><div class="shop"><div class="item"><div class="item-main"><div class="item-name">⚡ Ad Boost</div>
-    <div class="item-desc">Income ×${CONFIG.adBoost.mult} for 1 hour per ad, stacks up to ${CONFIG.adBoost.maxSecs / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
-    <button class="btn buy" id="boost-ad" ${bReady ? '' : 'disabled'}>${bReady ? '📺 Watch' : boostAdsLeft() ? 'Full' : 'Tomorrow'}</button></div>
-    <div class="item"><div class="item-main"><div class="item-name">💰 Double offline earnings</div>
-    <div class="item-desc">When you come back after ${Math.round(CONFIG.offlineAd.minSecs / 60)} minutes or more, the Welcome back screen offers an ad that doubles what the machine earned while you were away. ${Math.max(0, CONFIG.offlineAd.perDay - adUses().offline)} of ${CONFIG.offlineAd.perDay} left today.</div></div></div></div>`;
-  html += '<h3>Boosts</h3><div class="shop">' + CROWN_SHOP.map((it) => {
-    const ok = !it.ok || it.ok();
-    return `<div class="item"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>
-      <button class="btn buy" data-crown="${it.id}" ${!ok || state.crowns < it.cost ? 'disabled' : ''}>${it.cost} <small>👑</small></button></div>`;
-  }).join('') + '</div>';
-  html += '<h3>Upgrades</h3><div class="shop">' + CROWN_UPGRADES.map((it) => {
-    const l = lvl(state.crownUps, it.id), maxed = l >= it.max, cost = it.cost(l);
-    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${it.icon} ${esc(it.name)} <span class="lv">Lv ${l}/${it.max}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
-      <button class="btn buy" data-cup="${it.id}" ${maxed || state.crowns < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${cost} <small>👑</small>`}</button></div>`;
-  }).join('') + '</div>';
-  html += '<h3>Machine skins</h3><div class="skins">' + SKINS.map((sk) => {
-    const own = state.skins.includes(sk.id), on = state.skin === sk.id;
-    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
-      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? 'Every achievement' : `${sk.cost} 👑`}</small></button>`;
-  }).join('') + '</div>';
+  html += '<div class="shop-tabs" role="tablist">' + SHOP_TABS.map(([id, label]) => `<button class="sub ${id === shopTab ? 'active' : ''}" role="tab" aria-selected="${id === shopTab}" data-shoptab="${id}">${label}</button>`).join('') + '</div>';
+  html += shopTab === 'upgrades' ? shopUpgradesHtml() : shopTab === 'cosmetics' ? shopCosmeticsHtml() : shopBoostsHtml();
   const p = $('panel-shop');
   p.innerHTML = ink(html);
   $('watch-ad').addEventListener('click', watchAd);
-  $('boost-ad').addEventListener('click', watchBoostAd);
+  p.querySelectorAll('[data-shoptab]').forEach((b) => b.addEventListener('click', () => { shopTab = b.dataset.shoptab; renderShop(); }));
+  const boost = $('boost-ad'); if (boost) boost.addEventListener('click', watchBoostAd);
   p.querySelectorAll('[data-crown]').forEach((b) => b.addEventListener('click', async () => {
     const it = CROWN_SHOP.find((x) => x.id === b.dataset.crown);
     if (!(await modal({ title: `${it.icon} ${esc(it.name)}?`, body: `<p>${esc(it.desc)}. Costs ${it.cost} crowns.</p>`, ok: 'Use', cancel: 'Cancel' }))) return;
@@ -655,7 +689,22 @@ function renderShop() {
     if (r) { sfx('cash'); flash(`${it.icon} ${r}`); save(); renderAll(); }
   }));
   p.querySelectorAll('[data-cup]').forEach((b) => b.addEventListener('click', () => { if (buyCrownUpgrade(b.dataset.cup)) { sfx('gild'); save(); renderAll(); } }));
-  p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => { if (buySkin(b.dataset.skin)) { sfx('gild'); applySkin(); save(); renderShop(); } }));
+  p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', async () => {
+    const sk = SKINS.find((x) => x.id === b.dataset.skin);
+    if (!state.skins.includes(sk.id) && !(await confirmCosmetic(sk.name, sk.cost))) return;
+    if (buySkin(sk.id)) { sfx('gild'); applySkin(); save(); renderShop(); }
+  }));
+  p.querySelectorAll('[data-symset]').forEach((b) => b.addEventListener('click', async () => {
+    const set = SYMBOL_SETS.find((x) => x.id === b.dataset.symset);
+    if (!state.symSets.includes(set.id) && !(await confirmCosmetic(set.name + ' reels', set.cost))) return;
+    if (buySymbolSet(set.id)) { sfx('gild'); applyLooks(); save(); renderShop(); }
+  }));
+  p.querySelectorAll('[data-pack]').forEach((b) => b.addEventListener('click', async () => {
+    const pk = THEME_PACKS.find((x) => x.id === b.dataset.pack);
+    if (packOwned(pk.id)) { state.skin = pk.skin; state.symSet = pk.set; }
+    else { if (!(await confirmCosmetic(pk.name, packCost(pk.id)))) return; if (!buyPack(pk.id)) return; sfx('gild'); confetti(40); }
+    applyLooks(); save(); renderShop();
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -987,7 +1036,7 @@ function renderSmelter() {
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
     const l = masteryLvl(i), maxed = l >= MASTERY.max, cost = masteryCost(i);
-    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name"><span class="mini-sym">${symSvg(i)}</span> ${esc(sym.name)} <span class="lv">Rank ${l}/${MASTERY.max}</span></div><div class="item-desc">${esc(sym.name)} worth ×${(1 + MASTERY.per * masteryRank(i)).toFixed(1)} → ×${(1 + MASTERY.per * (masteryRank(i) + (inHand('grandm') ? 2 : 1))).toFixed(1)}</div></div>
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name"><span class="mini-sym">${symSvg(i)}</span> ${esc(symName(i))} <span class="lv">Rank ${l}/${MASTERY.max}</span></div><div class="item-desc">${esc(symName(i))} worth ×${(1 + MASTERY.per * masteryRank(i)).toFixed(1)} → ×${(1 + MASTERY.per * (masteryRank(i) + (inHand('grandm') ? 2 : 1))).toFixed(1)}</div></div>
       <button class="btn buy" data-master="${i}" ${maxed || state.gold < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>gold</small>`}</button></div>`;
   }).join('') + '</div>';
   const p = $('panel-smelter');
@@ -1219,12 +1268,12 @@ function renderAchievements() {
 
 function renderGuide() {
   const w = rowWeights(0), tw = w.reduce((a, b) => a + b, 0);
-  let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${s.name}</span><b>${symValue(i)}</b><small class="muted">${(100 * w[i] / tw).toFixed(1)}%</small></div>`).join('')
+  let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${esc(symName(i))}</span><b>${symValue(i)}</b><small class="muted">${(100 * w[i] / tw).toFixed(1)}%</small></div>`).join('')
     + `<div class="pay"><span class="pay-sym">${symSvg(WILD)}</span><span>Wild</span><b>any</b><small class="muted">${pct(wildChance())}</small></div>
        <div class="pay"><span class="pay-sym">${symSvg(SCATTER)}</span><span>Scatter</span><b>bonus</b><small class="muted">${pct(scatterChance())}</small></div></div>
       <p class="small muted">A line pays the sum of each reel's symbol value × reel power, times the combo, gem and income multipliers. 3+ scatters in one spin (all lines together) start free spins.</p></div>`;
   html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
-    + `<p class="small muted">A straight is a run of neighbouring symbols, like Cherry-Lemon-Grapes-Bell. Five Sevens is the Mega Jackpot.</p>
+    + `<p class="small muted">A straight is a run of neighbouring symbols, like ${[0, 1, 2, 3].map(symName).join('-')}. Five of the top symbol (${symName(6)}) is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
       <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> your deck holds at least 52 cards and has no upper limit. Swap weak number cards for casino cards (also copies) on the Cards tab.<br>
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
@@ -1430,7 +1479,7 @@ function panelIdle() {
   return !$('modal').classList.contains('show');
 }
 function init() {
-  document.body.insertAdjacentHTML('afterbegin', SPRITE);
+  document.body.insertAdjacentHTML('afterbegin', SPRITE + REEL_ART);
   renderTabs();
   $('lever').addEventListener('click', pullLever);
   $('badges').addEventListener('click', (e) => { if (e.target.closest('[data-boost]')) watchBoostAd(); });

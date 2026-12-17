@@ -107,26 +107,62 @@ const CONFIG = {
 };
 
 // Crown shop: convenience and looks. Nothing here is needed to progress.
+// Three tabs in the Shop: Boosts (used once), Upgrades (kept forever) and Cosmetics (looks only).
+// Crowns only come from optional ads (about 100 a day with every ad watched), so prices are set in "days of ads".
 const CROWN_SHOP = [
   { id: 'warp1',  icon: '⏩', name: 'Time Warp 1h',  desc: 'Get 1 hour of autospin income now',      cost: 15, use: () => timeWarp(3600) },
   { id: 'warp4',  icon: '⏭️', name: 'Time Warp 4h',  desc: 'Get 4 hours of autospin income now',     cost: 45, use: () => timeWarp(4 * 3600) },
-  { id: 'turbo',  icon: '🔥', name: 'Turbo 30 min',  desc: 'Income ×2 for 30 minutes',                cost: 20, use: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 1800e3; state.turboCrown = true; return 'Turbo ×2 for 30 minutes'; } },
+  { id: 'warp12', icon: '⏭️', name: 'Time Warp 12h', desc: 'Get 12 hours of autospin income now',    cost: 110, use: () => timeWarp(12 * 3600) },
+  { id: 'turbo',  icon: '🔥', name: 'Turbo 30 min',  desc: 'Income ×2 for 30 minutes',                cost: 20, use: () => { const m = 30 + crownFuse(); state.turboUntil = Math.max(Date.now(), state.turboUntil) + m * 60e3; state.turboCrown = true; return `Turbo ×2 for ${m} minutes`; } },
+  { id: 'free',   icon: '🎰', name: 'Free Spins',    desc: '15 free spins that pay ×5',               cost: 18, use: () => { state.freeSpins += 15; state.freeMult = Math.max(state.freeMult, 5); scheduleSpin(); return '15 free spins at ×5'; } },
   { id: 'wheel',  icon: '🎡', name: 'Fill the Tray', desc: 'Your wheel tray fills up to the top',      cost: 12, use: () => { state.wheelSpins = wheelCap(); return 'Wheel tray full'; }, ok: () => wheelOpen() },
   { id: 'draw',   icon: '🃏', name: 'Instant Draw',  desc: 'Draw a card right now',                    cost: 8,  use: () => { addMeterRaw(cardNeed() - state.meter + 1e-9); return 'Card drawn'; }, ok: () => state.album.length > 0 },
+  { id: 'shards', icon: '💎', name: 'Shard Pouch',   desc: '3 gem shards for the Gem Forge',           cost: 25, use: () => { state.shards += 3; return '+3 gem shards'; }, ok: () => state.stats.smelts > 0 || state.gems.length > 0 },
 ];
+// Kept forever. Each level costs more; small, steady perks rather than a must-have.
 const CROWN_UPGRADES = [
-  { id: 'night',   icon: '🌙', name: 'Night Owl',     desc: '+3 hours of offline time',      cost: (l) => 50 * (l + 1), max: 4 },
-  { id: 'adboost', icon: '📺', name: 'Fan Club',      desc: 'Ads give +25% crowns',          cost: (l) => 80 * (l + 1), max: 4 },
+  { id: 'night',   icon: '🌙', name: 'Night Owl',     desc: '+3 hours of offline time',                  cost: (l) => 50 * (l + 1), max: 4 },
+  { id: 'adboost', icon: '📺', name: 'Fan Club',      desc: 'Ads give +25% crowns',                      cost: (l) => 80 * (l + 1), max: 4 },
+  { id: 'charm',   icon: '✨', name: 'Lucky Charm',   desc: 'Income +10%',                               cost: (l) => 120 * (l + 1), max: 5 },
+  { id: 'mat',     icon: '💰', name: 'Welcome Mat',   desc: 'Offline earnings +20%',                     cost: (l) => 60 * (l + 1), max: 5 },
+  { id: 'warp',    icon: '⏩', name: 'Warp Drive',    desc: 'Time Warps pay +25%',                       cost: (l) => 70 * (l + 1), max: 4 },
+  { id: 'fuse',    icon: '🔥', name: 'Long Fuse',     desc: 'Turbo from the shop lasts +15 minutes',     cost: (l) => 60 * (l + 1), max: 2 },
+  { id: 'battery', icon: '⚡', name: 'Big Battery',   desc: 'Ad Boost stacks 1 hour higher',             cost: (l) => 100 * (l + 1), max: 2 },
+  { id: 'reload',  icon: '📺', name: 'Quick Reload',  desc: 'Crown ads come 30 seconds sooner',          cost: (l) => 75 * (l + 1), max: 3 },
+  { id: 'tray',    icon: '🎡', name: 'Deep Tray',     desc: 'Wheel tray holds 3 more spins',             cost: (l) => 60 * (l + 1), max: 3 },
+  { id: 'sharp',   icon: '🃏', name: 'Card Sharp',    desc: 'Card meter fills 5% faster',                cost: (l) => 80 * (l + 1), max: 4 },
 ];
+// Machine colours (the cabinet)
 const SKINS = [
   { id: 'classic', name: 'Tomato Red',   cost: 0,   c1: '#c8402a', c2: '#8f2a1c', trim: '#e0a412' },
   { id: 'emerald', name: 'Card Table',   cost: 60,  c1: '#2e6b4f', c2: '#1d4634', trim: '#e0a412' },
   { id: 'neon',    name: 'Plum Press',   cost: 100, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
   { id: 'royal',   name: 'Ink Blue',     cost: 100, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
+  { id: 'harbour', name: 'Harbour Teal', cost: 120, c1: '#2f6f73', c2: '#1f4b4e', trim: '#efe4cb' },
+  { id: 'iron',    name: 'Cast Iron',    cost: 120, c1: '#4a4640', c2: '#2f2c28', trim: '#c97a3a' },
+  { id: 'midnight', name: 'Midnight',    cost: 150, c1: '#26304f', c2: '#171d33', trim: '#e0a412' },
   { id: 'gold',    name: 'Newsprint',    cost: 200, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
   // Not for sale: earned by getting every achievement
   { id: 'gull',    name: 'Gilded Gull',  cost: 0, earned: true, c1: '#e0a412', c2: '#a8760a', trim: '#211c16' },
 ];
+// Reel symbol sets: new art for the 7 symbols plus Wild and Scatter. Looks only, the rules stay the same.
+// names follow CONFIG.symbols (lowest to highest value). Art lives in fx.js (REEL_ART), ids s-<set>-<slot>.
+const SYMBOL_SETS = [
+  { id: 'fruit',   name: 'Fruit Stand', cost: 0,   desc: 'The classic print',                names: ['Cherry', 'Lemon', 'Grapes', 'Bell', 'Star', 'Diamond', 'Seven'] },
+  { id: 'dice',    name: 'Dice Den',    cost: 150, desc: 'Six faces and a lucky pair',        names: ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Lucky Pair'] },
+  { id: 'pier',    name: 'The Pier',    cost: 180, desc: 'Shells, buoys and the Lucky Gull',  names: ['Shell', 'Starfish', 'Fish', 'Buoy', 'Anchor', 'Pearl', 'Lucky Gull'] },
+  { id: 'cards',   name: 'Card Room',   cost: 180, desc: 'Four suits and the court',          names: ['Club', 'Diamond', 'Heart', 'Spade', 'Jack', 'Queen', 'King'] },
+  { id: 'foundry', name: 'Foundry',     cost: 220, desc: 'Nuts, bolts and a gold bar',        names: ['Nut', 'Bolt', 'Gear', 'Wrench', 'Hammer', 'Anvil', 'Gold Bar'] },
+];
+// Theme packs: a machine colour and a matching symbol set together, for less than the two apart.
+// The price only counts the parts you don't own yet.
+const THEME_PACKS = [
+  { id: 'dicepack',    name: 'Dice Den Pack',  desc: 'Midnight cabinet with Dice Den reels',  skin: 'midnight', set: 'dice' },
+  { id: 'pierpack',    name: 'Pier Pack',      desc: 'Harbour Teal cabinet with Pier reels',  skin: 'harbour',  set: 'pier' },
+  { id: 'cardpack',    name: 'Card Room Pack', desc: 'Card Table cabinet with Card Room reels', skin: 'emerald', set: 'cards' },
+  { id: 'foundrypack', name: 'Foundry Pack',   desc: 'Cast Iron cabinet with Foundry reels',  skin: 'iron',     set: 'foundry' },
+];
+const PACK_DISCOUNT = 0.7;
 
 // Challenges (and a few casino cards) modify a few costs
 for (const key of ['reelPrice', 'levelBase']) {
