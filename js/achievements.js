@@ -17,6 +17,7 @@ const ACH_CATS = [
   { id: 'mastery',  name: 'Mastery' },
   { id: 'story',    name: 'Story' },
   { id: 'loyal',    name: 'Loyalty' },
+  { id: 'daily',    name: 'Regulars' },
   { id: 'secret',   name: 'Secrets' },
 ];
 
@@ -76,7 +77,7 @@ achFamily('cards', 'draw', ['First Card', 'Card Counter', 'Dealer\'s Friend', 'T
 achFamily('cards', 'album', ['Scrapbook', 'Half a Deck', 'Thirty Cards', 'Forty Cards', 'The Full Album'], [10, 26, 30, 40, 52], () => state.album.length, 'cards in your album', [null, null, null, null, { crowns: 15 }]);
 HANDS.filter((h) => h.id !== 'high').forEach((h, i) => achAdd('cards', 'h_' + h.id, h.name === 'Pair' ? 'Pocket Pair' : h.name, `Hold a ${h.name.toLowerCase()} in your hand`, { test: achFlag('h_' + h.id), reward: h.id === 'royal' ? { crowns: 25 } : h.id === 'sflush' ? { crowns: 10 } : i >= 5 ? { shards: 2 } : null }));
 achFamily('cards', 'round', ['Around the Deck', 'Shuffle Master', 'Fifty Rounds'], [3, 10, 50], () => state.stats.rounds || 0, 'rounds through the deck', [null, null, { crowns: 10 }]);
-achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.length], () => SPECIALS.filter(specUnlocked).length, 'casino cards unlocked', [null, null, { crowns: 10 }, { gold: 5 }]);
+achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.filter((sp) => !(sp.unlock.daily > 100)).length], () => SPECIALS.filter(specUnlocked).length, 'casino cards unlocked', [null, null, { crowns: 10 }, { gold: 5 }]);
 achFamily('cards', 'jinx', ['Bad Luck Be Gone', 'Jinx Sweeper', 'Curse Breaker'], [3, 25, 100], () => state.stats.jinxBurned || 0, 'jinx cards burned', [null, null, { crowns: 10 }]);
 ['Hearts', 'Diamonds', 'Clubs', 'Spades'].forEach((suit, s) =>
   achAdd('cards', 'suit' + s, `All the ${suit}`, `All 13 ${suit.toLowerCase()} in your album`, { val: () => state.album.filter((c) => cardSuit(c) === s).length, goal: 13 }));
@@ -98,6 +99,9 @@ achFamily('prestige', 'stake', ['Raising the Stakes', 'High Roller Table', 'Back
 achFamily('prestige', 'smelt', ['Into the Fire', 'Second Melt', 'Foundry Regular', 'Fifteen Smelts', 'Furnace Heart'], [1, 2, 5, 15, 50], () => state.stats.smelts, 'smelts',
   [{ shards: 3 }, null, { crowns: 10 }, null, { gold: 10 }]);
 FORGE.tiers.slice(1).forEach((t, i) => achAdd('prestige', 'gem' + i, `${t.name} Gem`, `Forge a ${t.name.toLowerCase()} gem`, { test: () => bestGemTier() >= i + 1, reward: i >= 2 ? { crowns: 10 } : null }));
+achFamily('prestige', 'brk', ['Broke the Bank', 'Serial Safecracker', 'The Bank Gave Up'], [1, 5, 25], () => state.stats.breaks || 0, 'times breaking the bank', [{ crowns: 25 }, null, { crowns: 50 }]);
+achFamily('prestige', 'roost', ['A Few Gulls', 'A Flock', 'The Sky Goes Dark'], [100, 1e6, 1e12], achFv('bestGulls'), 'gulls in the roost at once');
+achFamily('prestige', 'paths', ['Fork in the Road', 'Pathfinder'], [1, 4], () => (state.paths || []).length, 'Foundry Paths picked since a smelt');
 achFamily('prestige', 'goldh', ['Gold Nugget', 'Gold Bar', 'Gold Reserve'], [10, 100, 1000], achFv('bestGold'), 'gold at once', [null, null, { crowns: 15 }]);
 achAdd('prestige', 'chips10x', 'Tenfold', 'Cash out for 10× your best cash-out so far', { test: achFlag('chips10x'), reward: { crowns: 10 } });
 achAdd('prestige', 'chip1', 'Pocket Lint', 'Cash out for exactly 1 chip', { test: achFlag('chip1'), secret: true });
@@ -128,6 +132,16 @@ achAdd('loyal', 'away1', 'Coffee Break', 'Come back after an hour away', { test:
 achAdd('loyal', 'away8', 'Good Night\'s Sleep', 'Come back after 8 hours away', { test: () => (state.feats.awayMin || 0) >= 480, reward: { spins: 3 } });
 achFamily('loyal', 'run', ['Long Shift', 'Double Shift', 'All-Nighter'], [120, 300, 1440], () => state.stats.bestRunMin || 0, 'minutes in one run', [null, null, { crowns: 10 }]);
 
+// --- Regulars: daily bonuses collected in total. Only for show, apart from the four that announce a new casino card.
+achFamily('daily', 'dtot', ['First Visit', 'Three Visits', 'Familiar Face', 'Two Weeks Running', 'Saved a Stool', 'Known by Name', 'Fifty Mornings',
+  'Part of the Furniture', 'Hundred Visits', 'Old Hand', 'Two Hundred Days', 'Pier Veteran', 'A Year of Mornings', 'Local Institution', 'Two Years In', 'A Thousand Mornings'],
+  [1, 3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 365, 500, 730, 1000], dailyTotal, 'daily bonuses collected',
+  [null, null, { card: 'coffee' }, null, null, { card: 'punch' }, null, null, { card: 'regular' }, null, null, null, { card: 'anniv' }]);
+achFamily('daily', 'dweek', ['Seventh Day', 'A Month of Sundays', 'Season Ticket', 'Every Week a Year'], [1, 4, 13, 52], () => (state.daily && state.daily.weeks) || 0, 'full weeks claimed (day 7 of the streak)');
+ACHIEVEMENTS.find((a) => a.id === 'dtot1').desc = 'Collect your first daily bonus';
+// Past a year of bonuses: still there to earn, but the milestones (and the Gilded Gull) don't wait for them
+ACHIEVEMENTS.filter((a) => (a.id.indexOf('dtot') === 0 && a.goal > 365) || a.id === 'dweek4').forEach((a) => { a.extra = true; });
+
 // --- Secrets (hidden until earned) -----------------------------------------
 achAdd('secret', 'logo', 'Lucky Number', 'Tap the 7 seven times', { test: () => (state.feats.logo || 0) >= 7, secret: true, reward: { crowns: 7 } });
 achAdd('secret', 'night', 'Night Owl', 'Play between midnight and 4 in the morning', { test: achFlag('night'), secret: true });
@@ -137,11 +151,13 @@ achAdd('secret', 'export', 'Belt and Braces', 'Export your save', { test: achFla
 achAdd('secret', 'track', 'Change the Record', 'Pick another music track', { test: achFlag('track'), secret: true });
 achAdd('secret', 'broke', 'Down to the Last Coin', 'Spend until less than 1% of your coins is left, with over a million spent', { test: achFlag('broke'), secret: true });
 achAdd('secret', 'guide', 'Read the Manual', 'Open the guide', { test: achFlag('guide'), secret: true });
+achAdd('secret', 'gazette', 'Read All About It', 'Tap the Pier Gazette for the next headline', { test: () => (state.feats.gazette || 0) >= 1, secret: true });
+achAdd('secret', 'gazette25', 'Hold the Front Page', 'Tap the Pier Gazette 25 times', { test: () => (state.feats.gazette || 0) >= 25, secret: true });
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
 achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
 
 // --- Milestones: the long goal. Counted over all other achievements; the last one gives a machine colour you can't buy.
-const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal');
+const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal' && !a.extra);
 const achBaseCount = () => achBase().filter((a) => state.ach[a.id]).length;
 [[50, 'Getting Noticed', { crowns: 10 }], [100, 'Local Legend', { crowns: 20 }], [150, 'Talk of the Pier', { crowns: 30 }], [200, 'Hall of Fame', { crowns: 50 }]].forEach(([n, name, reward], i) =>
   achAdd('goal', 'goal' + (i + 1), name, `Earn ${n} achievements`, { val: achBaseCount, goal: n, reward }));
@@ -156,6 +172,7 @@ function achRewardText(r) {
   if (!r) return '';
   return Object.keys(r).map((k) => {
     if (k === 'skin') return `the ${SKINS.find((x) => x.id === r.skin).name} machine colour`;
+    if (k === 'card') return `the casino card ${specById(r.card).name}`;
     const n = r[k];
     return `+${n} ${{ crowns: 'crown', shards: 'gem shard', spins: 'wheel spin', tokens: 'token', gold: 'gold' }[k]}${n > 1 && k !== 'gold' ? 's' : ''}`;
   }).join(' and ');
@@ -168,6 +185,7 @@ function grantAchReward(r) {
   if (r.tokens) state.tokens += r.tokens;
   if (r.gold) state.gold += r.gold;
   if (r.skin && !state.skins.includes(r.skin)) state.skins.push(r.skin);
+  // r.card: nothing to give here; the card unlocks by itself on the same daily total (see specUnlocked)
 }
 // Called with the trophy check. Also keeps the counters that only a look at the clock or the state can give.
 function checkAchievements() {
@@ -175,6 +193,7 @@ function checkAchievements() {
   featMax('bestIps', incomePerSec());
   featMax('bestTokens', state.tokens);
   featMax('bestGold', state.gold);
+  featMax('bestGulls', state.gulls || 1);
   const day = dayKey(now);
   if (f.lastDay !== day) { f.lastDay = day; f.days = (f.days || 0) + 1; }
   const h = now.getHours();
@@ -196,4 +215,8 @@ function checkAchievements() {
   if (got.length) hook('achievement', got);
   return got;
 }
+// Achievement rows: every 10 achievements earned within one category add +1% income, kept forever
+const ACH_ROW = { size: 10, bonus: 0.01 };
+const achRows = (cat) => Math.floor(ACHIEVEMENTS.filter((a) => a.cat === cat && state.ach[a.id]).length / ACH_ROW.size);
+const achRowTotal = () => ACH_CATS.filter((c) => c.id !== 'goal').reduce((n, c) => n + achRows(c.id), 0);
 const achCount = () => ACHIEVEMENTS.filter((a) => state.ach[a.id]).length;

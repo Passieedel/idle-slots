@@ -110,6 +110,7 @@ function switchTab(id) {
   state.tabsNew = state.tabsNew || {};
   delete state.tabsNew[id];
   renderAll();
+  gazetteTick();
   renderDock(nextGoal());
   window.scrollTo(0, 0);
 }
@@ -724,6 +725,7 @@ hooks.achievement = (list) => {
   for (const a of list) toast(`Achievement: ${a.name}${a.reward ? ` (${achRewardText(a.reward)})` : ''}`, '🏅');
 };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
+hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -801,9 +803,11 @@ function renderCashout() {
   let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once the run is worth at least 1 chip.
     Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
     <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
-    ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
+    ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+  if (state.stats.cashouts >= 5) html += autoHtml();
+  html += runLogHtml();
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
@@ -819,6 +823,61 @@ function renderCashout() {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
+  wireAuto(p);
+}
+// Chips per minute right now against your best run: the moment the rate peaks is a good time to cash out
+function rateHtml(f) {
+  if (f <= 0) return '';
+  const now = chipsPerMin(), best = bestRunRate();
+  const cls = best && now >= best ? 'hot' : '';
+  return `<div class="rate ${cls}"><b>${fmt(now)}</b> chips per minute now${best ? ` · best run ${fmt(best)}/min${now >= best ? ' · beating it!' : ''}` : ''}</div>`;
+}
+function runLogHtml() {
+  const runs = state.runs || [];
+  if (!runs.length) return '';
+  const best = bestRunRate();
+  return `<h3>Last ${runs.length} run${runs.length === 1 ? '' : 's'} <small class="muted">chips per minute shows which run length pays best</small></h3>
+    <table class="runlog"><tr><th>Run</th><th>Time</th><th>Chips</th><th>Per min</th></tr>${runs.map((r, i) => {
+      const rate = r.chips / r.min;
+      return `<tr class="${!r.ch && rate >= best ? 'best' : ''}"><td>${i === 0 ? 'last' : '−' + i}${r.ch ? ' ★' : ''}</td><td>${fmtTime(r.min * 60)}</td><td>${fmt(r.chips)}</td><td>${fmt(rate)}</td></tr>`;
+    }).join('')}</table>${runs.some((r) => r.ch) ? '<p class="small muted">★ = played as a challenge</p>' : ''}`;
+}
+// The earned helpers (Sweeper, Night Manager)
+function autoTick() {
+  const r = tickAuto();
+  if (r.burned) toast(`Sweeper burned ${r.burned} jinx card${r.burned > 1 ? 's' : ''}`, '🔥');
+  if (r.cash) {
+    sfx('cash'); shown = []; machineKey = '';
+    toast(`Night Manager cashed out: +${fmt(r.cash.chips)} chips`, '🟡');
+    if (r.cash.frames) toast(`${r.cash.frames} frame${r.cash.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
+    save(); scheduleSpin(); renderAll();
+  }
+}
+function autoHtml() {
+  const open = Object.keys(AUTOS).filter(autoOpen);
+  const locked = Object.keys(AUTOS).filter((k) => !autoOpen(k));
+  const chName = (k) => CHALLENGES.find((t) => t.id === AUTOS[k].ch).name;
+  let html = `<h3>Helpers <small class="muted">earned by beating challenges · ${open.length}/${Object.keys(AUTOS).length}</small></h3><div class="shop">`;
+  if (autoOpen('cash')) {
+    const a = state.auto;
+    html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.cash.name}</div><div class="item-desc">${AUTOS.cash.desc}</div>
+      <div class="auto-row"><select id="auto-cash">${AUTO_CASH_MODES.map((m) => `<option value="${m.id}" ${a.cash === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
+      ${a.cash === 'time' ? `<label><input id="auto-min" type="number" min="1" step="1" value="${a.min}"> minutes</label>` : ''}
+      ${a.cash === 'chips' ? `<label><input id="auto-chips" type="number" min="1" step="1" value="${a.chips}"> chips</label>` : ''}</div>
+      ${a.cash === 'peak' && state.peakRate ? `<div class="small muted">Best this run: ${fmt(state.peakRate)} chips per minute</div>` : ''}</div></div>`;
+  }
+  if (autoOpen('burn')) html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.burn.name}</div><div class="item-desc">${AUTOS.burn.desc}</div></div>
+    <button class="btn buy" id="auto-burn">${state.auto.burn ? 'On' : 'Off'}</button></div>`;
+  html += locked.map((k) => `<div class="item maxed"><div class="item-main"><div class="item-name">🔒 ${AUTOS[k].name}</div><div class="item-desc">${AUTOS[k].desc}. Beat the challenge ${esc(chName(k))} to hire.</div></div></div>`).join('');
+  return html + '</div>';
+}
+function wireAuto(p) {
+  const sel = p.querySelector('#auto-cash');
+  if (sel) sel.addEventListener('change', () => { state.auto.cash = sel.value; state.dropSec = 0; save(); renderAll(); });
+  const num = (id, key) => { const el = p.querySelector(id); if (el) el.addEventListener('change', () => { state.auto[key] = Math.max(1, Math.floor(+el.value || 1)); save(); }); };
+  num('#auto-min', 'min'); num('#auto-chips', 'chips');
+  const b = p.querySelector('#auto-burn');
+  if (b) b.addEventListener('click', () => { state.auto.burn = !state.auto.burn; sfx('buy'); save(); renderAll(); });
 }
 async function confirmCashout() {
   const f = chipsOnCashout();
@@ -838,6 +897,7 @@ async function confirmCashout() {
 function renderChallenges() {
   let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward;
     your best score in each challenge also gives +${CHALLENGE_BONUS_PER_DRAW * 100}% chips per draw above 5 (now ×${challengeChipMult().toFixed(2)}).
+    Reach a goal fast for a time record: each challenge gives up to +${CHALLENGE_TIME.bonus * 100}% card meter, the full bonus at ${CHALLENGE_TIME.par} minutes or faster (now +${(chTimeTotal() * 100).toFixed(1)}%).
     Starting a challenge cashes out your current run first. Beaten challenges keep their reward through smelts; smelting only resets your best scores.</p></div></div>`;
   if (state.challenge) {
     const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
@@ -849,7 +909,7 @@ function renderChallenges() {
     const need = t.unlock.smelts ? `${t.unlock.smelts} smelt${t.unlock.smelts > 1 ? 's' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
     html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
-      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws</div>
+      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)} (card meter +${(chTimeBonus(t.id) * 100).toFixed(1)}%)` : ''}</div>
       ${open ? (state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`) : `<div class="small muted">🔒 After ${need}</div>`}</div>`;
   }
   const p = $('panel-challenges');
@@ -870,13 +930,43 @@ function renderChallenges() {
 
 function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
-  const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
+  const gold = smeltGold(), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
-    chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay). You get gold for the vault and a forged gem (more chips, better gem).</p>
+    chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay; foundry milestones below let you keep more). You get gold for the vault and a forged gem (more chips, better gem).</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / smeltNeed())}%"></i></div>
     <p class="small muted">${fmt(state.chipsThisSmelt)} / ${fmt(smeltNeed())} chips earned</p></div>
     <div class="hero-side"><div class="big-num">${can ? fmt(gold) : '—'}</div><div class="small muted">${can ? `gold + a ${FORGE.tiers[tier].name.toLowerCase()} gem` : full && state.chipsThisSmelt >= smeltNeed() ? 'gem chest is full' : 'not enough chips yet'}</div>
     <button id="smelt" class="btn primary big" ${can ? '' : 'disabled'}>Smelt</button></div></div>`;
+  html += `<h3>Foundry milestones <small class="muted">${foundryOn().length}/${FOUNDRY.length} · ${fmt(state.stats.smelts)} smelts so far</small></h3><div class="ladder">` + FOUNDRY.map((m) => {
+    const on = state.stats.smelts >= m.n;
+    return `<div class="rung ${on ? 'done' : state.stats.smelts + 1 >= m.n ? 'next' : 'locked'}"><div class="rung-n">${m.n}</div><div class="item-main"><div class="item-name">${esc(m.name)}</div><div class="item-desc">${esc(m.desc)}</div></div>${on ? '<span class="check">✓</span>' : `<span class="muted">${m.n} smelt${m.n === 1 ? '' : 's'}</span>`}</div>`;
+  }).join('') + '</div>';
+  if (state.stats.smelts >= PATHS[0].open) {
+    html += `<h3>Foundry Paths <small class="muted">pick one per tier · picks hold until your next smelt, then choose again · tiers open at ${PATHS.map((t) => t.open).join(', ')} smelts</small></h3><div class="paths">`;
+    PATHS.forEach((t, i) => {
+      const open = pathTierOpen(i), pick = pathTierPick(i);
+      html += `<div class="path-tier ${open ? '' : 'locked'}"><div class="path-n" title="${open ? '' : `Opens after ${t.open} smelts`}">${open ? i + 1 : '🔒'}</div>${t.opts.map((o) => {
+        const on = pick && pick.id === o.id;
+        return `<button class="path ${on ? 'on' : pick ? 'off' : ''}" data-path="${o.id}" ${!open || pick ? 'disabled' : ''}><b>${esc(o.name)}</b><small>${esc(o.desc)}</small></button>`;
+      }).join('')}</div>`;
+    });
+    html += '</div>';
+  }
+  html += `<h3>Gull Roost <small class="muted">${roostOpen() ? `upgrades with gem shards · you have ${fmt(state.shards)}` : `opens after ${ROOST.open} smelts (${state.stats.smelts}/${ROOST.open})`}</small></h3>`;
+  if (roostOpen()) {
+    const full = state.gulls >= gullCap();
+    html += `<div class="tile roost"><div class="tile-title"><span id="gull-n">${fmt(state.gulls)}</span> gulls <b>income ×${gullMult().toFixed(2)}</b></div>
+      <div class="progress"><i style="width:${(100 * Math.log10(Math.max(1, state.gulls))) / Math.log10(gullCap())}%"></i></div>
+      <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>`;
+    html += shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards');
+  }
+  if (bankOpen()) {
+    const can = canBreak(), digits = Math.log10(Math.max(1, state.earned || 0));
+    html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(BANK.need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes. You keep the chip ladder, gems, mastery, the roost upgrades, foundry milestones and everything else. You get Bank Notes: 1, plus 1 for every ${BANK.digits} digits past the line.</p>
+      <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(BANK.need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(BANK.need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
+      <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+    html += `<h3>Bank <small class="muted">bought with Bank Notes, kept forever · you have ${fmt(state.notes)}</small></h3>${shopHtml(BANK_SHOP, 'bank', 'notes', 'notes')}`;
+  }
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
@@ -893,9 +983,27 @@ function renderSmelter() {
     if (!res) return;
     sfx('jackpot'); confetti(200); shown = []; machineKey = '';
     bigWin('SMELTED', `+${fmt(res.gold)} gold · ${gemName(res.gem)}`, 0);
+    const ms = FOUNDRY.find((m) => m.n === state.stats.smelts);
+    if (ms) toast(`Foundry milestone: ${ms.name}. ${ms.desc}.`, '🔥');
     save(); scheduleSpin(); renderAll();
   });
   wireShop(p, VAULT_SHOP);
+  if (roostOpen()) wireShop(p, ROOST_SHOP);
+  if (bankOpen()) wireShop(p, BANK_SHOP);
+  if ($('break')) $('break').addEventListener('click', async () => {
+    if (!canBreak()) return;
+    if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, the vault, High Stakes, Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor())} Bank Note${notesFor() > 1 ? 's' : ''}</b>. The chip ladder, gems, mastery, album, trophies and achievements stay.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
+    const res = breakBank();
+    if (!res) return;
+    sfx('jackpot'); confetti(250); shown = []; machineKey = '';
+    bigWin('BANK BROKEN', `+${fmt(res.notes)} Bank Note${res.notes > 1 ? 's' : ''}`, 0);
+    save(); scheduleSpin(); renderAll();
+  });
+  p.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', async () => {
+    const o = pathOpts().find((x) => x.id === b.dataset.path);
+    if (!o || !(await modal({ title: `Take ${o.name}?`, body: `<p>${esc(o.desc)}. This pick holds until your next smelt.</p>`, ok: 'Take it', cancel: 'Not yet' }))) return;
+    if (pickPath(o.id)) { sfx('gild'); save(); renderAll(); }
+  }));
   p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
 }
 
@@ -1018,12 +1126,25 @@ function autoWheelTick() {
   if (lvl(state.tokenShop, 'auto') && state.autoWheel && !wheelBusy && state.wheelSpins >= 1 && wheelOpen()) doWheel();
 }
 
+// Regular's bonus: every daily bonus ever collected, the permanent chip bonus it gives and the next card on the way
+function regularsHtml() {
+  const n = dailyTotal();
+  const next = ACHIEVEMENTS.find((a) => a.cat === 'daily' && a.id.indexOf('dtot') === 0 && !state.ach[a.id]);
+  const card = SPECIALS.find((sp) => sp.unlock.daily && !specUnlocked(sp));
+  const pct = next ? Math.min(100, (100 * n) / next.goal) : 100;
+  return `<div class="tile regulars"><div class="tile-title">Regular's bonus <b>+${Math.round((regularsBonus() - 1) * 100)}% chips</b></div>
+    <div class="small">${fmt(n)} daily bonus${n === 1 ? '' : 'es'} collected in total · ${fmt((state.daily && state.daily.weeks) || 0)} full week${(state.daily && state.daily.weeks) === 1 ? '' : 's'}. Each one adds +${Math.round(CONFIG.regularsBonus * 100)}% chips on every cash-out, for good: it stays through cash-outs and smelts.</div>
+    ${next ? `<div class="progress"><i style="width:${pct.toFixed(1)}%"></i></div><div class="small muted">Next: ${esc(next.name)} at ${fmt(next.goal)}${next.reward && next.reward.card ? ` · unlocks the casino card ${esc(specById(next.reward.card).name)}` : ''}</div>` : '<div class="small muted">Every Regulars achievement earned.</div>'}
+    ${card && !(next && next.reward && next.reward.card === card.id) ? `<div class="small muted">Next casino card: ${esc(card.name)} at ${fmt(card.unlock.daily)}</div>` : ''}</div>`;
+}
+
 function renderRewards() {
   const ready = dailyReady();
   const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
   let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day by watching one short ad (it doesn't use up your crown ads). Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
     <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text)}</div></div>`).join('')}</div>
     <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `📺 Watch ad to claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
+  html += regularsHtml();
   html += '<h3>Events</h3><div class="grid-cards">';
   for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
   for (let k = 1; k <= 3; k++) {
@@ -1060,9 +1181,10 @@ function renderAchievements() {
     const list = ACHIEVEMENTS.filter((a) => a.cat === c.id);
     return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
   });
-  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them.</p>
-    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
-    <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}</button>`).join('')}</div>`;
+  const rows = achRowTotal();
+  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them. Every ${ACH_ROW.size} you earn within one category is a full row: +${Math.round(ACH_ROW.bonus * 100)}% income, for good.</p>
+    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned · ${rows} full row${rows === 1 ? '' : 's'}: income +${Math.round(rows * ACH_ROW.bonus * 100)}%${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
+    <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}${c.id !== 'goal' && c.n >= ACH_ROW.size ? ` <b>+${Math.floor(c.n / ACH_ROW.size)}%</b>` : ''}</button>`).join('')}</div>`;
   const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
     .map((a, i) => ({ a, i, got: !!state.ach[a.id] }))
     .sort((x, y) => (y.got - x.got) || x.i - y.i);
@@ -1104,6 +1226,21 @@ function renderGuide() {
 const letterHtml = (ch, n) => `<div class="letter"><div class="letter-head"><span class="letter-n">Chapter ${n}</span><span class="letter-from">${esc(ch.from)}</span></div>
   <h2 class="letter-title">${esc(ch.title)}</h2>${ch.text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
 let storyBusy = false;
+// The Pier Gazette: a new line every 12 seconds on the Machine screen (Settings can hide it)
+let gazetteAt = 0, gazetteLast = -1;
+function gazetteTick(force) {
+  const el = $('gazette');
+  if (!el || typeof GAZETTE === 'undefined') return;
+  const show = settings.gazette !== false && tab === 'machine' && state.stats.spins >= 20;
+  el.classList.toggle('hidden', !show);
+  if (!show || (!force && Date.now() - gazetteAt < 12000)) return;
+  const lines = gazetteLines();
+  let i = rand(lines.length);
+  if (lines.length > 1 && lines[i] === GAZETTE[gazetteLast]) i = (i + 1) % lines.length;
+  gazetteLast = GAZETTE.indexOf(lines[i]); gazetteAt = Date.now();
+  el.innerHTML = `<b>Pier Gazette</b> ${esc(lines[i].t)}`;
+  el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh');
+}
 async function storyTick() {
   if (storyBusy || $('modal').classList.contains('show') || state.offer || document.hidden) return;
   const ch = storyNext();
@@ -1149,6 +1286,7 @@ function renderSettings() {
     ${chk('set-vibe', settings.vibrate !== false, 'Vibrate on big wins', 'phones')}
     ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
     ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
+    ${chk('set-gazette', settings.gazette !== false, 'Pier Gazette', 'news line on the Machine screen')}
     ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
     ${chk('set-bigwins', settings.bigWins !== false, 'Big win celebrations', 'the BIG WIN and JACKPOT banners')}
     ${chk('set-story', settings.storyPopups !== false, 'Open story letters when they arrive', 'off: a short note, read them in More > Story')}
@@ -1175,6 +1313,7 @@ function renderSettings() {
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
+  $('set-gazette').addEventListener('change', (e) => { settings.gazette = e.target.checked; saveSettings(); gazetteTick(true); });
   $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
   const toggle = (id, key, after) => $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(); if (after) after(); });
   toggle('set-bigwins', 'bigWins');
@@ -1285,10 +1424,11 @@ function init() {
     if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
   });
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
-  if (settings.buyMode) buyMode = settings.buyMode;
-  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
+  if (settings.buyMode === 'next' || settings.buyMode === 'max' || +settings.buyMode > 0) buyMode = settings.buyMode === 'next' || settings.buyMode === 'max' ? settings.buyMode : +settings.buyMode;
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' || b.dataset.mode === 'next' ? b.dataset.mode : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
   applyTextSize(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
+  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; sfx('buy'); gazetteTick(true); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1329,14 +1469,17 @@ function init() {
     last = now;
     if (document.hidden) return; // paused in the background; the time away is paid on return
     tickWheel(dt);
+    tickGulls(dt);
     state.money += interestPerSec() * dt;
     if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
     trackChallenge();
     checkTrophies();
     if (ticks % 4 === 2) { if (Date.now() - Math.max(lastInput, bootAt) > 600000) state.feats.idle = 1; checkAchievements(); }
     if (hasRung('autogild') && gildReady()) { gildAll(); }
+    if (ticks % 4 === 1) autoTick();
     if (ticks % 8 === 0) syncDeck();
     if (ticks % 8 === 4) storyTick();
+    if (ticks % 4 === 3) gazetteTick();
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();

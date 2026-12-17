@@ -607,6 +607,34 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .ach-main { flex: 1; min-width: 0; } .ach-name { font-family: var(--hand); font-weight: 800; }
 .ach-reward { flex: 0 0 auto; max-width: 34%; text-align: right; font-family: var(--type); color: var(--red); }
 .ach .progress { margin: 5px 0 2px; }
+/* Run history and the live chips-per-minute meter (cash-out screen) */
+.rate { margin-top: 6px; padding: 6px 10px; border: 2px dashed var(--ink); font-family: var(--type); font-size: .85rem; }
+.rate.hot { border-style: solid; background: var(--mustard); }
+.runlog { width: 100%; border-collapse: collapse; font-family: var(--type); font-size: .85rem; margin-bottom: 8px; background: var(--sheet); border: 2px solid var(--ink); }
+.runlog th, .runlog td { padding: 5px 8px; border-bottom: 1px solid rgba(33,28,22,.25); text-align: right; }
+.runlog th:first-child, .runlog td:first-child { text-align: left; }
+.runlog th { font-family: var(--hand); border-bottom: 2px solid var(--ink); }
+.runlog tr.best td { background: var(--mustard); font-weight: 700; }
+/* Earned helpers (cash-out screen) */
+.auto-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-family: var(--type); font-size: .85rem; }
+.auto-row select, .auto-row input { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; }
+.auto-row input { width: 6em; }
+.item.auto, .item.auto .item-main { min-width: 0; } .auto-row select { width: 100%; min-width: 0; }
+/* Pier Gazette news line (Machine screen) */
+.gazette { display: block; width: calc(100% - 24px); margin: 6px 12px 0; padding: 5px 10px; text-align: left; border: 1.5px solid var(--ink); background: var(--sheet); color: var(--ink); font-family: var(--type); font-size: .78rem; line-height: 1.35; cursor: pointer; border-radius: 0; }
+.gazette b { font-family: var(--hand); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--red); }
+.gazette.fresh { animation: gazette-in .5s ease-out; }
+@keyframes gazette-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .gazette.fresh { animation: none; } }
+/* Foundry Paths (Smelter) */
+.paths { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.path-tier { position: relative; display: grid; grid-template-columns: 28px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+.path-n { display: grid; place-items: center; border: 2px solid var(--ink); font-family: var(--hand); font-weight: 900; background: var(--sheet); }
+.path { display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; text-align: left; border: 2px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; font: inherit; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); }
+.path b { font-family: var(--hand); font-size: .85rem; } .path small { font-size: .72rem; line-height: 1.25; }
+.path.on { background: var(--mustard); } .path.off { opacity: .45; box-shadow: none; }
+.path:disabled { cursor: default; }
+.path-tier.locked .path { opacity: .4; box-shadow: none; }
 
 /* Ad Boost badge and the small ad offer on the machine */
 .badge.boost { background: #f5e6b4; }

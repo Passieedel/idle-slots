@@ -243,4 +243,122 @@ t('achievements', () => {
   assert.ok(g('buySkin("gull")') && g('state.skin') === 'gull');
   g('state.skin = "classic"');
 });
+t('regulars', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 0');
+  assert.equal(g('dailyTotal()'), 0);
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12');
+  const before = g('chipsOnCashout()'); assert.ok(before > 100, 'chips ' + before);
+  g('state.daily.last = ""; claimDaily()'); assert.equal(g('dailyTotal()'), 1);
+  g('state.daily.total = 50'); assert.ok(Math.abs(g('chipsOnCashout()') / before - 1.5) < 0.02, 'every daily bonus adds 1% chips');
+  g('state.daily.total = 6'); assert.ok(!g('specUnlocked(specById("coffee"))'));
+  g('state.daily.total = 7; checkAchievements(); syncDeck()');
+  assert.ok(g('!!state.ach.dtot3 && specUnlocked(specById("coffee")) && state.deckSeen.includes("coffee")'), '7 bonuses: achievement + Morning Coffee');
+  assert.ok(g('achRewardText(ACHIEVEMENTS.find((a) => a.id === "dtot3").reward)').includes('Morning Coffee'));
+  assert.equal(g('ACHIEVEMENTS.filter((a) => a.cat === "daily").filter((a) => a.reward && !a.reward.card).length'), 0, 'regulars give only vanity and cards');
+  assert.equal(g('ACHIEVEMENTS.find((a) => a.id === "dtot1").desc'), 'Collect your first daily bonus');
+  // a save from before the total counted its streak
+  const old = g('(() => { const s = newState(); s.daily = { last: "2026-12-16", streak: 5 }; return JSON.stringify(s); })()');
+  assert.equal(g(`load(${JSON.stringify(old)}).daily.total`), 5);
+  g('state.daily.streak = 6; state.daily.last = dayKey(new Date(Date.now() - 864e5)); state.daily.weeks = 0; claimDaily()');
+  assert.equal(g('state.daily.weeks'), 1, 'day 7 counts a full week');
+});
+t('run history', () => {
+  g('state = newState(); syncDeck()');
+  for (let k = 0; k < 12; k++) {
+    for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+    g(`state.earned = 1e${9 + k}; state.runStart = Date.now() - ${(k + 1) * 60e3}`); assert.ok(g('cashOut()'));
+  }
+  assert.equal(g('state.runs.length'), 10, 'only the last 10');
+  assert.ok(g('state.runs[0].earned') === 1e20 && Math.abs(g('state.runs[0].min') - 12) < 0.1, 'newest first');
+  assert.ok(g('bestRunRate()') > 0);
+  assert.equal(g('load(JSON.stringify(Object.assign(newState(), { runs: undefined }))).runs.length'), 0, 'old saves get an empty log');
+});
+t('foundry milestones', () => {
+  g('state = newState(); syncDeck(); state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.framed = { 3: true }; state.frames = 2');
+  g('state.chipsThisSmelt = 1e9; smelt()');
+  assert.equal(g('JSON.stringify(state.chipShop)'), '{}', 'first smelt keeps nothing');
+  g('state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.chipsThisSmelt = 1e9; smelt()');
+  assert.equal(g('state.chipShop.speed'), 4, 'Spin Speed kept after 1 smelt');
+  assert.ok(!g('state.chipShop.luck'));
+  g('state.stats.smelts = 20; state.chipShop = { speed: 4, luck: 6, house: 5, sleeves: 2 }; state.framed = { 3: true }; state.chipsThisSmelt = 1e30; state.gems = []'); assert.ok(g('smelt()'));
+  assert.equal(g('state.chipShop.luck'), 6); assert.equal(g('state.chipShop.house'), 2, 'half of the rest');
+  assert.ok(Math.abs(g('state.chips') / 5e28 - 1) < 1e-6, '5% of melted chips'); assert.ok(g('state.framed[3]'), 'frames stay');
+});
+t('earned helpers', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 10');
+  assert.ok(!g('autoOpen("cash")'));
+  g('state.challenges.tight = { best: 60, done: true }; state.challenges.sleeve = { best: 30, done: true }');
+  assert.ok(g('autoOpen("cash") && autoOpen("burn")'));
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12; state.runStart = Date.now() - 5 * 60e3');
+  assert.ok(!g('tickAuto().cash'), 'off by default');
+  g('state.auto.cash = "time"; state.auto.min = 10'); assert.ok(!g('tickAuto().cash'), 'not before 10 min');
+  g('state.auto.min = 4'); const c = g('state.stats.cashouts'); assert.ok(g('tickAuto().cash')); assert.equal(g('state.stats.cashouts'), c + 1);
+  // never inside a challenge
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12; state.runStart = Date.now() - 60 * 60e3; state.challenge = "bare"'); assert.ok(!g('tickAuto().cash')); g('state.challenge = null');
+  // peak: cashes out once the rate has stayed 5% under its best for 20 seconds
+  g('state.auto.cash = "peak"; state.peakRate = 1e30; state.dropSec = 0');
+  let got = false; for (let i = 0; i < 25 && !got; i++) got = !!g('tickAuto().cash');
+  assert.ok(got, 'peak mode cashed out');
+  // Sweeper burns jinx cards
+  g('state.hand = [JINX, JINX + 1, 5]; state.tokens = 1000; state.burnCount = 0');
+  assert.equal(g('tickAuto().burned'), 2); assert.equal(g('jinxInHand()'), 0);
+  g('state.auto.burn = false; state.hand = [JINX]'); assert.ok(!g('tickAuto().burned'), 'can be switched off');
+});
+t('achievement rows', () => {
+  g('state = newState(); syncDeck(); state.ach = {}');
+  assert.equal(g('achRowTotal()'), 0);
+  g('ACHIEVEMENTS.filter((a) => a.cat === "machine").slice(0, 10).forEach((a) => { state.ach[a.id] = 1; })');
+  g('ACHIEVEMENTS.filter((a) => a.cat === "coins").slice(0, 9).forEach((a) => { state.ach[a.id] = 1; })');
+  assert.equal(g('achRowTotal()'), 1, '10 in one category = 1 row; 9 is not');
+  assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievement rows" && Math.abs(v - 1.01) < 1e-9)'));
+});
+t('buy to next milestone', () => {
+  g('state = newState(); state.money = 1e30; state.rows[0].reels[0] = 3');
+  assert.equal(g('levelsToBuy(0, 0, "next")'), 7, 'level 3 -> 10');
+  assert.ok(g('buyLevels(0, 0, "next")')); assert.equal(g('state.rows[0].reels[0]'), 10);
+  assert.equal(g('levelsToBuy(0, 0, "next")'), 15, '10 -> 25');
+  g('state.money = 0'); assert.ok(!g('buyLevels(0, 0, "next")'), 'all or nothing');
+});
+t('challenge time records', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 50');
+  const id = g('CHALLENGES[0].id'), goal = g('CHALLENGES[0].goal');
+  const m0 = g('meterMult()');
+  g(`startChallenge("${id}"); state.runStart = Date.now() - 30 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g(`state.chTimes["${id}"]`) - 30) < 0.1); assert.ok(Math.abs(g('chTimeTotal()') - 0.025) < 1e-3, 'half bonus at 30 min');
+  assert.ok(g('meterMult()') > m0);
+  g(`quitChallenge(); startChallenge("${id}"); state.runStart = Date.now() - 10 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g('chTimeTotal()') - 0.05) < 1e-6, 'full bonus under par');
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.ok(g(`state.chTimes["${id}"]`) > 0, 'kept through smelts');
+});
+t('gull roost', () => {
+  g('state = newState(); syncDeck()');
+  g('tickGulls(3600)'); assert.equal(g('state.gulls'), 1, 'closed before 2 smelts');
+  g('state.stats.smelts = 2; tickGulls(120)'); assert.ok(Math.abs(g('state.gulls') - 2) < 1e-6, 'doubles in 2 minutes');
+  g('tickGulls(1e6)'); assert.equal(g('state.gulls'), 1000, 'capped by the roost');
+  assert.ok(Math.abs(g('gullMult()') - 1.3) < 1e-9);
+  g('state.shards = 1e6'); assert.ok(g('buyShop("roost", ROOST_SHOP, "shards", "nest")')); g('tickGulls(1e6)'); assert.equal(g('state.gulls'), 1e4);
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.gulls'), 1); assert.equal(g('state.roost.nest'), 1, 'upgrades stay');
+});
+t('foundry paths', () => {
+  g('state = newState(); syncDeck()');
+  assert.ok(!g('pickPath("p1a")'), 'closed before the first smelt');
+  g('state.stats.smelts = 1'); const m = g('globalMult()');
+  assert.ok(g('pickPath("p1a")')); assert.ok(Math.abs(g('globalMult()') / m - 2) < 1e-9, 'income x2');
+  assert.ok(!g('pickPath("p1b")'), 'one per tier'); assert.ok(!g('pickPath("p2a")'), 'tier 2 opens at 3 smelts');
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.paths.length'), 0, 'choose again after a smelt');
+  g('state.stats.smelts = 5; pickPath("p3b"); state.runStart = Date.now() - 200 * 60e3'); assert.equal(g('pathFx("slow")'), 4, 'Slow Burn caps at x4');
+});
+t('break the bank', () => {
+  g('state = newState(); syncDeck(); state.stats.smelts = 6; state.gold = 500; state.vault = { golden: 3 }; state.stakes = 2; state.ladder = 4');
+  g('state.earned = 1e39'); assert.ok(!g('breakBank()'));
+  g('state.earned = 1e51'); assert.equal(g('notesFor()'), 3);
+  const r = g('breakBank()'); assert.equal(r.notes, 3);
+  assert.ok(g('state.gold === 0 && Object.keys(state.vault).length === 0 && state.stakes === 0'), 'gold, vault and stakes reset');
+  assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
+  const m = g('globalMult()'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "bigmoney")')); assert.ok(Math.abs(g('globalMult()') / m - 10) < 1e-9);
+  const need = g('smeltNeed()'); g('state.notes = 10'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "hotfurnace")')); assert.ok(Math.abs(g('smeltNeed()') / need - 0.5) < 1e-9);
+});
 console.log(n, 'checks passed');

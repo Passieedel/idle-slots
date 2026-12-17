@@ -79,6 +79,8 @@ const CONFIG = {
   // Cards
   cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
   albumBonus: 0.005,
+  runLog: 10, // cash-outs kept in the run history
+  regularsBonus: 0.01, // permanent chips on cash-out per daily bonus ever collected
   roundBonus: 0.25,
 
   // Prize wheel
@@ -213,8 +215,8 @@ const CHALLENGES = [
   { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 1 }, goal: 15, reward: 'All combo multipliers ×1.5 forever' },
   { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { cashouts: 2 }, goal: 50, reward: 'All wheel prizes ×2 forever' },
   { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { cashouts: 3 }, goal: 18, reward: 'Payline 1 earns ×10 forever' },
-  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 30, reward: 'Every run starts with 5 random cards' },
-  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 60, reward: 'Levels cost 20% less forever' },
+  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 30, reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
+  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 60, reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
   { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { cashouts: 12 }, goal: 90, reward: 'Lever pulls earn ×3 forever' },
   { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, goal: 30, reward: 'Every cash-out gives 1 gem shard' },
   { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { smelts: 2 }, goal: 120, reward: '+10 luck on all paylines' },
@@ -266,6 +268,72 @@ const TROPHIES = [
   { id: 'bigcash',  name: 'High Roller',  what: 'chips in one cash-out', val: () => state.stats.bestChips || 0,    tiers: [100, 1e3, 1e4, 1e5, 1e6], boost: 'chips', per: 0.03 },
   { id: 'climber',  name: 'Ladder Climber', what: 'ladder rungs and stakes', val: () => state.ladder + (state.stakes || 0), tiers: [1, 3, 6, 10, 20], boost: 'chips', per: 0.04 },
   { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
+];
+
+const CHALLENGE_TIME = { bonus: 0.05, par: 15 }; // card meter bonus per challenge time, full at par minutes
+
+// Helpers you earn by beating a challenge. They keep working through cash-outs and smelts.
+const AUTOS = {
+  burn: { ch: 'sleeve', name: 'Sweeper',       desc: 'Burns jinx cards from your hand as soon as you have the tokens' },
+  cash: { ch: 'tight',  name: 'Night Manager', desc: 'Cashes out for you by your own rule (never during a challenge)' },
+};
+const AUTO_CASH_MODES = [
+  { id: 'off',  name: 'Off' },
+  { id: 'time', name: 'After a set number of minutes' },
+  { id: 'chips', name: 'Once the run is worth a set number of chips' },
+  { id: 'peak', name: 'When chips per minute starts to drop' },
+];
+
+// Gull Roost (opens after 2 smelts): gulls breed by themselves up to the roost's size, also while you are away.
+// More gulls = more income. The flock flies off at a smelt; roost upgrades (gem shards) stay.
+const ROOST = { open: 2, double: 120, cap: 1e3, per: 0.1 };
+const ROOST_SHOP = [
+  { id: 'breed', name: 'Nesting Boxes', desc: 'Gulls breed ×1.5 faster per level',            cost: (l) => 10 * Math.pow(2.2, l), max: 10 },
+  { id: 'nest',  name: 'Bigger Roost',  desc: 'Room for ×10 more gulls per level',            cost: (l) => 15 * Math.pow(2.5, l), max: 12 },
+  { id: 'song',  name: 'Gull Song',     desc: 'Each ×10 gulls gives +5% more income per level', cost: (l) => 25 * Math.pow(3, l), max: 8 },
+];
+
+// Foundry Paths: after each smelt you pick one of three on every open tier. The picks hold until the next smelt,
+// then you choose again. Effects: income/chips/meter are multipliers, luck adds, speed makes spins faster.
+const PATHS = [
+  { open: 1, opts: [
+    { id: 'p1a', name: 'Counting House', desc: 'All income ×2',             fx: { income: 2 } },
+    { id: 'p1b', name: 'Card Table',     desc: 'Card meter fills ×1.5 faster', fx: { meter: 1.5 } },
+    { id: 'p1c', name: 'Horseshoe',      desc: '+5 luck on every payline',  fx: { luck: 5 } } ] },
+  { open: 3, opts: [
+    { id: 'p2a', name: 'Chip Mould',     desc: 'Chips on cash-out ×1.3',    fx: { chips: 1.3 } },
+    { id: 'p2b', name: 'Greased Spindle', desc: 'The machine spins 15% faster', fx: { speed: 0.85 } },
+    { id: 'p2c', name: 'Night Ledger',   desc: 'All income ×1.5 and card meter ×1.2', fx: { income: 1.5, meter: 1.2 } } ] },
+  { open: 5, opts: [
+    { id: 'p3a', name: 'Quick Hands',    desc: 'Chips ×1.6 on cash-outs within 5 minutes', fx: { quick: 1.6 } },
+    { id: 'p3b', name: 'Slow Burn',      desc: 'Income +3% for every minute of the run, up to ×4', fx: { slow: 0.03 } },
+    { id: 'p3c', name: 'Even Keel',      desc: 'All income ×1.75',          fx: { income: 1.75 } } ] },
+  { open: 8, opts: [
+    { id: 'p4a', name: 'Mint',           desc: 'Chips on cash-out ×1.5',    fx: { chips: 1.5 } },
+    { id: 'p4b', name: 'Engine Room',    desc: 'All income ×4',             fx: { income: 4 } },
+    { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×2 faster', fx: { meter: 2 } } ] },
+];
+
+// Breaking the bank: the 4th reset, above smelting. Opens once one run has earned BANK.need coins.
+// Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank shop (kept forever).
+const BANK = { need: 1e40, digits: 5 }; // +1 note per 5 extra digits earned in the run
+const BANK_SHOP = [
+  { id: 'bigmoney', name: 'Big Money',     desc: 'All income ×10 per level',                 cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
+  { id: 'notepress',name: 'Note Press',    desc: 'Chips from cash-outs ×3 per level',        cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
+  { id: 'goldrush', name: 'Gold Rush',     desc: 'Gold from smelts ×2 per level',             cost: (l) => Math.ceil(2 * Math.pow(3, l)) },
+  { id: 'hotfurnace', name: 'Hot Furnace', desc: 'Smelts need half the chips per level',      cost: (l) => Math.ceil(3 * Math.pow(4, l)), max: 6 },
+  { id: 'nestegg',  name: 'Nest Egg',      desc: 'Start after a break with 10 × 5^level gold', cost: (l) => Math.ceil(2 * Math.pow(4, l)), max: 5 },
+];
+
+// Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
+const FOUNDRY = [
+  { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },
+  { n: 2,  name: 'Spare Sleeves',   desc: 'Card Sleeves keeps its levels through smelts',                 keep: ['sleeves'] },
+  { n: 3,  name: 'Kindling',        desc: 'Each smelt leaves you 5% of the chips you melted down',         purse: 0.05 },
+  { n: 5,  name: 'Loaded Reels',    desc: 'Lucky Reels, Wild Deck and Lucky Tickets keep their levels',   keep: ['luck', 'wild', 'scatter'] },
+  { n: 8,  name: 'Picture Rail',    desc: 'Framed cards stay framed through smelts',                       frames: true },
+  { n: 12, name: 'Steady Press',    desc: "Chip Press and Croupier's Cut keep their levels",                keep: ['press', 'cut'] },
+  { n: 20, name: 'Old Habits',      desc: 'Every other chip upgrade keeps half its levels',                half: true },
 ];
 
 // Daily bonus: a 7-day streak that resets when you skip a day
@@ -335,6 +403,11 @@ const SPECIALS = [
   { id: 'compass',  icon: '🌀', name: 'Compass',         desc: 'In hand: card meter fills ×1.5 faster',            unlock: { trophy: 'decks', tier: 2 } },
   { id: 'medal',    icon: '🏆', name: 'Full Album',      desc: 'In hand: +8 luck',                                 unlock: { trophy: 'album', tier: 4 } },
   { id: 'gauntlet', icon: '🔥', name: 'Gauntlet',        desc: 'In hand: chips on cash-out +40%',                  unlock: { trophy: 'contender', tier: 4 } },
+  // Regulars' cards: unlocked by the total number of daily bonuses collected (an achievement announces each)
+  { id: 'coffee',   icon: '☕', name: 'Morning Coffee',  desc: 'On draw: +1 wheel spin and card meter +25%',       unlock: { daily: 7 } },
+  { id: 'punch',    icon: '🎫', name: 'Punch Card',      desc: 'In hand: chips on cash-out +1% per daily bonus collected, up to +50%', unlock: { daily: 30 } },
+  { id: 'regular',  icon: '🗝️', name: "Regular's Key",   desc: 'In hand: all income ×1.5 and +5 luck',             unlock: { daily: 100 } },
+  { id: 'anniv',    icon: '🎂', name: 'Anniversary',     desc: 'In hand: all income ×2 and chips on cash-out +50%', unlock: { daily: 365 } },
 ];
 
 const SUITS = [
