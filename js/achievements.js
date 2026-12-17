@@ -11,6 +11,7 @@ const ACH_CATS = [
   { id: 'coins',    name: 'Coins' },
   { id: 'reels',    name: 'Reels' },
   { id: 'cards',    name: 'Cards' },
+  { id: 'deck',     name: 'Deck Building' },
   { id: 'wheel',    name: 'Wheel' },
   { id: 'prestige', name: 'Prestige' },
   { id: 'challenge',name: 'Challenges' },
@@ -84,6 +85,25 @@ achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s C
 achFamily('cards', 'jinx', ['Bad Luck Be Gone', 'Jinx Sweeper', 'Curse Breaker'], [3, 25, 100], () => state.stats.jinxBurned || 0, 'jinx cards burned', [null, null, { crowns: 10 }]);
 ['Hearts', 'Diamonds', 'Clubs', 'Spades'].forEach((suit, s) =>
   achAdd('cards', 'suit' + s, `All the ${suit}`, `All 13 ${suit.toLowerCase()} in your album`, { val: () => state.album.filter((c) => cardSuit(c) === s).length, goal: 13 }));
+
+
+// --- Deck Building (Dec 17: a deck of at least 52 cards, no upper limit) ---
+achFamily('deck', 'big', ['Thick Deck', 'Brick of Cards', 'Card Tower', 'Deck of Doom', 'Bottomless Deck'], [60, 75, 100, 150, 250], achFv('bestDeck'), 'cards in your deck',
+  [null, { spins: 3 }, { crowns: 10 }, { shards: 5 }, { crowns: 25 }]);
+achFamily('deck', 'cut', ['Trim the Fat', 'Lean Deck', 'Bare Bones'], [4, 13, 26], achFv('mostCut'), 'number cards taken out of your deck', [null, null, { crowns: 5 }]);
+achAdd('deck', 'nonum', 'No Numbers', 'A deck without a single number card', { test: () => state.cut.length >= 52, reward: { crowns: 15 } });
+achFamily('deck', 'copy', ['Seeing Doubles', 'Full Set', 'Photocopier'], [2, 4, 8], achFv('maxCopies'), 'copies of one casino card in your deck', [null, { shards: 2 }, { crowns: 10 }]);
+achFamily('deck', 'risky', ['Walk on the Wild Side', 'Playing with Fire', 'Devil May Care'], [1, 3, 5], achFv('riskyHand'), 'mixed cards in your hand at once', [null, { spins: 3 }, { crowns: 10 }]);
+achFamily('deck', 'penny', ['Spare Change', 'Penny Jar'], [3, 6], achFv('pennies'), 'Lucky Pennies in your hand at once', [null, { crowns: 5 }]);
+achAdd('deck', 'cheat', 'Cheat Sheet', "Reach a challenge's goal with the card that helps it in your hand", { test: achFlag('cheat'), reward: { crowns: 10 } });
+achFamily('deck', 'helper', ['Study Guide', 'Tutor', 'Every Trick in the Book'], [3, 7, SPECIALS.filter((sp) => sp.helps).length], () => SPECIALS.filter((sp) => sp.helps && specUnlocked(sp)).length, 'challenge helper cards unlocked',
+  [null, { shards: 3 }, { gold: 3 }]);
+achFamily('deck', 'mixed', ['Two-Faced', 'Mixed Bag', 'Every Shade of Grey'], [3, 10, SPECIALS.filter((sp) => sp.risky).length], () => SPECIALS.filter((sp) => sp.risky && specUnlocked(sp)).length, 'mixed cards unlocked',
+  [null, { crowns: 5 }, { gold: 3 }]);
+achFamily('deck', 'gwin', ['Beginner\'s Luck', 'Let It Ride'], [1, 10], achFv('gambleWin'), 'wins at Double or Nothing', [null, { crowns: 5 }]);
+achAdd('deck', 'gloss', 'Easy Come, Easy Go', 'Lose at Double or Nothing', { test: () => (state.feats.gambleLoss || 0) > 0 });
+achFamily('deck', 'echo', ['Say That Again', 'Echo Chamber'], [1, 25], achFv('echoes'), 'casino cards repeated by Echo', [null, { spins: 5 }]);
+achFamily('deck', 'finale', ['Curtain Call', 'Standing Ovation'], [1, 20], achFv('finales'), 'rounds finished with Grand Finale in hand', [null, { crowns: 10 }]);
 
 // --- Wheel -----------------------------------------------------------------
 achFamily('wheel', 'wspin', ['First Turn', 'Round and Round', 'Dizzy', 'Wheel Wizard'], [1, 50, 500, 5000], () => state.stats.wheelSpins || 0, 'wheel spins', [null, null, { crowns: 10 }, { gold: 3 }]);
@@ -197,6 +217,11 @@ function checkAchievements() {
   featMax('bestTokens', state.tokens);
   featMax('bestGold', state.gold);
   featMax('bestGulls', state.gulls || 1);
+  featMax('bestDeck', deckCount());
+  featMax('mostCut', state.cut.length);
+  featMax('maxCopies', Math.max(0, ...SPECIALS.map((sp) => copiesOf(sp.id))));
+  featMax('riskyHand', riskyInHand());
+  featMax('pennies', inHandN('penny'));
   const day = dayKey(now);
   if (f.lastDay !== day) { f.lastDay = day; f.days = (f.days || 0) + 1; }
   const h = now.getHours();

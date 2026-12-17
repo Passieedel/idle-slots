@@ -142,17 +142,64 @@ t('mechanic', () => {
   g('state.mechanicOff = true'); assert.equal(g('tickMechanic(4)'), 0); g('state.mechanicOff = false');
 });
 t('deck building', () => {
-  g('state.deck = null; state.deckSeen = []; state.specOff = {}; state.chipShop = {}; state.vault = {}; state.stats.cashouts = 60; state.stats.smelts = 0');
-  g('syncDeck()'); assert.equal(g('state.deck.length'), g('deckSlots()'), 'deck fills up to its slots');
-  assert.equal(g('deckSlots()'), 3);
-  const out = g('SPECIALS.find((sp) => specUnlocked(sp) && !inDeck(sp.id)).id');
-  assert.ok(!g(`toggleDeck("${out}")`), 'full deck refuses a card');
-  const first = g('state.deck[0]'); assert.ok(g(`toggleDeck("${first}")`)); assert.ok(g(`toggleDeck("${out}")`));
-  assert.ok(g(`deckIds().includes(specId("${out}"))`) && !g(`deckIds().includes(specId("${first}"))`));
-  g('state.chipShop.sleeves = 1'); assert.equal(g('deckSlots()'), 4);
+  g('state.deck = null; state.deckSeen = []; state.specOff = {}; state.chipShop = {}; state.vault = {}; state.cut = []; state.hand = []; state.stats.cashouts = 60; state.stats.smelts = 0');
+  g('syncDeck()');
+  assert.equal(g('state.deck.length'), g('SPECIALS.filter((sp) => specUnlocked(sp) && !sp.risky).length'), 'every unlocked card that is not mixed joins the deck');
+  assert.ok(!g('state.deck.some((id) => specById(id).risky)'), 'mixed cards never join by themselves');
+  assert.equal(g('deckMin()'), 52); assert.equal(g('deckCount()'), 52 + g('state.deck.length'));
+  // copies: up to copyCap(), each copy is its own card in the deck
+  const id = g('state.deck[0]');
+  assert.ok(g(`addCard("${id}")`) && g(`addCard("${id}")`)); assert.equal(g(`copiesOf("${id}")`), 3);
+  assert.ok(!g(`addCard("${id}")`), 'copy cap'); g('state.chipShop.sleeves = 1'); assert.ok(g(`addCard("${id}")`));
+  assert.equal(g(`deckIds().filter((c) => isSpec(c) && specOf(c).id === "${id}").length`), 4);
+  // number cards come out freely while the deck stays at 52 or more
+  g('state.deck = state.deck.slice(0, 5)'); assert.equal(g('deckCount()'), 57);
+  assert.equal(g('cutWhere((c) => cardRank(c) <= 5)'), 5, 'only 5 fit before the minimum'); assert.equal(g('deckCount()'), 52);
+  assert.ok(!g('toggleCut(51)'), 'the deck never drops below 52'); assert.ok(!g(`removeCard("${g('state.deck[0]')}")`));
+  assert.ok(g('toggleCut(state.cut[0])'), 'a cut card goes back in'); assert.ok(g(`removeCard("${g('state.deck[0]')}")`));
+  g('state.vault.scissors = 2'); assert.equal(g('deckMin()'), 44); assert.ok(g('toggleCut(51)'));
+  // a deck that shrank below its minimum (scissors gone) gets number cards back
+  g('state.vault.scissors = 0; syncDeck()'); assert.ok(g('deckCount() >= 52'));
+  g('uncutAll()'); assert.equal(g('state.cut.length'), 0);
+  // the deck can grow without limit
+  g('for (const sp of SPECIALS.filter(specUnlocked)) addCard(sp.id)'); assert.ok(g('deckCount()') > 60);
   g('state.stats.smelts = 1'); const fresh = g('syncDeck().map((x) => x.id)'); assert.ok(fresh.includes('key'), 'new unlocks are reported');
-  assert.ok(g('state.deck.length <= deckSlots()'));
-  assert.ok(!g('toggleDeck("heirloom")'), 'locked cards cannot be added');
+  assert.ok(g('inDeck("key")'));
+  assert.ok(!g('addCard("heirloom")'), 'locked cards cannot be added');
+  // old saves from the slot deck: unlocked cards that had no room join
+  g('state.deck = ["croupier"]; state.deckV = undefined; syncDeck()'); assert.ok(g('inDeck("chip") && inDeck("croupier") && state.deckV === 2'));
+  // challenge helpers unlock when the challenge is first played
+  g('state.challenges = {}'); assert.ok(!g('specUnlocked(specById("plain"))')); g('state.challenges.bare = { best: 0, done: false }'); assert.ok(g('specUnlocked(specById("plain"))'));
+  assert.ok(g('specUnlockText(specById("solo"))').includes('One-Armed Bandit')); delete g('state.challenges').bare;
+});
+t('mixed and helper cards', () => {
+  g('state = newState(); buildPocketMap(); state.stats.cashouts = 1; state.rows = [{ reels: [10, 10, 10], gold: [0, 0, 0] }, { reels: [10, 10, 10], gold: [0, 0, 0] }]');
+  const base = g('globalMult()');
+  g('state.hand = [specId("overtime")]'); assert.ok(Math.abs(g('globalMult()') / base - 2) < 1e-9);
+  const i0 = g('(state.hand = [], spinInterval())'); g('state.hand = [specId("overtime")]'); assert.ok(g('spinInterval()') > i0);
+  g('state.hand = [specId("penny"), specId("penny", 1), specId("penny", 2)]'); assert.equal(g('inHandN("penny")'), 3);
+  assert.ok(Math.abs(g('globalMult()') / base - 1.45) < 1e-9, 'Lucky Penny stacks per copy');
+  g('state.hand = [12, 25, 38, 51, 0]'); const pm = g('pokerMult()'); g('state.hand.push(specId("mirror"))'); assert.equal(g('pokerMult()'), pm * pm); assert.equal(g('suitSum(0)'), 0);
+  g('state.hand = [0, 1, specId("lowball")]'); assert.equal(g('suitSum(0)'), 20, '2 and 3 count as 10');
+  g('state.hand = [specId("purist")]'); assert.equal(g('wildChance()'), 0);
+  g('state.hand = [specId("spoke")]; state.wheelSpins = 0; tickWheel(1000)'); assert.equal(g('state.wheelSpins'), 0);
+  // Plain Spin turns Bare Cabinet (no combos) into ×4
+  g('state.challenge = "bare"; state.hand = []; Math.random = () => 0.3'); const w0 = g('resolveSpin(false, 1).total');
+  g('state.hand = [specId("plain")]'); const w1 = g('resolveSpin(false, 1).total'); g('state.challenge = null');
+  assert.ok(Math.abs(w1 / w0 - 4) < 1e-6, `plain spin ×4 (${w1 / w0})`);
+  g('state.hand = [specId("solo")]'); const r = g('resolveSpin(false, 1)'); assert.equal(r.lines[1].win, 0, 'Solo Act: only payline 1 pays');
+  g('state.hand = []'); const lc = g('levelCost(0, 0, 1)'); g('state.hand = [specId("coupon")]'); assert.ok(Math.abs(g('levelCost(0, 0, 1)') / lc - 0.25) < 1e-9);
+  // Cursed Idol and Hex Ward change the jinx count
+  g('state.hand = []; state.rounds = 3; state.chipShop = {}; state.deck = []'); assert.equal(g('jinxInDeck()'), 4);
+  g('state.deck = ["idol"]; state.stats.smelts = 2'); assert.equal(g('jinxInDeck()'), 10);
+  g('state.deck = ["ward"]; state.stats.jinxBurned = 20'); assert.equal(g('jinxInDeck()'), 2);
+  // Echo repeats the last on-draw card
+  g('state.tokens = 0; state.lastSpec = "jar"; onSpecialDraw("echo")'); assert.equal(g('state.tokens'), 10);
+  // Hourglass: a shard per 10 minutes in hand
+  g('state.hand = [specId("hourglass")]; state.shards = 0; state.glassSec = 0; for (let i = 0; i < 120; i++) tickHand(5)'); assert.equal(g('state.shards'), 1);
+  assert.ok(g('SPECIALS.filter((sp) => sp.helps).every((sp) => CHALLENGES.some((t) => t.id === sp.helps))'));
+  assert.equal(new Set(g('SPECIALS.map((sp) => sp.id)')).size, g('SPECIALS.length'), 'card ids are unique');
+  assert.equal(new Set(g('ACHIEVEMENTS.map((a) => a.id)')).size, g('ACHIEVEMENTS.length'), 'achievement ids are unique');
 });
 t('new card effects', () => {
   g('state.hand = []; state.chipBonus = 0; state.tokens = 0');
@@ -214,9 +261,6 @@ t('test pass fixes (Dec 12)', () => {
   // taking the last undrawn casino card out of the deck still ends the round
   fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); addMeterRaw(cardNeed()*2)');
   assert.equal(g('state.rounds'), 1); assert.ok(g('state.hand.length') >= 1, 'drawing goes on in round 2');
-  // a casino card taken out of the deck keeps its slot until the round ends
-  fresh(); g('state.stats.cashouts = 6; state.stats.jackpots = 5; syncDeck(); state.hand = state.deck.map(specId); toggleDeck("croupier")');
-  assert.equal(g('toggleDeck("pitboss")'), false);
   // starting a challenge pays frames like a cash-out
   fresh(); g('state.stats.cashouts = 1; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
   assert.equal(g('state.frames'), 2);
