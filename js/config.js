@@ -298,25 +298,25 @@ const ROOST_SHOP = [
 const PATHS = [
   { open: 1, opts: [
     { id: 'p1a', name: 'Counting House', desc: 'All income ×2',             fx: { income: 2 } },
-    { id: 'p1b', name: 'Card Table',     desc: 'Card meter fills ×1.5 faster', fx: { meter: 1.5 } },
-    { id: 'p1c', name: 'Horseshoe',      desc: '+5 luck on every payline',  fx: { luck: 5 } } ] },
+    { id: 'p1b', name: 'Card Table',     desc: 'Card meter fills ×2 faster', fx: { meter: 2 } },
+    { id: 'p1c', name: 'Horseshoe',      desc: '+12 luck on every payline', fx: { luck: 12 } } ] },
   { open: 3, opts: [
     { id: 'p2a', name: 'Chip Mould',     desc: 'Chips on cash-out ×1.3',    fx: { chips: 1.3 } },
-    { id: 'p2b', name: 'Greased Spindle', desc: 'The machine spins 15% faster', fx: { speed: 0.85 } },
-    { id: 'p2c', name: 'Night Ledger',   desc: 'All income ×1.5 and card meter ×1.2', fx: { income: 1.5, meter: 1.2 } } ] },
+    { id: 'p2b', name: 'Greased Spindle', desc: 'The machine spins 30% faster', fx: { speed: 0.7 } },
+    { id: 'p2c', name: 'Night Ledger',   desc: 'All income ×1.75 and card meter ×1.5', fx: { income: 1.75, meter: 1.5 } } ] },
   { open: 5, opts: [
     { id: 'p3a', name: 'Quick Hands',    desc: 'Chips ×1.6 on cash-outs within 5 minutes', fx: { quick: 1.6 } },
-    { id: 'p3b', name: 'Slow Burn',      desc: 'Income +3% for every minute of the run, up to ×4', fx: { slow: 0.03 } },
-    { id: 'p3c', name: 'Even Keel',      desc: 'All income ×1.75',          fx: { income: 1.75 } } ] },
+    { id: 'p3b', name: 'Slow Burn',      desc: 'Income +10% for every minute of the run, up to ×6', fx: { slow: 0.1 } },
+    { id: 'p3c', name: 'Even Keel',      desc: 'All income ×2.5',           fx: { income: 2.5 } } ] },
   { open: 8, opts: [
     { id: 'p4a', name: 'Mint',           desc: 'Chips on cash-out ×1.5',    fx: { chips: 1.5 } },
     { id: 'p4b', name: 'Engine Room',    desc: 'All income ×4',             fx: { income: 4 } },
-    { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×2 faster', fx: { meter: 2 } } ] },
+    { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×3 faster', fx: { meter: 3 } } ] },
 ];
 
 // Breaking the bank: the 4th reset, above smelting. Opens once one run has earned BANK.need coins.
 // Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank shop (kept forever).
-const BANK = { need: 1e40, digits: 5 }; // +1 note per 5 extra digits earned in the run
+const BANK = { need: 1e36, digits: 2 }; // +1 note per 2 extra digits earned in the run
 const BANK_SHOP = [
   { id: 'bigmoney', name: 'Big Money',     desc: 'All income ×10 per level',                 cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
   { id: 'notepress',name: 'Note Press',    desc: 'Chips from cash-outs ×3 per level',        cost: (l) => Math.ceil(1 * Math.pow(3, l)) },

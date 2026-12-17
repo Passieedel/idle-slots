@@ -1,10 +1,12 @@
 // Balance sim: plays the real rules from js/config.js + js/core.js on a virtual clock.
-// Run: node tools/balance-sim.js [hours=14] [seed=1] [ach=1]   (ach=0 leaves achievement rewards out, to compare)
+// Run: node tools/balance-sim.js [hours=14] [seed=1] [ach=1] [path=0]   (ach=0 leaves achievement rewards out, to compare;
+//   path = which Foundry Path option to take on every tier: 0, 1 or 2)
+// Also plays the late systems: Gull Roost (shards on the cheapest roost upgrade), Foundry Paths, Break the Bank (Bank Notes cheapest first).
 // Player model: active player. Buys the cheapest coin upgrade every second, gilds, picks the best card,
 // spins the wheel, cashes out once the cash-out buys the next rung, or chips per minute stop rising, then buys the next ladder rung
 // if affordable, else chip-shop upgrades cheapest first (keeping savings for a rung that is close). Smelts when it can.
 const fs = require('fs'), vm = require('vm'), path = require('path');
-const hours = +process.argv[2] || 14, seed = +process.argv[3] || 1, withAch = process.argv[4] !== '0';
+const hours = +process.argv[2] || 14, seed = +process.argv[3] || 1, withAch = process.argv[4] !== '0', pathPick = +process.argv[5] || 0;
 let now = Date.UTC(2026, 0, 6, 12); // a Tuesday, no weekend events
 class VDate extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } }
 let s = seed; const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -48,6 +50,17 @@ function spendGold() {
   }
 }
 
+function spendShop(items, key, cur) {
+  for (;;) {
+    const opts = g(`${items}.filter((i) => !(i.max && lvl(state.${key}, i.id) >= i.max)).map((i) => [i.id, i.cost(lvl(state.${key}, i.id))])`).sort((a, b) => a[1] - b[1]);
+    if (!opts.length || opts[0][1] > S()[cur]) break;
+    g(`buyShop('${key}', ${items}, '${cur}', '${opts[0][0]}')`);
+  }
+}
+function pickPaths() {
+  g('PATHS').forEach((t, i) => { if (g(`pathTierOpen(${i}) && !pathTierPick(${i})`)) { g(`pickPath('${t.opts[pathPick].id}')`); ev(`path ${i + 1}: ${t.opts[pathPick].name}`); } });
+}
+let roostAt = -1, bankAt = -1;
 for (let sec = 0; sec < hours * 3600; sec++) {
   now += 1000;
   const st = S();
@@ -58,7 +71,12 @@ for (let sec = 0; sec < hours * 3600; sec++) {
     while (spinAcc >= 1) { spinAcc--; g(`resolveSpin(false, ${k})`); if (rnd() < respin) g('resolveSpin(false, 1)'); }
   } else { g('resolveSpin(true, 1); resolveSpin(true, 1)'); } // lever: 2 pulls a second
   let free = 0; while (st.freeSpins > 0 && free++ < 2) g('resolveSpin(false, 1)');
-  g('tickWheel(1); state.money += interestPerSec();');
+  g('tickWheel(1); tickGulls(1); state.money += interestPerSec();');
+  if (sec % 60 === 15) {
+    if (g('roostOpen()')) { if (roostAt < 0) { roostAt = T(); ev('Gull Roost opens'); } spendShop('ROOST_SHOP', 'roost', 'shards'); }
+    pickPaths();
+    if (g('bankOpen()') && bankAt < 0) { bankAt = T(); ev('Break the Bank shown (5 smelts)'); }
+  }
   g('buyCheapest(200); if (gildReady()) gildAll();');
   if (st.offer) g('chooseCard(state.offer.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)))');
   if (st.wheelSpins > 0 && sec % 10 === 0) g('spinWheel()');
@@ -80,11 +98,18 @@ for (let sec = 0; sec < hours * 3600; sec++) {
         const b = spendChips();
         cashouts.push({ t: T(), min: rm, chips: f, E, L, buys: b.n, spent: b.spent, left: S().chips, shop: Object.values(S().chipShop).reduce((a, x) => a + x, 0) });
         minuteMark = 0; lastRate = 0; rateDrops = 0;
-        if (g('canSmelt()')) { const r = g('smelt()'); ev(`SMELT ${S().stats.smelts}: ${r.gold} gold`); spendGold(); spendChips(); }
+        if (g('canSmelt()')) { const r = g('smelt()'); ev(`SMELT ${S().stats.smelts}: ${r.gold} gold`); spendGold(); spendChips(); pickPaths(); }
         continue;
       }
     }
     lastRate = rate;
+  }
+  // Break the Bank as soon as a run can (the player model takes the first chance)
+  if (sec % 60 === 45 && g('canBreak()')) {
+    const E = S().earned, r = g('breakBank()');
+    ev(`BREAK ${S().stats.breaks}: +${r.notes} notes (run earned ${E.toExponential(2)})`);
+    spendShop('BANK_SHOP', 'bank', 'notes'); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
+    continue;
   }
 }
 
@@ -100,4 +125,6 @@ const first5 = cashouts.slice(0, 5);
 console.log(`first 5 cash-outs: chip-shop levels bought ${first5.map((c) => c.buys).join(', ')}`);
 console.log(`avg chip-shop levels bought per cash-out: ${(sum(cashouts.map((c) => c.buys)) / cashouts.length).toFixed(1)}`);
 console.log('chip shop now: ' + JSON.stringify(st.chipShop));
+console.log(`late systems: gulls ${st.gulls.toExponential(2)} (roost ${JSON.stringify(st.roost)}, income x${g('gullMult()').toFixed(2)}), paths ${JSON.stringify(st.paths)}, breaks ${st.stats.breaks || 0}, notes left ${st.notes}, bank ${JSON.stringify(st.bank)}, best run earned so far ${Math.max(...cashouts.map((c) => c.E)).toExponential(2)}`);
+console.log('income factors: ' + g('incomeFactors()').map(([k, v]) => `${k} x${v.toFixed(2)}`).join(', '));
 if (withAch) console.log(`achievements ${g('achCount()')}/${g('ACHIEVEMENTS.length')}, crowns ${st.crowns}, shards ${st.shards}, gold in vault ${JSON.stringify(st.vault)}`);

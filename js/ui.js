@@ -962,7 +962,7 @@ function renderSmelter() {
   }
   if (bankOpen()) {
     const can = canBreak(), digits = Math.log10(Math.max(1, state.earned || 0));
-    html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(BANK.need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes. You keep the chip ladder, gems, mastery, the roost upgrades, foundry milestones and everything else. You get Bank Notes: 1, plus 1 for every ${BANK.digits} digits past the line.</p>
+    html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(BANK.need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You keep the chip ladder, gems, mastery, the roost upgrades, foundry milestones and everything else. You get Bank Notes: 1, plus 1 for every ${BANK.digits} digits past the line.</p>
       <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(BANK.need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(BANK.need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
       <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
     html += `<h3>Bank <small class="muted">bought with Bank Notes, kept forever · you have ${fmt(state.notes)}</small></h3>${shopHtml(BANK_SHOP, 'bank', 'notes', 'notes')}`;

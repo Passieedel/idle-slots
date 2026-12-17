@@ -349,13 +349,15 @@ t('foundry paths', () => {
   assert.ok(g('pickPath("p1a")')); assert.ok(Math.abs(g('globalMult()') / m - 2) < 1e-9, 'income x2');
   assert.ok(!g('pickPath("p1b")'), 'one per tier'); assert.ok(!g('pickPath("p2a")'), 'tier 2 opens at 3 smelts');
   g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.paths.length'), 0, 'choose again after a smelt');
-  g('state.stats.smelts = 5; pickPath("p3b"); state.runStart = Date.now() - 200 * 60e3'); assert.equal(g('pathFx("slow")'), 4, 'Slow Burn caps at x4');
+  g('state.stats.smelts = 5; pickPath("p3b"); state.runStart = Date.now() - 200 * 60e3'); assert.equal(g('pathFx("slow")'), 6, 'Slow Burn caps at x6');
 });
 t('break the bank', () => {
   g('state = newState(); syncDeck(); state.stats.smelts = 6; state.gold = 500; state.vault = { golden: 3 }; state.stakes = 2; state.ladder = 4');
-  g('state.earned = 1e39'); assert.ok(!g('breakBank()'));
-  g('state.earned = 1e51'); assert.equal(g('notesFor()'), 3);
+  g('state.earned = 1e35'); assert.ok(!g('breakBank()'));
+  g('state.earned = 1e41'); assert.equal(g('notesFor()'), 3);
+  const need0 = g('smeltNeed()');
   const r = g('breakBank()'); assert.equal(r.notes, 3);
+  assert.ok(g('smeltNeed()') < need0 / 1000, 'smelt price starts over after a break');
   assert.ok(g('state.gold === 0 && Object.keys(state.vault).length === 0 && state.stakes === 0'), 'gold, vault and stakes reset');
   assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
   const m = g('globalMult()'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "bigmoney")')); assert.ok(Math.abs(g('globalMult()') / m - 10) < 1e-9);
