@@ -110,7 +110,14 @@ const INK = {
   '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more',
 };
 const inkSvg = (id, cls = '') => `<svg class="ink ${cls}" viewBox="0 0 32 32" aria-hidden="true"><use href="#${id}"/></svg>`;
-const EMOJI_RE = /(?:\p{Extended_Pictographic}|[☰])️?(?:‍\p{Extended_Pictographic}️?)*/gu;
+// Older Android WebViews (before Chrome 74) don't know \p{Extended_Pictographic}: there a plain range list stands in
+const EMOJI_RE = (() => {
+  try { return new RegExp('(?:\\p{Extended_Pictographic}|[☰])\\uFE0F?(?:\\u200D\\p{Extended_Pictographic}\\uFE0F?)*', 'gu'); }
+  catch (e) {
+    const one = '(?:[\\u2190-\\u21FF\\u2300-\\u23FF\\u2600-\\u27BF\\u2B00-\\u2BFF]|[\\uD83C-\\uD83E][\\uDC00-\\uDFFF])';
+    return new RegExp(one + '\\uFE0F?(?:\\u200D' + one + '\\uFE0F?)*', 'g');
+  }
+})();
 const TYPO = new Set(['★', '✓', '✦', '♥', '♦', '♣', '♠', '©', '®', '™', '↔', '↕']);
 // Swap emoji for ink icons, only in text (never inside tags or attributes)
 function ink(html) {
@@ -283,7 +290,7 @@ function musicStart() {
     if (audioCtx.state === 'suspended') audioCtx.resume();
     music.out = audioCtx.createGain();
     music.out.gain.value = 0.0001;
-    music.out.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.6 * (settings.musicVolume ?? 0.35)), audioCtx.currentTime + 1.5);
+    music.out.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.6 * (settings.musicVolume == null ? 0.35 : settings.musicVolume)), audioCtx.currentTime + 1.5);
     music.out.connect(audioCtx.destination);
     music.next = 0; music.step = 0;
     music.timer = setInterval(musicTick, 100);

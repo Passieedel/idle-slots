@@ -1,10 +1,10 @@
 // Balance sim: plays the real rules from js/config.js + js/core.js on a virtual clock.
-// Run: node tools/balance-sim.js [hours=14] [seed=1]
+// Run: node tools/balance-sim.js [hours=14] [seed=1] [ach=1]   (ach=0 leaves achievement rewards out, to compare)
 // Player model: active player. Buys the cheapest coin upgrade every second, gilds, picks the best card,
 // spins the wheel, cashes out once the cash-out buys the next rung, or chips per minute stop rising, then buys the next ladder rung
 // if affordable, else chip-shop upgrades cheapest first (keeping savings for a rung that is close). Smelts when it can.
 const fs = require('fs'), vm = require('vm'), path = require('path');
-const hours = +process.argv[2] || 14, seed = +process.argv[3] || 1;
+const hours = +process.argv[2] || 14, seed = +process.argv[3] || 1, withAch = process.argv[4] !== '0';
 let now = Date.UTC(2026, 0, 6, 12); // a Tuesday, no weekend events
 class VDate extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } }
 let s = seed; const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -12,7 +12,7 @@ const M = Object.create(Math); M.random = rnd;
 const store = {};
 const ctx = { console, Math: M, Date: VDate, JSON, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: () => {} }, scheduleSpin: () => {}, btoa: () => '', atob: () => '', encodeURIComponent, decodeURIComponent, unescape, escape };
 vm.createContext(ctx);
-const src = ['config', 'core', 'story'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')
+const src = ['config', 'core', 'story'].concat(withAch ? ['achievements'] : []).map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')
   + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);
@@ -62,6 +62,7 @@ for (let sec = 0; sec < hours * 3600; sec++) {
   g('buyCheapest(200); if (gildReady()) gildAll();');
   if (st.offer) g('chooseCard(state.offer.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)))');
   if (st.wheelSpins > 0 && sec % 10 === 0) g('spinWheel()');
+  if (withAch && sec % 60 === 30) { const got = g('checkAchievements().length'); if (got && g('state.gold') > 0) spendGold(); }
   // cash-out decision, once a minute
   const rm = g('runMinutes()');
   if (rm >= minuteMark + 1) {
@@ -99,3 +100,4 @@ const first5 = cashouts.slice(0, 5);
 console.log(`first 5 cash-outs: chip-shop levels bought ${first5.map((c) => c.buys).join(', ')}`);
 console.log(`avg chip-shop levels bought per cash-out: ${(sum(cashouts.map((c) => c.buys)) / cashouts.length).toFixed(1)}`);
 console.log('chip shop now: ' + JSON.stringify(st.chipShop));
+if (withAch) console.log(`achievements ${g('achCount()')}/${g('ACHIEVEMENTS.length')}, crowns ${st.crowns}, shards ${st.shards}, gold in vault ${JSON.stringify(st.vault)}`);

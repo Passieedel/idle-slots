@@ -67,7 +67,7 @@ const CONFIG = {
   cashoutMinLevels: 200,
   // Chips come only from income, never from time: they grow with the number of digits of the coins this run earned
   // (spins, wheel, cards, offline). chips = chipScale × digits^chipPower: 1e8 coins ≈ 40 chips, 1e12 ≈ 250, 1e16 ≈ 900.
-  // A cash-out opens once this run out-earned your previous run (and has 200 levels), so every run goes a bit deeper.
+  // A cash-out opens at 200 levels once the run is worth at least 1 chip (Pascal, Dec 17: no beat-your-last-run rule).
   chipScale: 0.0035,
   chipPower: 4.5,
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
@@ -114,6 +114,8 @@ const SKINS = [
   { id: 'neon',    name: 'Plum Press',   cost: 100, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
   { id: 'royal',   name: 'Ink Blue',     cost: 100, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
   { id: 'gold',    name: 'Newsprint',    cost: 200, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
+  // Not for sale: earned by getting every achievement
+  { id: 'gull',    name: 'Gilded Gull',  cost: 0, earned: true, c1: '#e0a412', c2: '#a8760a', trim: '#211c16' },
 ];
 
 // Challenges modify a few costs

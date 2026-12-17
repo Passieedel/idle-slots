@@ -80,7 +80,7 @@ const Native = (() => {
     setup();
     try { await restore(); } catch (e) { /* play on with what we have */ }
     loader.progress(0.2);
-    try { await loadScripts(['js/ads.js', 'js/core.js', 'js/story.js', 'js/ui.js']); } finally { loader.ready(); }
+    try { await loadScripts(['js/ads.js', 'js/core.js', 'js/story.js', 'js/achievements.js', 'js/ui.js']); } finally { loader.ready(); }
     if (typeof Ads !== 'undefined') setTimeout(() => Ads.init(), 1200);
   }
 
