@@ -487,6 +487,7 @@ function incomeFactors() {
     ['Golden Goose', inHand('goose') ? 1.75 : 1],
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
+    ['Achievement rows', typeof achRowTotal === 'function' ? 1 + ACH_ROW.bonus * achRowTotal() : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }

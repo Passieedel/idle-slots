@@ -209,4 +209,8 @@ function checkAchievements() {
   if (got.length) hook('achievement', got);
   return got;
 }
+// Achievement rows: every 10 achievements earned within one category add +1% income, kept forever
+const ACH_ROW = { size: 10, bonus: 0.01 };
+const achRows = (cat) => Math.floor(ACHIEVEMENTS.filter((a) => a.cat === cat && state.ach[a.id]).length / ACH_ROW.size);
+const achRowTotal = () => ACH_CATS.filter((c) => c.id !== 'goal').reduce((n, c) => n + achRows(c.id), 0);
 const achCount = () => ACHIEVEMENTS.filter((a) => state.ach[a.id]).length;

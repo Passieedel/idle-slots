@@ -1115,9 +1115,10 @@ function renderAchievements() {
     const list = ACHIEVEMENTS.filter((a) => a.cat === c.id);
     return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
   });
-  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them.</p>
-    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
-    <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}</button>`).join('')}</div>`;
+  const rows = achRowTotal();
+  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them. Every ${ACH_ROW.size} you earn within one category is a full row: +${Math.round(ACH_ROW.bonus * 100)}% income, for good.</p>
+    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned · ${rows} full row${rows === 1 ? '' : 's'}: income +${Math.round(rows * ACH_ROW.bonus * 100)}%${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
+    <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}${c.id !== 'goal' && c.n >= ACH_ROW.size ? ` <b>+${Math.floor(c.n / ACH_ROW.size)}%</b>` : ''}</button>`).join('')}</div>`;
   const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
     .map((a, i) => ({ a, i, got: !!state.ach[a.id] }))
     .sort((x, y) => (y.got - x.got) || x.i - y.i);

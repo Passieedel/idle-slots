@@ -287,4 +287,12 @@ t('earned helpers', () => {
   assert.equal(g('tickAuto().burned'), 2); assert.equal(g('jinxInHand()'), 0);
   g('state.auto.burn = false; state.hand = [JINX]'); assert.ok(!g('tickAuto().burned'), 'can be switched off');
 });
+t('achievement rows', () => {
+  g('state = newState(); syncDeck(); state.ach = {}');
+  assert.equal(g('achRowTotal()'), 0);
+  g('ACHIEVEMENTS.filter((a) => a.cat === "machine").slice(0, 10).forEach((a) => { state.ach[a.id] = 1; })');
+  g('ACHIEVEMENTS.filter((a) => a.cat === "coins").slice(0, 9).forEach((a) => { state.ach[a.id] = 1; })');
+  assert.equal(g('achRowTotal()'), 1, '10 in one category = 1 row; 9 is not');
+  assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievement rows" && Math.abs(v - 1.01) < 1e-9)'));
+});
 console.log(n, 'checks passed');
