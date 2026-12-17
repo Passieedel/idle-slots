@@ -42,6 +42,9 @@ achFamily('machine', 'free', ['On the House', 'Free Lunch', 'Bonus Round Regular
 achAdd('machine', 'scat5', 'Ticket Storm', 'Five scatters in one spin', { test: achFlag('scat5'), reward: { crowns: 10 } });
 achAdd('machine', 'skin', 'New Paint', 'Give the machine a new colour', { test: () => state.skins.length > 1 });
 achAdd('machine', 'skins', 'Full Wardrobe', 'Buy every machine colour', { test: () => SKINS.every((k) => k.earned || state.skins.includes(k.id)) });
+achAdd('machine', 'symset', 'Fresh Prints', 'Put new symbols on the reels', { test: () => (state.symSets || []).length > 1 });
+achAdd('machine', 'symsets', 'Print Shop', 'Own every reel symbol set', { test: () => SYMBOL_SETS.every((k) => (state.symSets || []).includes(k.id)) });
+achAdd('machine', 'pack', 'Theme Night', 'Buy a theme pack', { test: () => THEME_PACKS.some((k) => packOwned(k.id)) });
 achAdd('machine', 'mech', 'Hired Help', 'Hire the Mechanic', { test: () => state.ladder >= 2 });
 
 // --- Combos ----------------------------------------------------------------

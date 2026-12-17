@@ -50,7 +50,7 @@ function newState() {
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
-    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -481,6 +481,7 @@ function incomeFactors() {
     ['Album', 1 + albumPer * state.album.length],
     ['Turbo', Date.now() < state.turboUntil ? turboMult() : 1],
     ['Ad Boost', boostNow()],
+    ['Lucky Charm', 1 + 0.1 * lvl(state.crownUps, 'charm')],
     ['Challenge', inC('house') ? 0.01 : 1],
     ['Gem traits', 1 + traitSum('coin')],
     ['Trophies', 1 + trophyBoost('income')],
@@ -590,7 +591,7 @@ function tickGulls(dt) {
 // Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
 const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
-const meterMult = () => (1 + chTimeTotal()) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
+const meterMult = () => (1 + chTimeTotal()) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
@@ -993,7 +994,7 @@ function bestGemTier() {
 // Prize wheel
 // ---------------------------------------------------------------------------
 const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1);
-const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray');
+const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray') + 3 * lvl(state.crownUps, 'tray');
 const wheelOpen = () => !inC('closed') && (state.rows.length >= 2 || state.stats.cashouts > 0);
 function tickWheel(dt) {
   if (!wheelOpen()) return;
@@ -1143,6 +1144,8 @@ function load(raw) {
     const s = Object.assign(base, data);
     s.stats = Object.assign(newState().stats, data.stats);
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
+    if (!Array.isArray(s.symSets)) s.symSets = ['fruit'];
+    if (!SYMBOL_SETS.some((x) => x.id === s.symSet)) s.symSet = 'fruit';
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
     if (!Array.isArray(s.paths)) s.paths = [];
@@ -1176,7 +1179,7 @@ function applyOffline() {
   // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
   const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - state.lastSeen) / 1000));
   const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
-  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll();
+  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat'));
   earn(earned);
   // Whole-away earnings an ad can double (once, see doubleOffline)
   state.offlinePending = secs >= CONFIG.offlineAd.minSecs ? earned : 0;
@@ -1240,7 +1243,8 @@ function adsLeft() {
   if (state.ads.day !== dayKey()) return CONFIG.adsPerDay;
   return Math.max(0, CONFIG.adsPerDay - state.ads.n);
 }
-const adWait = () => Math.max(0, CONFIG.adCooldown - (Date.now() - state.ads.last) / 1000);
+const adCooldown = () => Math.max(0, CONFIG.adCooldown - 30 * lvl(state.crownUps, 'reload'));
+const adWait = () => Math.max(0, adCooldown() - (Date.now() - state.ads.last) / 1000);
 const adReady = () => adsLeft() > 0 && adWait() <= 0;
 // Called after the ad finished playing. Returns the random amount of crowns.
 function rewardAd() {
@@ -1262,7 +1266,8 @@ function adUses() {
 const boostLeft = () => Math.max(0, ((state.boostUntil || 0) - Date.now()) / 1000);
 const boostAdsLeft = () => Math.max(0, CONFIG.adBoost.perDay - adUses().boost);
 // Ready when an ad adds the full hour (never a wasted ad) and today's boost ads aren't used up
-const boostReady = () => boostAdsLeft() > 0 && boostLeft() + CONFIG.adBoost.secs <= CONFIG.adBoost.maxSecs;
+const boostMax = () => CONFIG.adBoost.maxSecs + 3600 * lvl(state.crownUps, 'battery');
+const boostReady = () => boostAdsLeft() > 0 && boostLeft() + CONFIG.adBoost.secs <= boostMax();
 function addBoost() {
   if (!boostReady()) return 0;
   adUses().boost++;
@@ -1282,7 +1287,7 @@ function doubleOffline() {
 }
 function timeWarp(secs) {
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
-  const v = spins * multiK() * medianRoll();
+  const v = spins * multiK() * medianRoll() * (1 + 0.25 * lvl(state.crownUps, 'warp'));
   earn(v);
   tickWheel(secs);
   return `+${fmt(v)} coins`;
@@ -1294,6 +1299,36 @@ function useCrownItem(id) {
   return it.use();
 }
 function buyCrownUpgrade(id) { return buyShop('crownUps', CROWN_UPGRADES, 'crowns', id); }
+const crownFuse = () => 15 * lvl(state.crownUps, 'fuse'); // extra minutes on a shop Turbo
+// Reel symbol sets (looks only): buy once, then switch freely
+function buySymbolSet(id) {
+  const set = SYMBOL_SETS.find((x) => x.id === id);
+  if (!set) return false;
+  if (!state.symSets.includes(id)) { if (state.crowns < set.cost) return false; state.crowns -= set.cost; state.symSets.push(id); }
+  state.symSet = id;
+  return true;
+}
+// Theme pack price: the parts you don't own yet, with the pack discount
+function packCost(id) {
+  const pk = THEME_PACKS.find((x) => x.id === id);
+  if (!pk) return 0;
+  const sk = SKINS.find((x) => x.id === pk.skin), set = SYMBOL_SETS.find((x) => x.id === pk.set);
+  const full = (state.skins.includes(sk.id) ? 0 : sk.cost) + (state.symSets.includes(set.id) ? 0 : set.cost);
+  return Math.ceil(full * PACK_DISCOUNT / 5) * 5;
+}
+const packOwned = (id) => { const pk = THEME_PACKS.find((x) => x.id === id); return !!pk && state.skins.includes(pk.skin) && state.symSets.includes(pk.set); };
+// Buys what's missing of a pack and puts both parts on
+function buyPack(id) {
+  const pk = THEME_PACKS.find((x) => x.id === id);
+  if (!pk) return false;
+  const cost = packCost(id);
+  if (state.crowns < cost) return false;
+  state.crowns -= cost;
+  if (!state.skins.includes(pk.skin)) state.skins.push(pk.skin);
+  if (!state.symSets.includes(pk.set)) state.symSets.push(pk.set);
+  state.skin = pk.skin; state.symSet = pk.set;
+  return true;
+}
 function buySkin(id) {
   const sk = SKINS.find((x) => x.id === id);
   if (!sk) return false;
