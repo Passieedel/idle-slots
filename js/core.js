@@ -39,9 +39,10 @@ function newState() {
     turboUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
     challenge: null, challenges: {},
-    stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
+    stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
+    notes: 0, bank: {}, // Bank Notes and the Bank shop (from breaking the bank, kept forever)
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
@@ -494,6 +495,7 @@ function incomeFactors() {
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
     ['Gull Roost', gullMult()],
+    ['Big Money', Math.pow(10, lvl(state.bank, 'bigmoney'))],
     ['Foundry Paths', pathFx('income') * pathFx('slow')],
     ['Achievement rows', typeof achRowTotal === 'function' ? 1 + ACH_ROW.bonus * achRowTotal() : 1],
   ];
@@ -536,6 +538,23 @@ function gemMult(r, type) {
   const g = activeGem(r);
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
+}
+// Breaking the bank (4th reset)
+const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
+const canBreak = () => (state.earned || 0) >= BANK.need;
+const notesFor = () => (canBreak() ? 1 + Math.floor((Math.log10(state.earned) - Math.log10(BANK.need)) / BANK.digits) : 0);
+function breakBank() {
+  if (!canBreak()) return null;
+  const notes = notesFor();
+  state.notes += notes;
+  state.stats.breaks = (state.stats.breaks || 0) + 1;
+  const kept = foundryKeep(0);
+  state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
+  if (!kept.frames) { state.framed = {}; state.frames = 0; }
+  state.gold = lvl(state.bank, 'nestegg') ? 10 * Math.pow(5, lvl(state.bank, 'nestegg')) : 0;
+  state.vault = {}; state.stakes = 0; state.paths = []; state.gulls = 1; state.challenge = null;
+  newRun();
+  return { notes };
 }
 // Foundry Paths
 const pathOpts = () => PATHS.reduce((a, t) => a.concat(t.opts), []);
@@ -582,7 +601,7 @@ function chipsOnCashout() {
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
     * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
-    * pathFx('chips') * pathFx('quick'));
+    * pathFx('chips') * pathFx('quick') * Math.pow(3, lvl(state.bank, 'notepress')));
 }
 // Regular's bonus: every daily bonus ever collected adds a permanent +1% chips on cash-out (survives smelts)
 const dailyTotal = () => (state.daily && state.daily.total) || 0;
@@ -861,7 +880,8 @@ function trackChallenge() {
 
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
 const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / smeltNeed())) / Math.log(8))));
-const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts);
+const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts) * Math.pow(0.5, lvl(state.bank, 'hotfurnace'));
+const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * Math.pow(2, lvl(state.bank, 'goldrush'));
 const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
 // What the foundry milestones let you keep (milestones count the smelts done before this one)
 const foundryOn = () => FOUNDRY.filter((m) => state.stats.smelts >= m.n);
@@ -877,7 +897,7 @@ function foundryKeep(melted) {
 }
 function smelt() {
   if (!canSmelt()) return null;
-  const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
+  const gold = smeltGold(), tier = smeltTier();
   const types = Object.keys(GEM_TYPES);
   const g = newGem(types[rand(types.length)], tier);
   state.gems.push(g);
@@ -1122,6 +1142,7 @@ function load(raw) {
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
     if (!Array.isArray(s.paths)) s.paths = [];
+    s.bank = s.bank || {}; s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
     s.roost = s.roost || {}; if (!(s.gulls >= 1)) s.gulls = 1;
     s.auto = Object.assign(newState().auto, data.auto);
     // Saves from before the daily total: count the current streak as collected bonuses

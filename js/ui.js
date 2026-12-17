@@ -909,7 +909,7 @@ function renderChallenges() {
 
 function renderSmelter() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
-  const gold = CONFIG.goldFor(state.chipsThisSmelt), tier = smeltTier();
+  const gold = smeltGold(), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
     chips, the chip shop, framed cards and challenge best scores reset (the chip ladder and challenge rewards stay; foundry milestones below let you keep more). You get gold for the vault and a forged gem (more chips, better gem).</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * state.chipsThisSmelt) / smeltNeed())}%"></i></div>
@@ -939,6 +939,13 @@ function renderSmelter() {
       <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>`;
     html += shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards');
   }
+  if (bankOpen()) {
+    const can = canBreak(), digits = Math.log10(Math.max(1, state.earned || 0));
+    html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(BANK.need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes. You keep the chip ladder, gems, mastery, the roost upgrades, foundry milestones and everything else. You get Bank Notes: 1, plus 1 for every ${BANK.digits} digits past the line.</p>
+      <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(BANK.need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(BANK.need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
+      <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+    html += `<h3>Bank <small class="muted">bought with Bank Notes, kept forever · you have ${fmt(state.notes)}</small></h3>${shopHtml(BANK_SHOP, 'bank', 'notes', 'notes')}`;
+  }
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
@@ -961,6 +968,16 @@ function renderSmelter() {
   });
   wireShop(p, VAULT_SHOP);
   if (roostOpen()) wireShop(p, ROOST_SHOP);
+  if (bankOpen()) wireShop(p, BANK_SHOP);
+  if ($('break')) $('break').addEventListener('click', async () => {
+    if (!canBreak()) return;
+    if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, the vault, High Stakes, Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor())} Bank Note${notesFor() > 1 ? 's' : ''}</b>. The chip ladder, gems, mastery, album, trophies and achievements stay.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
+    const res = breakBank();
+    if (!res) return;
+    sfx('jackpot'); confetti(250); shown = []; machineKey = '';
+    bigWin('BANK BROKEN', `+${fmt(res.notes)} Bank Note${res.notes > 1 ? 's' : ''}`, 0);
+    save(); scheduleSpin(); renderAll();
+  });
   p.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', async () => {
     const o = pathOpts().find((x) => x.id === b.dataset.path);
     if (!o || !(await modal({ title: `Take ${o.name}?`, body: `<p>${esc(o.desc)}. This pick holds until your next smelt.</p>`, ok: 'Take it', cancel: 'Not yet' }))) return;

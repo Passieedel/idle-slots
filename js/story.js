@@ -107,6 +107,8 @@ const GAZETTE = [
   { t: 'Deed to the pier found in a biscuit tin. Biscuits sadly gone.', when: () => state.ladder >= LADDER.length },
   { t: 'Back room at the Gull now open. Dress code: whatever you came in.', when: () => (state.stakes || 0) >= 1 },
   { t: 'Regulars petition for a stool with their name on it. Granted.', when: () => typeof dailyTotal === 'function' && dailyTotal() >= 30 },
+  { t: 'Bank on the high street "temporarily closed". Teller seen weeping into a ledger.', when: () => (state.stats.breaks || 0) >= 1 },
+  { t: 'Sky over the pier briefly darkened by gulls. Umbrella sales soar.', when: () => (state.gulls || 1) >= 1e6 },
   { t: 'Pier lights switched on again. Ships confused but pleased.', when: () => (state.stakes || 0) >= 3 },
   { t: 'Arcade owner reads the Gazette instead of spinning. Gazette flattered.', when: () => (state.feats.gazette || 0) >= 1 },
 ];

@@ -310,6 +310,17 @@ const PATHS = [
     { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×2 faster', fx: { meter: 2 } } ] },
 ];
 
+// Breaking the bank: the 4th reset, above smelting. Opens once one run has earned BANK.need coins.
+// Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank shop (kept forever).
+const BANK = { need: 1e40, digits: 5 }; // +1 note per 5 extra digits earned in the run
+const BANK_SHOP = [
+  { id: 'bigmoney', name: 'Big Money',     desc: 'All income ×10 per level',                 cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
+  { id: 'notepress',name: 'Note Press',    desc: 'Chips from cash-outs ×3 per level',        cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
+  { id: 'goldrush', name: 'Gold Rush',     desc: 'Gold from smelts ×2 per level',             cost: (l) => Math.ceil(2 * Math.pow(3, l)) },
+  { id: 'hotfurnace', name: 'Hot Furnace', desc: 'Smelts need half the chips per level',      cost: (l) => Math.ceil(3 * Math.pow(4, l)), max: 6 },
+  { id: 'nestegg',  name: 'Nest Egg',      desc: 'Start after a break with 10 × 5^level gold', cost: (l) => Math.ceil(2 * Math.pow(4, l)), max: 5 },
+];
+
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
 const FOUNDRY = [
   { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },

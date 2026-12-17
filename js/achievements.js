@@ -99,6 +99,9 @@ achFamily('prestige', 'stake', ['Raising the Stakes', 'High Roller Table', 'Back
 achFamily('prestige', 'smelt', ['Into the Fire', 'Second Melt', 'Foundry Regular', 'Fifteen Smelts', 'Furnace Heart'], [1, 2, 5, 15, 50], () => state.stats.smelts, 'smelts',
   [{ shards: 3 }, null, { crowns: 10 }, null, { gold: 10 }]);
 FORGE.tiers.slice(1).forEach((t, i) => achAdd('prestige', 'gem' + i, `${t.name} Gem`, `Forge a ${t.name.toLowerCase()} gem`, { test: () => bestGemTier() >= i + 1, reward: i >= 2 ? { crowns: 10 } : null }));
+achFamily('prestige', 'brk', ['Broke the Bank', 'Serial Safecracker', 'The Bank Gave Up'], [1, 5, 25], () => state.stats.breaks || 0, 'times breaking the bank', [{ crowns: 25 }, null, { crowns: 50 }]);
+achFamily('prestige', 'roost', ['A Few Gulls', 'A Flock', 'The Sky Goes Dark'], [100, 1e6, 1e12], achFv('bestGulls'), 'gulls in the roost at once');
+achFamily('prestige', 'paths', ['Fork in the Road', 'Pathfinder'], [1, 4], () => (state.paths || []).length, 'Foundry Paths picked since a smelt');
 achFamily('prestige', 'goldh', ['Gold Nugget', 'Gold Bar', 'Gold Reserve'], [10, 100, 1000], achFv('bestGold'), 'gold at once', [null, null, { crowns: 15 }]);
 achAdd('prestige', 'chips10x', 'Tenfold', 'Cash out for 10× your best cash-out so far', { test: achFlag('chips10x'), reward: { crowns: 10 } });
 achAdd('prestige', 'chip1', 'Pocket Lint', 'Cash out for exactly 1 chip', { test: achFlag('chip1'), secret: true });
@@ -190,6 +193,7 @@ function checkAchievements() {
   featMax('bestIps', incomePerSec());
   featMax('bestTokens', state.tokens);
   featMax('bestGold', state.gold);
+  featMax('bestGulls', state.gulls || 1);
   const day = dayKey(now);
   if (f.lastDay !== day) { f.lastDay = day; f.days = (f.days || 0) + 1; }
   const h = now.getHours();
