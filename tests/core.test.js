@@ -295,4 +295,11 @@ t('achievement rows', () => {
   assert.equal(g('achRowTotal()'), 1, '10 in one category = 1 row; 9 is not');
   assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievement rows" && Math.abs(v - 1.01) < 1e-9)'));
 });
+t('buy to next milestone', () => {
+  g('state = newState(); state.money = 1e30; state.rows[0].reels[0] = 3');
+  assert.equal(g('levelsToBuy(0, 0, "next")'), 7, 'level 3 -> 10');
+  assert.ok(g('buyLevels(0, 0, "next")')); assert.equal(g('state.rows[0].reels[0]'), 10);
+  assert.equal(g('levelsToBuy(0, 0, "next")'), 15, '10 -> 25');
+  g('state.money = 0'); assert.ok(!g('buyLevels(0, 0, "next")'), 'all or nothing');
+});
 console.log(n, 'checks passed');

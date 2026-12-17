@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 let tab = 'machine';
-let buyMode = 'max';
+let buyMode = settings.buyMode === 'next' ? 'next' : +settings.buyMode > 0 ? +settings.buyMode : 'max';
 let spinning = false;
 let shown = [];          // symbol currently shown on each reel
 let machineKey = '';
@@ -1321,7 +1321,7 @@ function init() {
     if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
   });
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
-  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' || b.dataset.mode === 'next' ? b.dataset.mode : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
   $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; sfx('buy'); gazetteTick(true); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });

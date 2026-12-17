@@ -163,6 +163,8 @@ function levelCost(g, level, k) {
 function levelsToBuy(r, c, mode) {
   const room = reelCap(r, c) - state.rows[r].reels[c];
   if (room <= 0) return 0;
+  // 'next': exactly up to the next ×2 milestone (or the gild cap), all or nothing
+  if (mode === 'next') return Math.min(room, Math.max(1, nextMilestone(state.rows[r].reels[c]) - state.rows[r].reels[c]));
   if (mode !== 'max') return Math.min(mode, room);
   const gr = inC('heavy') ? 1.25 : hasC('heavy') ? CONFIG.levelGrowth - 0.01 : CONFIG.levelGrowth;
   const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].reels[c] - 1);
