@@ -39,7 +39,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
-    daily: { last: '', streak: 0 },
+    daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
     crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, mechanicOff: false,
     lastRolls: [],
@@ -239,8 +239,9 @@ const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl
 const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm'));
 const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound()); // jinx ids stay below SPEC
 const cutSlots = () => 4 * lvl(state.vault, 'scissors');
-const specUnlocked = (sp) => (sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
+const specUnlocked = (sp) => (sp.unlock.daily ? dailyTotal() >= sp.unlock.daily : sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
 function specUnlockText(sp) {
+  if (sp.unlock.daily) return `Collect ${fmt(sp.unlock.daily)} daily bonuses (${fmt(dailyTotal())})`;
   if (!sp.unlock.trophy) return `After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`;
   const tr = TROPHIES.find((x) => x.id === sp.unlock.trophy);
   return `Trophy ${tr.name} tier ${sp.unlock.tier}: ${fmt(tr.tiers[sp.unlock.tier - 1])} ${tr.what} (${fmt(tr.val())})`;
@@ -425,6 +426,7 @@ function onSpecialDraw(id) {
     }
     case 'cutter': state.shards += 1; return '+1 gem shard';
     case 'vaultdoor': state.gold += 2; return '+2 gold';
+    case 'coffee': state.wheelSpins = Math.min(wheelCap() + 1, state.wheelSpins + 1); state.meter += 0.25 * cardNeed(); return '+1 wheel spin, card meter +25%';
     default: return specById(id).desc;
   }
 }
@@ -479,6 +481,8 @@ function incomeFactors() {
     ['Living Legend', inHand('legend') ? 2 : 1],
     ['VIP Table', Math.pow(3, lvl(state.chipShop, 'vip'))],
     ['Golden Goose', inHand('goose') ? 1.75 : 1],
+    ["Regular's Key", inHand('regular') ? 1.5 : 1],
+    ['Anniversary', inHand('anniv') ? 2 : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
@@ -495,7 +499,7 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0);
+  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0);
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -531,8 +535,13 @@ function chipsOnCashout() {
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
-    * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1));
+    * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
+    * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1));
 }
+// Regular's bonus: every daily bonus ever collected adds a permanent +1% chips on cash-out (survives smelts)
+const dailyTotal = () => (state.daily && state.daily.total) || 0;
+const regularsBonus = () => 1 + CONFIG.regularsBonus * dailyTotal();
+const punchBonus = () => Math.min(0.5, 0.01 * dailyTotal());
 // Total coins this run must reach for 10% more chips than now
 const nextChipCoins = () => Math.pow(Math.max(10, state.earned || 0), Math.pow(1.1, 1 / CONFIG.chipPower));
 function challengeChipMult() {
@@ -1010,6 +1019,8 @@ function claimDaily() {
   state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
   state.stats.bestStreak = Math.max(state.stats.bestStreak || 0, state.daily.streak);
   state.daily.last = dayKey();
+  state.daily.total = (state.daily.total || 0) + 1;
+  if (i === DAILY.length - 1) state.daily.weeks = (state.daily.weeks || 0) + 1;
   return { day: i, reward: DAILY[i] };
 }
 
@@ -1032,6 +1043,10 @@ function load(raw) {
     const s = Object.assign(base, data);
     s.stats = Object.assign(newState().stats, data.stats);
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
+    // Saves from before the daily total: count the current streak as collected bonuses
+    s.daily = Object.assign({ last: '', streak: 0 }, data.daily);
+    if (typeof s.daily.total !== 'number') s.daily.total = s.daily.last ? Math.max(1, s.daily.streak || 0) : 0;
+    if (typeof s.daily.weeks !== 'number') s.daily.weeks = Math.floor((s.daily.streak || 0) / DAILY.length);
     for (const row of s.rows) { row.gold = row.gold || []; while (row.gold.length < row.reels.length) row.gold.push(0); }
     return s;
   } catch (e) { return null; }

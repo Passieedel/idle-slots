@@ -997,12 +997,25 @@ function autoWheelTick() {
   if (lvl(state.tokenShop, 'auto') && state.autoWheel && !wheelBusy && state.wheelSpins >= 1 && wheelOpen()) doWheel();
 }
 
+// Regular's bonus: every daily bonus ever collected, the permanent chip bonus it gives and the next card on the way
+function regularsHtml() {
+  const n = dailyTotal();
+  const next = ACHIEVEMENTS.find((a) => a.cat === 'daily' && a.id.indexOf('dtot') === 0 && !state.ach[a.id]);
+  const card = SPECIALS.find((sp) => sp.unlock.daily && !specUnlocked(sp));
+  const pct = next ? Math.min(100, (100 * n) / next.goal) : 100;
+  return `<div class="tile regulars"><div class="tile-title">Regular's bonus <b>+${Math.round((regularsBonus() - 1) * 100)}% chips</b></div>
+    <div class="small">${fmt(n)} daily bonus${n === 1 ? '' : 'es'} collected in total · ${fmt((state.daily && state.daily.weeks) || 0)} full week${(state.daily && state.daily.weeks) === 1 ? '' : 's'}. Each one adds +${Math.round(CONFIG.regularsBonus * 100)}% chips on every cash-out, for good: it stays through cash-outs and smelts.</div>
+    ${next ? `<div class="progress"><i style="width:${pct.toFixed(1)}%"></i></div><div class="small muted">Next: ${esc(next.name)} at ${fmt(next.goal)}${next.reward && next.reward.card ? ` · unlocks the casino card ${esc(specById(next.reward.card).name)}` : ''}</div>` : '<div class="small muted">Every Regulars achievement earned.</div>'}
+    ${card && !(next && next.reward && next.reward.card === card.id) ? `<div class="small muted">Next casino card: ${esc(card.name)} at ${fmt(card.unlock.daily)}</div>` : ''}</div>`;
+}
+
 function renderRewards() {
   const ready = dailyReady();
   const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
   let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day by watching one short ad (it doesn't use up your crown ads). Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
     <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text)}</div></div>`).join('')}</div>
     <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `📺 Watch ad to claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
+  html += regularsHtml();
   html += '<h3>Events</h3><div class="grid-cards">';
   for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
   for (let k = 1; k <= 3; k++) {

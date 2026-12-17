@@ -79,6 +79,7 @@ const CONFIG = {
   // Cards
   cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
   albumBonus: 0.005,
+  regularsBonus: 0.01, // permanent chips on cash-out per daily bonus ever collected
   roundBonus: 0.25,
 
   // Prize wheel
@@ -331,6 +332,11 @@ const SPECIALS = [
   { id: 'compass',  icon: '🌀', name: 'Compass',         desc: 'In hand: card meter fills ×1.5 faster',            unlock: { trophy: 'decks', tier: 2 } },
   { id: 'medal',    icon: '🏆', name: 'Full Album',      desc: 'In hand: +8 luck',                                 unlock: { trophy: 'album', tier: 4 } },
   { id: 'gauntlet', icon: '🔥', name: 'Gauntlet',        desc: 'In hand: chips on cash-out +40%',                  unlock: { trophy: 'contender', tier: 4 } },
+  // Regulars' cards: unlocked by the total number of daily bonuses collected (an achievement announces each)
+  { id: 'coffee',   icon: '☕', name: 'Morning Coffee',  desc: 'On draw: +1 wheel spin and card meter +25%',       unlock: { daily: 7 } },
+  { id: 'punch',    icon: '🎫', name: 'Punch Card',      desc: 'In hand: chips on cash-out +1% per daily bonus collected, up to +50%', unlock: { daily: 30 } },
+  { id: 'regular',  icon: '🗝️', name: "Regular's Key",   desc: 'In hand: all income ×1.5 and +5 luck',             unlock: { daily: 100 } },
+  { id: 'anniv',    icon: '🎂', name: 'Anniversary',     desc: 'In hand: all income ×2 and chips on cash-out +50%', unlock: { daily: 365 } },
 ];
 
 const SUITS = [

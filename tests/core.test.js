@@ -223,4 +223,24 @@ t('achievements', () => {
   assert.ok(g('buySkin("gull")') && g('state.skin') === 'gull');
   g('state.skin = "classic"');
 });
+t('regulars', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 0');
+  assert.equal(g('dailyTotal()'), 0);
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12');
+  const before = g('chipsOnCashout()'); assert.ok(before > 100, 'chips ' + before);
+  g('state.daily.last = ""; claimDaily()'); assert.equal(g('dailyTotal()'), 1);
+  g('state.daily.total = 50'); assert.ok(Math.abs(g('chipsOnCashout()') / before - 1.5) < 0.02, 'every daily bonus adds 1% chips');
+  g('state.daily.total = 6'); assert.ok(!g('specUnlocked(specById("coffee"))'));
+  g('state.daily.total = 7; checkAchievements(); syncDeck()');
+  assert.ok(g('!!state.ach.dtot3 && specUnlocked(specById("coffee")) && state.deckSeen.includes("coffee")'), '7 bonuses: achievement + Morning Coffee');
+  assert.ok(g('achRewardText(ACHIEVEMENTS.find((a) => a.id === "dtot3").reward)').includes('Morning Coffee'));
+  assert.equal(g('ACHIEVEMENTS.filter((a) => a.cat === "daily").filter((a) => a.reward && !a.reward.card).length'), 0, 'regulars give only vanity and cards');
+  assert.equal(g('ACHIEVEMENTS.find((a) => a.id === "dtot1").desc'), 'Collect your first daily bonus');
+  // a save from before the total counted its streak
+  const old = g('(() => { const s = newState(); s.daily = { last: "2026-12-16", streak: 5 }; return JSON.stringify(s); })()');
+  assert.equal(g(`load(${JSON.stringify(old)}).daily.total`), 5);
+  g('state.daily.streak = 6; state.daily.last = dayKey(new Date(Date.now() - 864e5)); state.daily.weeks = 0; claimDaily()');
+  assert.equal(g('state.daily.weeks'), 1, 'day 7 counts a full week');
+});
 console.log(n, 'checks passed');
