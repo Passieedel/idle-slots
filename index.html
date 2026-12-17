@@ -14,9 +14,9 @@
   <style>
     /* Startup screen: Boreas Lumen mark, then the paper loading ticket. Inline so it paints before anything else loads. */
     html { background: #070b1a; }
-    #boot { position: fixed; inset: 0; z-index: 9999; background: #070b1a; overflow: hidden; -webkit-tap-highlight-color: transparent; transition: opacity .35s ease; }
+    #boot { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; background: #070b1a; overflow: hidden; -webkit-tap-highlight-color: transparent; transition: opacity .35s ease; }
     #boot.done { opacity: 0; pointer-events: none; }
-    .boot-brand { position: absolute; inset: 0; transition: opacity .3s ease; }
+    .boot-brand { position: absolute; top: 0; right: 0; bottom: 0; left: 0; transition: opacity .3s ease; }
     .boot-mark { position: absolute; left: 50%; top: 50%; width: 124px; height: 78px; transform: translate(-50%, -50%); overflow: visible; }
     .boot-mark .arc { fill: none; stroke: url(#boot-grad); stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; animation: boot-draw .7s cubic-bezier(.3,.7,.2,1) both; }
     .boot-mark .a3 { animation-delay: .25s; } .boot-mark .a2 { animation-delay: .4s; } .boot-mark .a1 { animation-delay: .55s; }
@@ -30,7 +30,7 @@
     @keyframes boot-pop { to { transform: scale(1); } }
     @keyframes boot-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-    .boot-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s;
+    .boot-load { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s;
       background: #efe4cb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .13 0 0 0 0 .11 0 0 0 0 .09 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); color: #211c16; }
     #boot.stage-load { background: #efe4cb; }
     #boot.stage-load .boot-brand { opacity: 0; }
@@ -184,6 +184,7 @@
     <section id="panel-rewards" class="panel"></section>
     <section id="panel-shop" class="panel"></section>
     <section id="panel-guide" class="panel"></section>
+    <section id="panel-achievements" class="panel"></section>
     <section id="panel-story" class="panel"></section>
     <section id="panel-settings" class="panel"></section>
   </main>
@@ -195,6 +196,25 @@
   <div id="toast" class="toast" aria-live="polite"></div>
   <div id="modal" class="modal"></div>
 
+  <script>
+  // Phones whose web engine is too old to run the game (Android System WebView before Chrome 69) get a clear note
+  // instead of a half-drawn machine. Plain ES5 on purpose.
+  (function () {
+    var m = /Chrome\/(\d+)/.exec(navigator.userAgent), v = m ? +m[1] : 0;
+    if (!m || v >= 69) return;
+    window.OLD_WEBVIEW = v;
+    var d = document.createElement('div');
+    d.className = 'old-webview';
+    d.setAttribute('style', 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:10000;background:#efe4cb;color:#211c16;padding:32px 24px;font:16px/1.5 Georgia,serif;overflow:auto');
+    d.innerHTML = '<h2 style="font-family:monospace;letter-spacing:2px">Update needed</h2>'
+      + '<p>Idle Slots needs a newer web engine than this phone has (Android System WebView ' + v + ').</p>'
+      + '<p>Open the Play Store, update <b>Android System WebView</b> and <b>Chrome</b>, then start Idle Slots again.</p>'
+      + '<p><a style="display:inline-block;margin-top:8px;padding:12px 18px;background:#c8402a;color:#fff;border:3px solid #211c16;text-decoration:none;font-family:monospace" href="https://play.google.com/store/apps/details?id=com.google.android.webview">Open in Play Store</a></p>';
+    document.body.appendChild(d);
+    var b = document.getElementById('boot'); if (b && b.parentNode) b.parentNode.removeChild(b);
+  })();
+  </script>
+  <script src="js/compat.js"></script>
   <script src="js/config.js"></script>
   <script src="js/fx.js"></script>
   <!-- native.js loads ads.js, core.js, story.js and ui.js (after restoring the app's save backup) -->

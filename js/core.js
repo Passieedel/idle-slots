@@ -38,6 +38,7 @@ function newState() {
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
+    ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0 },
     tabsSeen: {},
     crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, mechanicOff: false,
@@ -380,6 +381,7 @@ function takeCard(c) {
     const isNew = !state.album.includes(c);
     if (isNew) state.album.push(c);
     const after = bestHand(normalHand());
+    flag('h_' + after.id);
     hook('card', { label: cardLabel(c), card: c, isNew, hand: after.mult > before.mult ? after : null });
   }
   if (deckLeft().length === 0) finishRound();
@@ -524,7 +526,7 @@ const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 function chipsOnCashout() {
   const L = totalLevels();
-  if (L < CONFIG.cashoutMinLevels || (state.earned || 0) < runToBeat()) return 0;
+  if (L < CONFIG.cashoutMinLevels) return 0;
   return Math.floor(CONFIG.chipsFor(state.earned || 0) * Math.pow(1.4, lvl(state.chipShop, 'press')) * Math.pow(1.5, lvl(state.vault, 'magnet'))
     * (1 + state.chipBonus) * challengeChipMult() * (1 + traitSum('chip')) * (1 + trophyBoost('chips'))
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
@@ -532,10 +534,7 @@ function chipsOnCashout() {
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1));
 }
 // Total coins this run must reach for 10% more chips than now
-// Total coins this run must reach for 10% more chips than now
 const nextChipCoins = () => Math.pow(Math.max(10, state.earned || 0), Math.pow(1.1, 1 / CONFIG.chipPower));
-// A cash-out needs this run to out-earn the previous one
-const runToBeat = () => state.lastEarned || 0;
 function challengeChipMult() {
   let bonus = 0;
   for (const t of CHALLENGES) { const r = state.challenges[t.id]; if (r) bonus += Math.max(0, r.best - 5) * CHALLENGE_BONUS_PER_DRAW; }
@@ -627,7 +626,7 @@ function resolveSpin(manual = false, k = 1) {
     const fill = combo.as.slice(combo.as.length - combo.fill);
     let fi = 0, base = 0;
     syms.forEach((x, c) => {
-      const v = x === SCATTER ? 0 : x === WILD ? symValue(fill[fi++] ?? 0) : symValue(x);
+      const v = x === SCATTER ? 0 : x === WILD ? symValue(fill[fi++] || 0) : symValue(x);
       base += v * reelPower(r, c);
     });
     const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
@@ -645,6 +644,7 @@ function resolveSpin(manual = false, k = 1) {
   });
   earn(total);
   state.stats.spins++;
+  spinFeats(lines, total, scatters, manual);
   let freeStarted = 0;
   if (scatters >= 3) {
     freeStarted = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (scatters - 3);
@@ -655,6 +655,22 @@ function resolveSpin(manual = false, k = 1) {
   }
   if (!free) { state.lastRolls.push(total / turboNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
   return { lines, total, free, k, scatters, freeStarted, manual };
+}
+
+// Achievement counters and flags (read by js/achievements.js)
+function feat(k, n = 1) { state.feats[k] = (state.feats[k] || 0) + n; }
+function featMax(k, v) { if (!(v <= (state.feats[k] || 0))) state.feats[k] = v; }
+function flag(k) { state.feats[k] = 1; }
+function spinFeats(lines, total, scatters, manual) {
+  if (manual) feat('pulls');
+  let jackpots = 0;
+  for (const l of lines) { flag('c_' + l.combo.key); if (l.combo.key === 'jackpot' || l.combo.key === 'mega') jackpots++; }
+  if (lines.length >= 3 && lines.every((l) => l.combo.key !== 'none')) flag('fullboard');
+  if (jackpots >= 2) flag('jj');
+  if (jackpots && !settings.sound) flag('quietjack');
+  if (scatters >= 5) flag('scat5');
+  if (lines.some((l) => l.combo.key === 'four' && l.syms.length === 5 && new Set(l.syms).size === 2)) flag('nearly');
+  featMax('bestSpin', total);
 }
 
 // All coin income goes through here, so a cash-out knows what the run earned
@@ -729,6 +745,10 @@ function newRun() {
 function collectChips() {
   const f = chipsOnCashout();
   if (f > 0) {
+    if (f === 1) flag('chip1');
+    if (state.stats.bestChips > 0 && f >= 10 * state.stats.bestChips) flag('chips10x');
+    if (state.stats.cashouts > 0 && runMinutes() < 3) flag('quick');
+    if (state.challenge) flag('chcash');
     state.lastEarned = state.earned;
     state.frames += state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
     if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
@@ -928,6 +948,9 @@ function spinWheel() {
   let text, prize;
   if (number === 0) { state.shards += n; text = `+${n} gem shard${n > 1 ? 's' : ''}`; prize = null; }
   else { prize = PRIZES.find((z) => z.id === pocketMap[number]); text = grantPrize(prize.id, n); }
+  flag('w_' + (prize ? prize.id : 'zero'));
+  if (state.feats.lastPocket === number) flag('wsame');
+  state.feats.lastPocket = number;
   return { number, prize, text, n };
 }
 
@@ -1027,6 +1050,7 @@ function applyOffline() {
   const away = (Date.now() - state.lastSeen) / 1000;
   const secs = Math.min(maxSecs, away);
   if (secs < 30) return null;
+  featMax('awayMin', away / 60);
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
   const earned = spins * multiK() * medianRoll();
   earn(earned);

@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const store = {};
 const ctx = { console, Math, Date, JSON, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => delete store[k] }, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString('binary'), scheduleSpin: () => {}, encodeURIComponent, decodeURIComponent, unescape, escape };
 vm.createContext(ctx);
-const src = ['config', 'core', 'story'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
+const src = ['config', 'core', 'story', 'achievements'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok', name); };
@@ -50,7 +50,8 @@ t('chips come from income only', () => {
   g('state.earned = nextChipCoins()'); assert.ok(Math.abs(g('chipsOnCashout()') / b - 1.1) < 0.02, 'hint: coins for +10% chips');
   g('state.rows = [{ reels: [150], gold: [0] }]'); assert.equal(g('chipsOnCashout()'), 0, 'opens at 200 levels');
   g('state.rows = [{ reels: [200], gold: [1] }]; state.earned = 1e10; collectChips(); state.rows = [{ reels: [200], gold: [1] }]; state.earned = 5e9');
-  assert.equal(g('chipsOnCashout()'), 0, 'must out-earn the last run'); g('state.earned = 2e10'); assert.ok(g('chipsOnCashout()') > 0);
+  assert.ok(g('chipsOnCashout()') >= 1, 'a smaller run than the last still cashes out (only 1 chip needed)');
+  g('state.earned = 1'); assert.equal(g('chipsOnCashout()'), 0, 'a run worth 0 chips stays closed');
   g('state.lastEarned = 0; state.rows = [{ reels: [150], gold: [0] }]');
   g(`state.runStart = ${now}; state.earned = 0; state.money = 0; for (let i = 0; i < 20; i++) resolveSpin(true, 1)`); assert.ok(g('state.earned') > 0 && Math.abs(g('state.earned - state.money')) <= 1e-9 * g('state.money'), 'spins count as earned');
   g('state.vault.memory = 2'); assert.equal(g('rungCost(1)'), Math.ceil(250 * 0.5625)); g('state.vault.memory = 0');
@@ -204,5 +205,17 @@ t('test pass fixes (Dec 12)', () => {
   assert.equal(g('resolveSpin(false, 3).k'), 3);
   g('state.freeSpins = 0; state.lastRolls = []; state.turboUntil = Date.now() + 60e3; var r1 = resolveSpin(false, 3)');
   assert.ok(Math.abs(g('state.lastRolls[0] - r1.total / turboMult() / 3')) <= 1e-9 * g('r1.total + 1'), 'stored roll has no turbo and no multi-spin');
+});
+t('achievements', () => {
+  assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
+  assert.equal(g('new Set(ACHIEVEMENTS.map((a) => a.id)).size'), g('ACHIEVEMENTS.length'), 'ids are unique');
+  g('state.ach = {}; state.feats = {}; state.stats.spins = 0; state.crowns = 0');
+  g('state.stats.spins = 500'); const got = g('checkAchievements().map((a) => a.id).join()');
+  assert.ok(got.includes('spin3'), 'spin goal reached: ' + got);
+  assert.ok(g('state.crowns') >= 5, 'Regular Customer pays 5 crowns');
+  assert.equal(g('checkAchievements().filter((a) => a.id === "spin3").length'), 0, 'never twice');
+  g('spinFeats([{ combo: { key: "jackpot" }, syms: [6,6,6,6,6] }, { combo: { key: "mega" }, syms: [6,6,6,6,6] }, { combo: { key: "pair" }, syms: [1,1,2] }], 10, 0, true)');
+  assert.ok(g('state.feats.jj && state.feats.fullboard && state.feats.pulls === 1'), 'spin feats recorded');
+  assert.equal(g('ACHIEVEMENTS.find((a) => a.id === "spin1").desc'), '1 spin');
 });
 console.log(n, 'checks passed');

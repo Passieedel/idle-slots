@@ -23,6 +23,7 @@ const TABS = [
   { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
+  { id: 'achievements', icon: '🏅', name: 'Achievements', open: () => state.stats.spins >= 10 },
   { id: 'story',      icon: '✉️', name: 'Story',      open: () => (state.story || []).length > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
   { id: 'settings',   icon: '⚙️', name: 'Settings',   open: () => true },
@@ -35,7 +36,7 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'guide', 'settings'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'guide', 'settings'] },
 ];
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
 const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || !!state.tabsSeen[id];
@@ -103,6 +104,7 @@ function renderTabs() {
 }
 function switchTab(id) {
   tab = id;
+  if (id === 'guide') state.feats.guide = 1;
   const n = navOf(id);
   if (n) lastSub[n.id] = id;
   state.tabsNew = state.tabsNew || {};
@@ -200,7 +202,15 @@ function buildMachine() {
   }));
   grid.querySelectorAll('[data-sock]').forEach((b) => b.addEventListener('click', () => { if (state.tabsSeen.gems) switchTab('gems'); else flash('Gems unlock after your first jackpot or smelt'); }));
   machineKey = structureKey();
+  fitReels();
 }
+// Old Android WebViews (before Chrome 88) ignore aspect-ratio, so the reels would be 0 px high: size them here
+const NO_ASPECT = !(window.CSS && CSS.supports && CSS.supports('aspect-ratio', '1 / 1'));
+function fitReels() {
+  if (!NO_ASPECT) return;
+  document.querySelectorAll('.reel').forEach((r) => { r.style.height = Math.round(r.offsetWidth * 1.05) + 'px'; });
+}
+window.addEventListener('resize', () => fitReels());
 const structureKey = () => state.rows.map((r) => r.reels.length).join(',') + '|' + rowCap() + '|' + state.sockets.map((g) => (g ? g.id : 0)).join(',');
 function renderMachine() { if (structureKey() !== machineKey) buildMachine(); updateUI(); }
 
@@ -250,7 +260,7 @@ function animateSpin(res) {
       const dur = base + c * stagger + r * (stagger / 3);
       longest = Math.max(longest, dur);
       const n = fast ? 4 : 8 + c * 2;
-      const seq = [shown[r][c] ?? 0];
+      const seq = [shown[r][c] || 0];
       for (let i = 1; i < n - 1; i++) seq.push(rand(NSYM));
       seq.push(sym);
       strip.innerHTML = seq.map((s) => `<div class="cell">${symSvg(s)}</div>`).join('');
@@ -445,15 +455,18 @@ function updateUI() {
   if (state.offer && Date.now() - (state.offerAt || 0) > 30000) chooseCard(state.offer[rand(state.offer.length)]);
 
   // machine
-  if (tab === 'machine') updateMachine();
+  if (tab === 'machine') updateMachine(); else renderDock(nextGoal());
   updateTabs();
 }
 
-// Phone dock: the next goal, always in reach of a thumb
+// Phone dock: on the Machine tab the goal card under the slots shows the goal, so the dock only
+// floats on other tabs when a goal is hot (cash-out ready, a card to pick)
 function renderDock(g) {
   const d = $('dock');
-  d.classList.toggle('hidden', tab !== 'machine' && !g.hot);
-  document.body.classList.toggle('no-dock', tab !== 'machine' && !g.hot);
+  const off = tab === 'machine' || !g.hot;
+  d.classList.toggle('hidden', off);
+  d.classList.toggle('hot', !!g.hot);
+  document.body.classList.toggle('no-dock', off);
   const key = g.title + '|' + (g.cta || '') + '|' + !!g.hot + '|' + (g.sub || '');
   if (d.dataset.k !== key) {
     d.dataset.k = key;
@@ -512,6 +525,7 @@ function updateMachine() {
   // controls
   const manual = !autoOn() || hasC('lever');
   $('lever').classList.toggle('hidden', !manual);
+  $('cabinet').classList.toggle('has-lever', manual); // stands in for :has(), which old Android WebViews lack
   $('lever').classList.toggle('hint', manual && state.stats.spins < 20);
   $('spin-hint').classList.toggle('hidden', !(manual && state.stats.spins < 3 && state.stats.cashouts === 0));
   const gr = gildReady();
@@ -683,6 +697,11 @@ hooks.round = (e) => {
 };
 hooks.offer = () => renderOffer();
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : 'Your deck is full: add it in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
+hooks.achievement = (list) => {
+  sfx('gild');
+  if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
+  for (const a of list) toast(`Achievement: ${a.name}${a.reward ? ` (${achRewardText(a.reward)})` : ''}`, '🏅');
+};
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
@@ -758,11 +777,11 @@ function renderCards() {
 
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
-  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once this run out-earned your last one.
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once the run is worth at least 1 chip.
     Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
-    <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${runToBeat() ? ` · last run ${fmt(runToBeat())}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
+    <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
-    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : fmt(runToBeat() - (state.earned || 0))}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'coins to beat your last run'}</div>
+    <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
@@ -929,7 +948,7 @@ function buildWheel() {
 function renderWheel() {
   const open = wheelOpen(), n = Math.min(spinsPerTurn(), Math.max(1, state.wheelSpins));
   const p = pockets();
-  let html = `<div class="wheel-layout"><div class="wheel-col"><div class="wheel-wrap"><div class="pointer"></div><svg id="wheel-svg" viewBox="0 0 320 320"></svg></div>
+  let html = `<div class="wheel-layout"><div class="wheel-col"><div class="wheel-wrap"><div class="pointer"></div><div class="wheel-shadow"><svg id="wheel-svg" viewBox="0 0 320 320"></svg></div></div>
     <div class="wheel-status"><b>${state.wheelSpins}/${wheelCap()}</b> spins · <span id="wheel-next"></span></div>
     <div class="row-btns center"><button id="spin-wheel" class="btn primary big" ${!open || wheelBusy || state.wheelSpins < 1 ? 'disabled' : ''}>${n > 1 ? `Spin ×${n}` : 'Spin the wheel'}</button>
     ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
@@ -1010,6 +1029,34 @@ function renderRewards() {
     const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
 }
 
+// Achievements: one-time feats in categories; some pay a small reward, many are just for show
+let achCat = 'all';
+const bootAt = Date.now();
+function renderAchievements() {
+  const total = ACHIEVEMENTS.length, done = achCount();
+  const cats = ACH_CATS.map((c) => {
+    const list = ACHIEVEMENTS.filter((a) => a.cat === c.id);
+    return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
+  });
+  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them.</p>
+    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned</p></div></div>
+    <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}</button>`).join('')}</div>`;
+  const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
+    .map((a, i) => ({ a, i, got: !!state.ach[a.id] }))
+    .sort((x, y) => (y.got - x.got) || x.i - y.i);
+  html += '<div class="ach-list">' + shown.map(({ a, got }) => {
+    const hidden = a.secret && !got;
+    const cur = a.val ? Math.min(a.val(), a.goal) : 0;
+    const bar = a.val && !got ? `<div class="progress thin"><i style="width:${Math.max(2, (100 * cur) / a.goal)}%"></i></div><div class="small muted">${fmt(cur)} / ${fmt(a.goal)}</div>` : '';
+    return `<div class="ach ${got ? 'got' : ''} ${hidden ? 'hidden-ach' : ''}"><div class="ach-mark">${got ? '✓' : hidden ? '?' : ''}</div>
+      <div class="ach-main"><div class="ach-name">${hidden ? 'Secret achievement' : esc(a.name)}</div><div class="small">${hidden ? 'Keep playing to find it.' : esc(a.desc)}</div>${hidden ? '' : bar}</div>
+      ${a.reward && !hidden ? `<div class="ach-reward small">${esc(achRewardText(a.reward))}</div>` : ''}</div>`;
+  }).join('') + '</div>';
+  const p = $('panel-achievements');
+  p.innerHTML = html;
+  p.querySelectorAll('[data-achcat]').forEach((b) => b.addEventListener('click', () => { achCat = b.dataset.achcat; renderAchievements(); }));
+}
+
 function renderGuide() {
   const w = rowWeights(0), tw = w.reduce((a, b) => a + b, 0);
   let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${s.name}</span><b>${symValue(i)}</b><small class="muted">${(100 * w[i] / tw).toFixed(1)}%</small></div>`).join('')
@@ -1060,7 +1107,7 @@ function renderSettings() {
   const range = (id, v, label) => `<label class="set">${label} <input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"></label>`;
   let html = `<div class="settings"><section class="set-group"><h2>Sound</h2>
     ${chk('set-music', settings.music, 'Background music', 'made live by the game, no audio files')}
-    ${range('set-mvol', settings.musicVolume ?? 0.35, 'Music volume')}
+    ${range('set-mvol', settings.musicVolume == null ? 0.35 : settings.musicVolume, 'Music volume')}
     <div class="set">Track: ${Object.entries(MUSIC_TRACKS).map(([k, t]) => `<label><input type="radio" name="track" value="${k}" ${(settings.musicTrack || 'lounge') === k ? 'checked' : ''}> ${esc(t.name)}</label>`).join(' ')}</div>
     ${chk('set-sound', settings.sound, 'Sound effects')}
     ${range('set-volume', settings.volume, 'Effects volume')}</section>
@@ -1081,7 +1128,7 @@ function renderSettings() {
   p.innerHTML = ink(html);
   $('set-music').addEventListener('change', (e) => { settings.music = e.target.checked; saveSettings(); if (settings.music) musicStart(); else musicStop(); });
   $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
-  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
+  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
   $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
   $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
@@ -1090,7 +1137,7 @@ function renderSettings() {
   $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
   if ($('ad-privacy')) $('ad-privacy').addEventListener('click', () => Ads.openPrivacyOptions());
-  $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); $('save-msg').textContent = 'Your save code is above.'; });
+  $('exp').addEventListener('click', () => { $('save-code').value = exportSave(); state.feats.export = 1; $('save-msg').textContent = 'Your save code is above.'; });
   $('copy').addEventListener('click', () => {
     if (!$('save-code').value) $('save-code').value = exportSave();
     $('save-code').select();
@@ -1122,6 +1169,7 @@ function renderAll() {
   if (tab === 'smelter') renderSmelter();
   if (tab === 'gems') renderGems();
   if (tab === 'rewards') renderRewards();
+  if (tab === 'achievements') renderAchievements();
   if (tab === 'shop') renderShop();
   if (tab === 'guide') renderGuide();
   if (tab === 'settings') renderSettings();
@@ -1171,6 +1219,7 @@ function init() {
   document.body.insertAdjacentHTML('afterbegin', SPRITE);
   renderTabs();
   $('lever').addEventListener('click', pullLever);
+  document.querySelector('.brand .logo').addEventListener('click', () => { state.feats.logo = (state.feats.logo || 0) + 1; });
   $('buy-all').addEventListener('click', () => {
     const g = gildAll(), n = buyCheapest(5000);
     if (n || g) { sfx(g ? 'gild' : 'buy'); pulse($('buy-all')); buzz(15); save(); renderMachine(); } else sfx('error');
@@ -1221,6 +1270,7 @@ function init() {
     if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
     trackChallenge();
     checkTrophies();
+    if (ticks % 4 === 2) { if (Date.now() - Math.max(lastInput, bootAt) > 600000) state.feats.idle = 1; checkAchievements(); }
     if (hasRung('autogild') && gildReady()) { gildAll(); }
     if (ticks % 8 === 0) syncDeck();
     if (ticks % 8 === 4) storyTick();
@@ -1229,7 +1279,7 @@ function init() {
       if (tab === 'wheel') updateWheelStatus();
       if (panelIdle()) {
         if (tab === 'cards') renderCards();
-        if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop') renderAll();
+        if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop' || tab === 'achievements') renderAll();
       }
     }
     if (ticks % 8 === 0) autoWheelTick();

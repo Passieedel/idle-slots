@@ -67,7 +67,7 @@ const CONFIG = {
   cashoutMinLevels: 200,
   // Chips come only from income, never from time: they grow with the number of digits of the coins this run earned
   // (spins, wheel, cards, offline). chips = chipScale × digits^chipPower: 1e8 coins ≈ 40 chips, 1e12 ≈ 250, 1e16 ≈ 900.
-  // A cash-out opens once this run out-earned your previous run (and has 200 levels), so every run goes a bit deeper.
+  // A cash-out opens at 200 levels once the run is worth at least 1 chip (Pascal, Dec 17: no beat-your-last-run rule).
   chipScale: 0.0035,
   chipPower: 4.5,
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
