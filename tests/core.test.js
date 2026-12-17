@@ -302,4 +302,15 @@ t('buy to next milestone', () => {
   assert.equal(g('levelsToBuy(0, 0, "next")'), 15, '10 -> 25');
   g('state.money = 0'); assert.ok(!g('buyLevels(0, 0, "next")'), 'all or nothing');
 });
+t('challenge time records', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 50');
+  const id = g('CHALLENGES[0].id'), goal = g('CHALLENGES[0].goal');
+  const m0 = g('meterMult()');
+  g(`startChallenge("${id}"); state.runStart = Date.now() - 30 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g(`state.chTimes["${id}"]`) - 30) < 0.1); assert.ok(Math.abs(g('chTimeTotal()') - 0.025) < 1e-3, 'half bonus at 30 min');
+  assert.ok(g('meterMult()') > m0);
+  g(`quitChallenge(); startChallenge("${id}"); state.runStart = Date.now() - 10 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g('chTimeTotal()') - 0.05) < 1e-6, 'full bonus under par');
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.ok(g(`state.chTimes["${id}"]`) > 0, 'kept through smelts');
+});
 console.log(n, 'checks passed');

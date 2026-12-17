@@ -23,6 +23,7 @@ function freshRun(s) {
     earned: 0,            // coins earned this run: chips on cash-out come from this
     chipBonus: s ? s.chipBonus : 0,
     runStart: Date.now(),
+    chTimed: false,       // this run already set a challenge time
     peakRate: 0,          // best chips per minute seen this run (for the Night Manager)
     dropSec: 0,
   };
@@ -41,6 +42,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
+    chTimes: {}, // fastest minutes to each challenge goal
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
@@ -531,7 +533,10 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
-const meterMult = () => Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
+// Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
+const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
+const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
+const meterMult = () => (1 + chTimeTotal()) * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
@@ -810,6 +815,13 @@ function trackChallenge() {
   const t = CHALLENGES.find((x) => x.id === state.challenge);
   const rec = state.challenges[t.id];
   if (state.drawsRun > rec.best) rec.best = state.drawsRun;
+  // Time record: how fast the goal was reached (kept through smelts in state.chTimes)
+  if (state.drawsRun >= t.goal && !state.chTimed) {
+    state.chTimed = true;
+    state.chTimes = state.chTimes || {};
+    const min = +Math.max(0.05, runMinutes()).toFixed(2), old = state.chTimes[t.id];
+    if (!old || min < old) { state.chTimes[t.id] = min; if (old) hook('challengeRecord', { t, min, old }); }
+  }
   if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; if (t.hard) { state.perks = state.perks || {}; state.perks[t.id] = true; } hook('challengeDone', t); }
 }
 
@@ -1073,6 +1085,7 @@ function load(raw) {
     s.stats = Object.assign(newState().stats, data.stats);
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
     if (!Array.isArray(s.runs)) s.runs = [];
+    s.chTimes = s.chTimes || {};
     s.auto = Object.assign(newState().auto, data.auto);
     // Saves from before the daily total: count the current streak as collected bonuses
     s.daily = Object.assign({ last: '', streak: 0 }, data.daily);

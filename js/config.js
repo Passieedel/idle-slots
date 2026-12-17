@@ -266,6 +266,8 @@ const TROPHIES = [
   { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
 ];
 
+const CHALLENGE_TIME = { bonus: 0.05, par: 15 }; // card meter bonus per challenge time, full at par minutes
+
 // Helpers you earn by beating a challenge. They keep working through cash-outs and smelts.
 const AUTOS = {
   burn: { ch: 'sleeve', name: 'Sweeper',       desc: 'Burns jinx cards from your hand as soon as you have the tokens' },
