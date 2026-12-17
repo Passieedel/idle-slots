@@ -69,3 +69,45 @@ const STORY = [
       'That night Teo strings new bulbs along the railings, Ines brings a cake that is mostly brandy, and Dot deals a hand for everyone. Taped under the very last reel, you find one more letter.',
       '"There you are. I knew you would hear her. Keep the lights on, love. The Gull is yours now. Play on." — Wil'] },
 ];
+
+// ---------------------------------------------------------------------------
+// The Pier Gazette: one-line news from the pier, shown under the badges on the
+// Machine screen. Lines with a `when` only turn up once that part of the story has happened.
+// ---------------------------------------------------------------------------
+const GAZETTE = [
+  { t: 'Weather on the pier: salty, with a chance of jackpots.' },
+  { t: 'Local gull steals entire chip from tourist. Police have no leads.' },
+  { t: 'Arcade at the end of the pier "definitely not haunted", says arcade.' },
+  { t: 'Survey: nine out of ten gulls prefer cherries. The tenth was busy.' },
+  { t: 'Tide tables suspended after the sea refused to say when it was coming back.' },
+  { t: 'Ice-cream kiosk introduces new flavour, "Mostly Sand". Sales flat.' },
+  { t: 'Man feeds the parking meter for four hours. Meter now says thank you.' },
+  { t: 'Bingo hall reports record turnout; nobody remembers winning.' },
+  { t: 'Lifeguard asks sea to keep it down.' },
+  { t: 'Fog rolls in, rolls out, rolls in again. Experts call it "indecisive".' },
+  { t: 'Lost: one lucky sock. Last seen near the red machine. Reward: luck.' },
+  { t: 'Postman delivers letter addressed to "whoever is spinning that thing".' },
+  { t: 'Strange humming heard from the end of the pier. Residents hum back.', when: () => state.speedLvl > 0 },
+  { t: 'Playing card found in a gull\'s nest. It was the ace. Of course it was.', when: () => (state.stats.draws || 0) >= 5 },
+  { t: 'Prize wheel spotted spinning at night. Owner: "She does that."', when: () => wheelOpen() },
+  { t: 'First chips in eleven years leave the Lucky Gull. Bank manager faints.', when: () => state.stats.cashouts >= 1 },
+  { t: 'Mechanic seen talking to a slot machine. Machine reportedly agreed.', when: () => state.ladder >= 2 },
+  { t: 'Teo denies fixing the vending machine "just to see if he could".', when: () => state.ladder >= 2 },
+  { t: 'Man in a grey suit asks how much the pier weighs. Nobody knows.', when: () => state.stats.cashouts >= 4 },
+  { t: 'Harlan Vane opens a "pop-up casino". Pops down again by Tuesday.', when: () => state.stats.cashouts >= 6 },
+  { t: 'Dot deals a perfect hand, then shuffles it away "for fairness".', when: () => (state.stats.rounds || 0) >= 1 },
+  { t: 'Reader asks: can a deck of cards hold a grudge? Dot: "Yes."', when: () => jinxInDeck() > 0 },
+  { t: 'Gold leaf shortage reported. Everyone looks at the arcade.', when: () => state.stats.gilds >= 25 },
+  { t: 'Foundry chimney smokes for the first time in years. Gulls approve of the warmth.', when: () => state.stats.smelts >= 1 },
+  { t: 'Ines melts down a horseshoe "to see where the luck goes". Results pending.', when: () => state.stats.smelts >= 2 },
+  { t: 'Challenge board at the Gull now longer than the menu at the chip shop.', when: () => Object.values(state.challenges).some((x) => x.done) },
+  { t: 'Night Manager hired. Says nothing, misses nothing.', when: () => typeof autoOpen === 'function' && autoOpen('cash') },
+  { t: 'Wil\'s old notebook said to contain "every number that ever mattered".', when: () => state.stats.smelts >= 3 },
+  { t: 'Harlan Vane makes an offer. The machine makes a noise. Talks end early.', when: () => state.stats.smelts >= 4 },
+  { t: 'Deed to the pier found in a biscuit tin. Biscuits sadly gone.', when: () => state.ladder >= LADDER.length },
+  { t: 'Back room at the Gull now open. Dress code: whatever you came in.', when: () => (state.stakes || 0) >= 1 },
+  { t: 'Regulars petition for a stool with their name on it. Granted.', when: () => typeof dailyTotal === 'function' && dailyTotal() >= 30 },
+  { t: 'Pier lights switched on again. Ships confused but pleased.', when: () => (state.stakes || 0) >= 3 },
+  { t: 'Arcade owner reads the Gazette instead of spinning. Gazette flattered.', when: () => (state.feats.gazette || 0) >= 1 },
+];
+const gazetteLines = () => GAZETTE.filter((g) => !g.when || g.when());

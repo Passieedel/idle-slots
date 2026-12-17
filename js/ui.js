@@ -110,6 +110,7 @@ function switchTab(id) {
   state.tabsNew = state.tabsNew || {};
   delete state.tabsNew[id];
   renderAll();
+  gazetteTick();
   renderDock(nextGoal());
   window.scrollTo(0, 0);
 }
@@ -1160,6 +1161,21 @@ function renderGuide() {
 const letterHtml = (ch, n) => `<div class="letter"><div class="letter-head"><span class="letter-n">Chapter ${n}</span><span class="letter-from">${esc(ch.from)}</span></div>
   <h2 class="letter-title">${esc(ch.title)}</h2>${ch.text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
 let storyBusy = false;
+// The Pier Gazette: a new line every 12 seconds on the Machine screen (Settings can hide it)
+let gazetteAt = 0, gazetteLast = -1;
+function gazetteTick(force) {
+  const el = $('gazette');
+  if (!el || typeof GAZETTE === 'undefined') return;
+  const show = settings.gazette !== false && tab === 'machine' && state.stats.spins >= 20;
+  el.classList.toggle('hidden', !show);
+  if (!show || (!force && Date.now() - gazetteAt < 12000)) return;
+  const lines = gazetteLines();
+  let i = rand(lines.length);
+  if (lines.length > 1 && lines[i] === GAZETTE[gazetteLast]) i = (i + 1) % lines.length;
+  gazetteLast = GAZETTE.indexOf(lines[i]); gazetteAt = Date.now();
+  el.innerHTML = `<b>Pier Gazette</b> ${esc(lines[i].t)}`;
+  el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh');
+}
 async function storyTick() {
   if (storyBusy || $('modal').classList.contains('show') || state.offer || document.hidden) return;
   const ch = storyNext();
@@ -1193,6 +1209,7 @@ function renderSettings() {
     ${chk('set-vibe', settings.vibrate !== false, 'Vibrate on big wins', 'phones')}
     ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
     ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
+    ${chk('set-gazette', settings.gazette !== false, 'Pier Gazette', 'news line on the Machine screen')}
     ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
     <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></section>
     <section class="set-group"><h2>Save</h2><p class="small muted">Your game saves on this device by itself. Copy your save code to back it up or move it to another device; paste a code and press Import to load it.</p>
@@ -1212,6 +1229,7 @@ function renderSettings() {
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
+  $('set-gazette').addEventListener('change', (e) => { settings.gazette = e.target.checked; saveSettings(); gazetteTick(true); });
   $('set-vibe').addEventListener('change', (e) => { settings.vibrate = e.target.checked; saveSettings(); buzz(40); });
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
   if ($('ad-privacy')) $('ad-privacy').addEventListener('click', () => Ads.openPrivacyOptions());
@@ -1305,6 +1323,7 @@ function init() {
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' ? 'max' : +b.dataset.mode; updateUI(); }));
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
+  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; sfx('buy'); gazetteTick(true); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1353,6 +1372,7 @@ function init() {
     if (ticks % 4 === 1) autoTick();
     if (ticks % 8 === 0) syncDeck();
     if (ticks % 8 === 4) storyTick();
+    if (ticks % 4 === 3) gazetteTick();
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();

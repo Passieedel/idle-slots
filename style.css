@@ -620,3 +620,9 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .auto-row select, .auto-row input { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; }
 .auto-row input { width: 6em; }
 .item.auto, .item.auto .item-main { min-width: 0; } .auto-row select { width: 100%; min-width: 0; }
+/* Pier Gazette news line (Machine screen) */
+.gazette { display: block; width: calc(100% - 24px); margin: 6px 12px 0; padding: 5px 10px; text-align: left; border: 1.5px solid var(--ink); background: var(--sheet); color: var(--ink); font-family: var(--type); font-size: .78rem; line-height: 1.35; cursor: pointer; border-radius: 0; }
+.gazette b { font-family: var(--hand); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--red); }
+.gazette.fresh { animation: gazette-in .5s ease-out; }
+@keyframes gazette-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .gazette.fresh { animation: none; } }

@@ -148,6 +148,8 @@ achAdd('secret', 'export', 'Belt and Braces', 'Export your save', { test: achFla
 achAdd('secret', 'track', 'Change the Record', 'Pick another music track', { test: achFlag('track'), secret: true });
 achAdd('secret', 'broke', 'Down to the Last Coin', 'Spend until less than 1% of your coins is left, with over a million spent', { test: achFlag('broke'), secret: true });
 achAdd('secret', 'guide', 'Read the Manual', 'Open the guide', { test: achFlag('guide'), secret: true });
+achAdd('secret', 'gazette', 'Read All About It', 'Tap the Pier Gazette for the next headline', { test: () => (state.feats.gazette || 0) >= 1, secret: true });
+achAdd('secret', 'gazette25', 'Hold the Front Page', 'Tap the Pier Gazette 25 times', { test: () => (state.feats.gazette || 0) >= 25, secret: true });
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
 achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
 
