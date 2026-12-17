@@ -243,4 +243,15 @@ t('regulars', () => {
   g('state.daily.streak = 6; state.daily.last = dayKey(new Date(Date.now() - 864e5)); state.daily.weeks = 0; claimDaily()');
   assert.equal(g('state.daily.weeks'), 1, 'day 7 counts a full week');
 });
+t('run history', () => {
+  g('state = newState(); syncDeck()');
+  for (let k = 0; k < 12; k++) {
+    for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+    g(`state.earned = 1e${9 + k}; state.runStart = Date.now() - ${(k + 1) * 60e3}`); assert.ok(g('cashOut()'));
+  }
+  assert.equal(g('state.runs.length'), 10, 'only the last 10');
+  assert.ok(g('state.runs[0].earned') === 1e20 && Math.abs(g('state.runs[0].min') - 12) < 0.1, 'newest first');
+  assert.ok(g('bestRunRate()') > 0);
+  assert.equal(g('load(JSON.stringify(Object.assign(newState(), { runs: undefined }))).runs.length'), 0, 'old saves get an empty log');
+});
 console.log(n, 'checks passed');

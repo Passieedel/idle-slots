@@ -607,3 +607,11 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .ach-main { flex: 1; min-width: 0; } .ach-name { font-family: var(--hand); font-weight: 800; }
 .ach-reward { flex: 0 0 auto; max-width: 34%; text-align: right; font-family: var(--type); color: var(--red); }
 .ach .progress { margin: 5px 0 2px; }
+/* Run history and the live chips-per-minute meter (cash-out screen) */
+.rate { margin-top: 6px; padding: 6px 10px; border: 2px dashed var(--ink); font-family: var(--type); font-size: .85rem; }
+.rate.hot { border-style: solid; background: var(--mustard); }
+.runlog { width: 100%; border-collapse: collapse; font-family: var(--type); font-size: .85rem; margin-bottom: 8px; background: var(--sheet); border: 2px solid var(--ink); }
+.runlog th, .runlog td { padding: 5px 8px; border-bottom: 1px solid rgba(33,28,22,.25); text-align: right; }
+.runlog th:first-child, .runlog td:first-child { text-align: left; }
+.runlog th { font-family: var(--hand); border-bottom: 2px solid var(--ink); }
+.runlog tr.best td { background: var(--mustard); font-weight: 700; }

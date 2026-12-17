@@ -38,6 +38,7 @@ function newState() {
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
+    runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
@@ -759,10 +760,19 @@ function collectChips() {
     if (state.stats.cashouts > 0 && runMinutes() < 3) flag('quick');
     if (state.challenge) flag('chcash');
     state.lastEarned = state.earned;
+    logRun(f);
     state.frames += state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
     if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
   return f;
 }
+// Run history: lets the player see which run length pays best
+function logRun(chips) {
+  const min = Math.max(0.05, runMinutes());
+  state.runs = [{ min: +min.toFixed(2), chips, earned: state.earned || 0, at: Date.now(), ch: state.challenge || null }].concat(state.runs || []).slice(0, CONFIG.runLog);
+}
+const chipsPerMin = () => { const f = chipsOnCashout(); return f > 0 ? f / Math.max(0.05, runMinutes()) : 0; };
+// Best chips per minute in the log (challenges left out: they are slower on purpose)
+const bestRunRate = () => Math.max(0, ...(state.runs || []).filter((r) => !r.ch).map((r) => r.chips / r.min));
 function cashOut() {
   if (chipsOnCashout() <= 0) return null;
   const frames = state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0, shards = hasC('house') ? 1 : 0;
@@ -1043,6 +1053,7 @@ function load(raw) {
     const s = Object.assign(base, data);
     s.stats = Object.assign(newState().stats, data.stats);
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
+    if (!Array.isArray(s.runs)) s.runs = [];
     // Saves from before the daily total: count the current streak as collected bonuses
     s.daily = Object.assign({ last: '', streak: 0 }, data.daily);
     if (typeof s.daily.total !== 'number') s.daily.total = s.daily.last ? Math.max(1, s.daily.streak || 0) : 0;

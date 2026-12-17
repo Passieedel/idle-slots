@@ -79,6 +79,7 @@ const CONFIG = {
   // Cards
   cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
   albumBonus: 0.005,
+  runLog: 10, // cash-outs kept in the run history
   regularsBonus: 0.01, // permanent chips on cash-out per daily bonus ever collected
   roundBonus: 0.25,
 

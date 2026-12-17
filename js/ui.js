@@ -780,9 +780,10 @@ function renderCashout() {
   let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once the run is worth at least 1 chip.
     Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
     <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
-    ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}</div>
+    ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+  html += runLogHtml();
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
@@ -798,6 +799,23 @@ function renderCashout() {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
+}
+// Chips per minute right now against your best run: the moment the rate peaks is a good time to cash out
+function rateHtml(f) {
+  if (f <= 0) return '';
+  const now = chipsPerMin(), best = bestRunRate();
+  const cls = best && now >= best ? 'hot' : '';
+  return `<div class="rate ${cls}"><b>${fmt(now)}</b> chips per minute now${best ? ` · best run ${fmt(best)}/min${now >= best ? ' · beating it!' : ''}` : ''}</div>`;
+}
+function runLogHtml() {
+  const runs = state.runs || [];
+  if (!runs.length) return '';
+  const best = bestRunRate();
+  return `<h3>Last ${runs.length} run${runs.length === 1 ? '' : 's'} <small class="muted">chips per minute shows which run length pays best</small></h3>
+    <table class="runlog"><tr><th>Run</th><th>Time</th><th>Chips</th><th>Per min</th></tr>${runs.map((r, i) => {
+      const rate = r.chips / r.min;
+      return `<tr class="${!r.ch && rate >= best ? 'best' : ''}"><td>${i === 0 ? 'last' : '−' + i}${r.ch ? ' ★' : ''}</td><td>${fmtTime(r.min * 60)}</td><td>${fmt(r.chips)}</td><td>${fmt(rate)}</td></tr>`;
+    }).join('')}</table>${runs.some((r) => r.ch) ? '<p class="small muted">★ = played as a challenge</p>' : ''}`;
 }
 async function confirmCashout() {
   const f = chipsOnCashout();
