@@ -1116,6 +1116,7 @@ function buyCrownUpgrade(id) { return buyShop('crownUps', CROWN_UPGRADES, 'crown
 function buySkin(id) {
   const sk = SKINS.find((x) => x.id === id);
   if (!sk) return false;
+  if (sk.earned && !state.skins.includes(id)) return false;
   if (!state.skins.includes(id)) { if (state.crowns < sk.cost) return false; state.crowns -= sk.cost; state.skins.push(id); }
   state.skin = id;
   return true;

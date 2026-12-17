@@ -618,8 +618,8 @@ function renderShop() {
   }).join('') + '</div>';
   html += '<h3>Machine skins</h3><div class="skins">' + SKINS.map((sk) => {
     const own = state.skins.includes(sk.id), on = state.skin === sk.id;
-    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && state.crowns < sk.cost ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
-      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : `${sk.cost} 👑`}</small></button>`;
+    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? 'Every achievement' : `${sk.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
   const p = $('panel-shop');
   p.innerHTML = ink(html);
@@ -1034,12 +1034,13 @@ let achCat = 'all';
 const bootAt = Date.now();
 function renderAchievements() {
   const total = ACHIEVEMENTS.length, done = achCount();
+  const nextMs = ACHIEVEMENTS.find((a) => a.cat === 'goal' && !state.ach[a.id]);
   const cats = ACH_CATS.map((c) => {
     const list = ACHIEVEMENTS.filter((a) => a.cat === c.id);
     return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
   });
   let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them.</p>
-    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned</p></div></div>
+    <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
     <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}</button>`).join('')}</div>`;
   const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
     .map((a, i) => ({ a, i, got: !!state.ach[a.id] }))

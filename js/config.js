@@ -114,6 +114,8 @@ const SKINS = [
   { id: 'neon',    name: 'Plum Press',   cost: 100, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
   { id: 'royal',   name: 'Ink Blue',     cost: 100, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
   { id: 'gold',    name: 'Newsprint',    cost: 200, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
+  // Not for sale: earned by getting every achievement
+  { id: 'gull',    name: 'Gilded Gull',  cost: 0, earned: true, c1: '#e0a412', c2: '#a8760a', trim: '#211c16' },
 ];
 
 // Challenges modify a few costs

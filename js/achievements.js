@@ -5,6 +5,7 @@
 // Counters and flags they read live in state.feats (see feat/flag/spinFeats in core.js).
 // ===========================================================================
 const ACH_CATS = [
+  { id: 'goal',     name: 'Milestones' },
   { id: 'machine',  name: 'Machine' },
   { id: 'combos',   name: 'Combos' },
   { id: 'coins',    name: 'Coins' },
@@ -39,7 +40,7 @@ achFamily('machine', 'pull', ['Hands On', 'Lever Arm', 'Tennis Elbow', 'Iron Gri
 achFamily('machine', 'free', ['On the House', 'Free Lunch', 'Bonus Round Regular'], [1, 25, 250], () => state.stats.freeRounds || 0, 'free-spin rounds', [null, { spins: 3 }, { crowns: 10 }]);
 achAdd('machine', 'scat5', 'Ticket Storm', 'Five scatters in one spin', { test: achFlag('scat5'), reward: { crowns: 10 } });
 achAdd('machine', 'skin', 'New Paint', 'Give the machine a new colour', { test: () => state.skins.length > 1 });
-achAdd('machine', 'skins', 'Full Wardrobe', 'Own every machine colour', { test: () => state.skins.length >= SKINS.length });
+achAdd('machine', 'skins', 'Full Wardrobe', 'Buy every machine colour', { test: () => SKINS.every((k) => k.earned || state.skins.includes(k.id)) });
 achAdd('machine', 'mech', 'Hired Help', 'Hire the Mechanic', { test: () => state.ladder >= 2 });
 
 // --- Combos ----------------------------------------------------------------
@@ -137,7 +138,15 @@ achAdd('secret', 'track', 'Change the Record', 'Pick another music track', { tes
 achAdd('secret', 'broke', 'Down to the Last Coin', 'Spend until less than 1% of your coins is left, with over a million spent', { test: achFlag('broke'), secret: true });
 achAdd('secret', 'guide', 'Read the Manual', 'Open the guide', { test: achFlag('guide'), secret: true });
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
-achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
+achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
+
+// --- Milestones: the long goal. Counted over all other achievements; the last one gives a machine colour you can't buy.
+const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal');
+const achBaseCount = () => achBase().filter((a) => state.ach[a.id]).length;
+[[50, 'Getting Noticed', { crowns: 10 }], [100, 'Local Legend', { crowns: 20 }], [150, 'Talk of the Pier', { crowns: 30 }], [200, 'Hall of Fame', { crowns: 50 }]].forEach(([n, name, reward], i) =>
+  achAdd('goal', 'goal' + (i + 1), name, `Earn ${n} achievements`, { val: achBaseCount, goal: n, reward }));
+achAdd('goal', 'goalall', 'The Gilded Gull', 'Earn every achievement', { val: achBaseCount, goal: 0, reward: { crowns: 100, skin: 'gull' } });
+ACHIEVEMENTS[ACHIEVEMENTS.length - 1].goal = achBase().length;
 
 // ---------------------------------------------------------------------------
 // Checking and rewards
@@ -145,8 +154,11 @@ achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every categ
 const achDone = (a) => (a.val ? a.val() >= a.goal : a.test());
 function achRewardText(r) {
   if (!r) return '';
-  const k = Object.keys(r)[0], n = r[k];
-  return `+${n} ${{ crowns: 'crown', shards: 'gem shard', spins: 'wheel spin', tokens: 'token', gold: 'gold' }[k]}${n > 1 && k !== 'gold' ? 's' : ''}`;
+  return Object.keys(r).map((k) => {
+    if (k === 'skin') return `the ${SKINS.find((x) => x.id === r.skin).name} machine colour`;
+    const n = r[k];
+    return `+${n} ${{ crowns: 'crown', shards: 'gem shard', spins: 'wheel spin', tokens: 'token', gold: 'gold' }[k]}${n > 1 && k !== 'gold' ? 's' : ''}`;
+  }).join(' and ');
 }
 function grantAchReward(r) {
   if (!r) return;
@@ -155,6 +167,7 @@ function grantAchReward(r) {
   if (r.spins) state.wheelSpins += r.spins;
   if (r.tokens) state.tokens += r.tokens;
   if (r.gold) state.gold += r.gold;
+  if (r.skin && !state.skins.includes(r.skin)) state.skins.push(r.skin);
 }
 // Called with the trophy check. Also keeps the counters that only a look at the clock or the state can give.
 function checkAchievements() {

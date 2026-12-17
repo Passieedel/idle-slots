@@ -217,5 +217,10 @@ t('achievements', () => {
   g('spinFeats([{ combo: { key: "jackpot" }, syms: [6,6,6,6,6] }, { combo: { key: "mega" }, syms: [6,6,6,6,6] }, { combo: { key: "pair" }, syms: [1,1,2] }], 10, 0, true)');
   assert.ok(g('state.feats.jj && state.feats.fullboard && state.feats.pulls === 1'), 'spin feats recorded');
   assert.equal(g('ACHIEVEMENTS.find((a) => a.id === "spin1").desc'), '1 spin');
+  assert.ok(!g('buySkin("gull")'), 'the Gilded Gull is not for sale');
+  g('for (const a of achBase()) state.ach[a.id] = 1'); g('checkAchievements()');
+  assert.ok(g('!!state.ach.goalall && state.skins.includes("gull")'), 'every achievement gives the Gilded Gull');
+  assert.ok(g('buySkin("gull")') && g('state.skin') === 'gull');
+  g('state.skin = "classic"');
 });
 console.log(n, 'checks passed');
