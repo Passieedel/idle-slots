@@ -265,4 +265,26 @@ t('foundry milestones', () => {
   assert.equal(g('state.chipShop.luck'), 6); assert.equal(g('state.chipShop.house'), 2, 'half of the rest');
   assert.ok(Math.abs(g('state.chips') / 5e28 - 1) < 1e-6, '5% of melted chips'); assert.ok(g('state.framed[3]'), 'frames stay');
 });
+t('earned helpers', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 10');
+  assert.ok(!g('autoOpen("cash")'));
+  g('state.challenges.tight = { best: 60, done: true }; state.challenges.sleeve = { best: 30, done: true }');
+  assert.ok(g('autoOpen("cash") && autoOpen("burn")'));
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12; state.runStart = Date.now() - 5 * 60e3');
+  assert.ok(!g('tickAuto().cash'), 'off by default');
+  g('state.auto.cash = "time"; state.auto.min = 10'); assert.ok(!g('tickAuto().cash'), 'not before 10 min');
+  g('state.auto.min = 4'); const c = g('state.stats.cashouts'); assert.ok(g('tickAuto().cash')); assert.equal(g('state.stats.cashouts'), c + 1);
+  // never inside a challenge
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12; state.runStart = Date.now() - 60 * 60e3; state.challenge = "bare"'); assert.ok(!g('tickAuto().cash')); g('state.challenge = null');
+  // peak: cashes out once the rate has stayed 5% under its best for 20 seconds
+  g('state.auto.cash = "peak"; state.peakRate = 1e30; state.dropSec = 0');
+  let got = false; for (let i = 0; i < 25 && !got; i++) got = !!g('tickAuto().cash');
+  assert.ok(got, 'peak mode cashed out');
+  // Sweeper burns jinx cards
+  g('state.hand = [JINX, JINX + 1, 5]; state.tokens = 1000; state.burnCount = 0');
+  assert.equal(g('tickAuto().burned'), 2); assert.equal(g('jinxInHand()'), 0);
+  g('state.auto.burn = false; state.hand = [JINX]'); assert.ok(!g('tickAuto().burned'), 'can be switched off');
+});
 console.log(n, 'checks passed');

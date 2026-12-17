@@ -211,8 +211,8 @@ const CHALLENGES = [
   { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 1 }, goal: 15, reward: 'All combo multipliers ×1.5 forever' },
   { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { cashouts: 2 }, goal: 50, reward: 'All wheel prizes ×2 forever' },
   { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { cashouts: 3 }, goal: 18, reward: 'Payline 1 earns ×10 forever' },
-  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 30, reward: 'Every run starts with 5 random cards' },
-  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 60, reward: 'Levels cost 20% less forever' },
+  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 30, reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
+  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 60, reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
   { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { cashouts: 12 }, goal: 90, reward: 'Lever pulls earn ×3 forever' },
   { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, goal: 30, reward: 'Every cash-out gives 1 gem shard' },
   { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { smelts: 2 }, goal: 120, reward: '+10 luck on all paylines' },
@@ -264,6 +264,18 @@ const TROPHIES = [
   { id: 'bigcash',  name: 'High Roller',  what: 'chips in one cash-out', val: () => state.stats.bestChips || 0,    tiers: [100, 1e3, 1e4, 1e5, 1e6], boost: 'chips', per: 0.03 },
   { id: 'climber',  name: 'Ladder Climber', what: 'ladder rungs and stakes', val: () => state.ladder + (state.stakes || 0), tiers: [1, 3, 6, 10, 20], boost: 'chips', per: 0.04 },
   { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
+];
+
+// Helpers you earn by beating a challenge. They keep working through cash-outs and smelts.
+const AUTOS = {
+  burn: { ch: 'sleeve', name: 'Sweeper',       desc: 'Burns jinx cards from your hand as soon as you have the tokens' },
+  cash: { ch: 'tight',  name: 'Night Manager', desc: 'Cashes out for you by your own rule (never during a challenge)' },
+};
+const AUTO_CASH_MODES = [
+  { id: 'off',  name: 'Off' },
+  { id: 'time', name: 'After a set number of minutes' },
+  { id: 'chips', name: 'Once the run is worth a set number of chips' },
+  { id: 'peak', name: 'When chips per minute starts to drop' },
 ];
 
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.

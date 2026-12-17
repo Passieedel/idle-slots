@@ -783,6 +783,7 @@ function renderCashout() {
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+  if (state.stats.cashouts >= 5) html += autoHtml();
   html += runLogHtml();
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
@@ -799,6 +800,7 @@ function renderCashout() {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
+  wireAuto(p);
 }
 // Chips per minute right now against your best run: the moment the rate peaks is a good time to cash out
 function rateHtml(f) {
@@ -816,6 +818,43 @@ function runLogHtml() {
       const rate = r.chips / r.min;
       return `<tr class="${!r.ch && rate >= best ? 'best' : ''}"><td>${i === 0 ? 'last' : '−' + i}${r.ch ? ' ★' : ''}</td><td>${fmtTime(r.min * 60)}</td><td>${fmt(r.chips)}</td><td>${fmt(rate)}</td></tr>`;
     }).join('')}</table>${runs.some((r) => r.ch) ? '<p class="small muted">★ = played as a challenge</p>' : ''}`;
+}
+// The earned helpers (Sweeper, Night Manager)
+function autoTick() {
+  const r = tickAuto();
+  if (r.burned) toast(`Sweeper burned ${r.burned} jinx card${r.burned > 1 ? 's' : ''}`, '🔥');
+  if (r.cash) {
+    sfx('cash'); shown = []; machineKey = '';
+    toast(`Night Manager cashed out: +${fmt(r.cash.chips)} chips`, '🟡');
+    if (r.cash.frames) toast(`${r.cash.frames} frame${r.cash.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
+    save(); scheduleSpin(); renderAll();
+  }
+}
+function autoHtml() {
+  const open = Object.keys(AUTOS).filter(autoOpen);
+  const locked = Object.keys(AUTOS).filter((k) => !autoOpen(k));
+  const chName = (k) => CHALLENGES.find((t) => t.id === AUTOS[k].ch).name;
+  let html = `<h3>Helpers <small class="muted">earned by beating challenges · ${open.length}/${Object.keys(AUTOS).length}</small></h3><div class="shop">`;
+  if (autoOpen('cash')) {
+    const a = state.auto;
+    html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.cash.name}</div><div class="item-desc">${AUTOS.cash.desc}</div>
+      <div class="auto-row"><select id="auto-cash">${AUTO_CASH_MODES.map((m) => `<option value="${m.id}" ${a.cash === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
+      ${a.cash === 'time' ? `<label><input id="auto-min" type="number" min="1" step="1" value="${a.min}"> minutes</label>` : ''}
+      ${a.cash === 'chips' ? `<label><input id="auto-chips" type="number" min="1" step="1" value="${a.chips}"> chips</label>` : ''}</div>
+      ${a.cash === 'peak' && state.peakRate ? `<div class="small muted">Best this run: ${fmt(state.peakRate)} chips per minute</div>` : ''}</div></div>`;
+  }
+  if (autoOpen('burn')) html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.burn.name}</div><div class="item-desc">${AUTOS.burn.desc}</div></div>
+    <button class="btn buy" id="auto-burn">${state.auto.burn ? 'On' : 'Off'}</button></div>`;
+  html += locked.map((k) => `<div class="item maxed"><div class="item-main"><div class="item-name">🔒 ${AUTOS[k].name}</div><div class="item-desc">${AUTOS[k].desc}. Beat the challenge ${esc(chName(k))} to hire.</div></div></div>`).join('');
+  return html + '</div>';
+}
+function wireAuto(p) {
+  const sel = p.querySelector('#auto-cash');
+  if (sel) sel.addEventListener('change', () => { state.auto.cash = sel.value; state.dropSec = 0; save(); renderAll(); });
+  const num = (id, key) => { const el = p.querySelector(id); if (el) el.addEventListener('change', () => { state.auto[key] = Math.max(1, Math.floor(+el.value || 1)); save(); }); };
+  num('#auto-min', 'min'); num('#auto-chips', 'chips');
+  const b = p.querySelector('#auto-burn');
+  if (b) b.addEventListener('click', () => { state.auto.burn = !state.auto.burn; sfx('buy'); save(); renderAll(); });
 }
 async function confirmCashout() {
   const f = chipsOnCashout();
@@ -1310,6 +1349,7 @@ function init() {
     checkTrophies();
     if (ticks % 4 === 2) { if (Date.now() - Math.max(lastInput, bootAt) > 600000) state.feats.idle = 1; checkAchievements(); }
     if (hasRung('autogild') && gildReady()) { gildAll(); }
+    if (ticks % 4 === 1) autoTick();
     if (ticks % 8 === 0) syncDeck();
     if (ticks % 8 === 4) storyTick();
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();

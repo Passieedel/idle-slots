@@ -615,3 +615,8 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .runlog th:first-child, .runlog td:first-child { text-align: left; }
 .runlog th { font-family: var(--hand); border-bottom: 2px solid var(--ink); }
 .runlog tr.best td { background: var(--mustard); font-weight: 700; }
+/* Earned helpers (cash-out screen) */
+.auto-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-family: var(--type); font-size: .85rem; }
+.auto-row select, .auto-row input { font: inherit; padding: 4px 6px; border: 2px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; }
+.auto-row input { width: 6em; }
+.item.auto, .item.auto .item-main { min-width: 0; } .auto-row select { width: 100%; min-width: 0; }

@@ -23,6 +23,8 @@ function freshRun(s) {
     earned: 0,            // coins earned this run: chips on cash-out come from this
     chipBonus: s ? s.chipBonus : 0,
     runStart: Date.now(),
+    peakRate: 0,          // best chips per minute seen this run (for the Night Manager)
+    dropSec: 0,
   };
 }
 
@@ -38,6 +40,7 @@ function newState() {
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
+    auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
@@ -1067,6 +1070,7 @@ function load(raw) {
     s.stats = Object.assign(newState().stats, data.stats);
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
     if (!Array.isArray(s.runs)) s.runs = [];
+    s.auto = Object.assign(newState().auto, data.auto);
     // Saves from before the daily total: count the current streak as collected bonuses
     s.daily = Object.assign({ last: '', streak: 0 }, data.daily);
     if (typeof s.daily.total !== 'number') s.daily.total = s.daily.last ? Math.max(1, s.daily.streak || 0) : 0;
@@ -1106,6 +1110,34 @@ const offlineHours = () => CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'ni
 // ---------------------------------------------------------------------------
 // Mechanic: buys the cheapest upgrade for you
 // ---------------------------------------------------------------------------
+// Earned helpers (AUTOS): open once their challenge is beaten
+const autoOpen = (k) => { const r = state.challenges[AUTOS[k].ch]; return !!(r && r.done); };
+// Called by the UI every second. Returns { burned, cash } when a helper did something.
+function tickAuto() {
+  const out = {};
+  if (autoOpen('burn') && state.auto.burn) {
+    let n = 0;
+    while (jinxInHand() > 0 && state.tokens >= burnCost() && n < 5 && burnJinx()) n++;
+    if (n) out.burned = n;
+  }
+  const f = chipsOnCashout();
+  if (f > 0) state.peakRate = Math.max(state.peakRate || 0, chipsPerMin());
+  if (autoOpen('cash') && state.auto.cash !== 'off' && !state.challenge && f > 0 && autoCashDue(f)) out.cash = cashOut();
+  return out;
+}
+function autoCashDue(f) {
+  const a = state.auto;
+  if (a.cash === 'time') return runMinutes() >= Math.max(1, +a.min || 0);
+  if (a.cash === 'chips') return f >= Math.max(1, +a.chips || 0);
+  // peak: give the run 2 minutes, then cash out once the rate falls 5% under its best
+  // (it must stay under for 20 seconds: chips come in whole steps, so the rate wobbles)
+  if (a.cash === 'peak') {
+    const low = runMinutes() >= 2 && state.peakRate > 0 && chipsPerMin() < 0.95 * state.peakRate;
+    state.dropSec = low ? (state.dropSec || 0) + 1 : 0;
+    return state.dropSec >= 20;
+  }
+  return false;
+}
 const mechanicWorking = () => hasRung('autobuy') && !state.mechanicOff;
 // Called every tick by the UI with the seconds passed; returns purchases made
 let mechanicClock = 0;
