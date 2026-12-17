@@ -92,8 +92,12 @@ const CONFIG = {
   adCrowns: [[5, 40], [8, 30], [12, 18], [20, 9], [40, 3]], // [amount, weight]
   adsPerDay: 10,
   adCooldown: 120, // seconds between ads
+  // Ad Boost: an optional ad gives income ×2 for an hour, stacking up to 4 hours. Keeps running while the app is closed.
+  adBoost: { mult: 2, secs: 3600, maxSecs: 4 * 3600, perDay: 8 },
+  // Welcome back: an optional ad doubles what the machine earned while you were away
+  offlineAd: { mult: 2, minSecs: 300, perDay: 5 },
   // Public web address of privacy.html (the stores require one). Shown in Settings when set.
-  privacyUrl: '',
+  privacyUrl: 'https://passieedel.github.io/idle-slots/privacy.html',
 };
 
 // Crown shop: convenience and looks. Nothing here is needed to progress.

@@ -607,3 +607,8 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .ach-main { flex: 1; min-width: 0; } .ach-name { font-family: var(--hand); font-weight: 800; }
 .ach-reward { flex: 0 0 auto; max-width: 34%; text-align: right; font-family: var(--type); color: var(--red); }
 .ach .progress { margin: 5px 0 2px; }
+
+/* Ad Boost badge and the small ad offer on the machine */
+.badge.boost { background: #f5e6b4; }
+button.badge.ad-offer { cursor: pointer; background: var(--paper, #efe4cb); border-style: dashed; font: inherit; font-size: .8rem; font-family: var(--type); }
+button.badge.ad-offer:active { transform: translate(1px, 1px) rotate(-1deg); }

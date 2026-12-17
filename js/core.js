@@ -33,7 +33,7 @@ function newState() {
     shards: 0, sockets: [], gems: [], gemSeq: 0,
     album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
-    turboUntil: 0, chipBonus: 0,
+    turboUntil: 0, boostUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
@@ -41,7 +41,7 @@ function newState() {
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0 },
     tabsSeen: {},
-    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, mechanicOff: false,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -467,6 +467,7 @@ function incomeFactors() {
     ['Jinx cards', Math.pow(0.8, jinxInHand())],
     ['Album', 1 + albumPer * state.album.length],
     ['Turbo', Date.now() < state.turboUntil ? turboMult() : 1],
+    ['Ad Boost', boostNow()],
     ['Challenge', inC('house') ? 0.01 : 1],
     ['Gem traits', 1 + traitSum('coin')],
     ['Trophies', 1 + trophyBoost('income')],
@@ -653,7 +654,7 @@ function resolveSpin(manual = false, k = 1) {
     state.stats.freeRounds++;
     addMeter(CONFIG.freeSpinCardPts);
   }
-  if (!free) { state.lastRolls.push(total / turboNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
+  if (!free) { state.lastRolls.push(total / turboNow() / boostNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
   return { lines, total, free, k, scatters, freeStarted, manual };
 }
 
@@ -681,10 +682,11 @@ function medianRoll() {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-// lastRolls hold one plain spin (no turbo, no multi-spin), so offline time and Time Warp never pay a turbo that has run out
+// lastRolls hold one plain spin (no turbo, no Ad Boost, no multi-spin), so offline time and Time Warp never pay a boost that has run out
 const turboNow = () => (Date.now() < state.turboUntil ? turboMult() : 1);
+const boostNow = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.mult : 1);
 const baseIncomePerSec = () => (autoOn() ? medianRoll() * multiK() / (spinDelay() / 1000) : 0);
-const incomePerSec = () => baseIncomePerSec() * turboNow();
+const incomePerSec = () => baseIncomePerSec() * turboNow() * boostNow();
 const interestRate = () => 0.02 * lvl(state.chipShop, 'interest');
 function interestPerSec() {
   const rate = interestRate();
@@ -1052,11 +1054,16 @@ function applyOffline() {
   if (secs < 30) return null;
   featMax('awayMin', away / 60);
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
-  const earned = spins * multiK() * medianRoll();
+  // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
+  const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - state.lastSeen) / 1000));
+  const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
+  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll();
   earn(earned);
+  // Whole-away earnings an ad can double (once, see doubleOffline)
+  state.offlinePending = secs >= CONFIG.offlineAd.minSecs ? earned : 0;
   const before = state.wheelSpins;
   tickWheel(secs);
-  return { secs, away, capped: away > maxSecs, earned, spins, wheel: state.wheelSpins - before, maxSecs };
+  return { secs, away, capped: away > maxSecs, earned, spins, boosted: boostSecs, wheel: state.wheelSpins - before, maxSecs };
 }
 
 // ---------------------------------------------------------------------------
@@ -1098,6 +1105,32 @@ function rewardAd() {
   amount = Math.round(amount * (1 + 0.25 * lvl(state.crownUps, 'adboost')));
   state.crowns += amount;
   return amount;
+}
+// Extra ad offers: Ad Boost and doubling offline earnings. Each has its own daily limit, apart from the crown ads.
+function adUses() {
+  if (!state.adUses || state.adUses.day !== dayKey()) state.adUses = { day: dayKey(), boost: 0, offline: 0 };
+  return state.adUses;
+}
+const boostLeft = () => Math.max(0, ((state.boostUntil || 0) - Date.now()) / 1000);
+const boostAdsLeft = () => Math.max(0, CONFIG.adBoost.perDay - adUses().boost);
+// Ready when an ad adds the full hour (never a wasted ad) and today's boost ads aren't used up
+const boostReady = () => boostAdsLeft() > 0 && boostLeft() + CONFIG.adBoost.secs <= CONFIG.adBoost.maxSecs;
+function addBoost() {
+  if (!boostReady()) return 0;
+  adUses().boost++;
+  state.boostUntil = Date.now() + (boostLeft() + CONFIG.adBoost.secs) * 1000;
+  feat('boosts');
+  return CONFIG.adBoost.secs;
+}
+const offlineAdReady = () => state.offlinePending > 0 && adUses().offline < CONFIG.offlineAd.perDay;
+function doubleOffline() {
+  if (!offlineAdReady()) return 0;
+  adUses().offline++;
+  const extra = state.offlinePending * (CONFIG.offlineAd.mult - 1);
+  state.offlinePending = 0;
+  earn(extra);
+  feat('doubled');
+  return extra;
 }
 function timeWarp(secs) {
   const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
