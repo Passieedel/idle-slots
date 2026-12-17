@@ -635,3 +635,8 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .path.on { background: var(--mustard); } .path.off { opacity: .45; box-shadow: none; }
 .path:disabled { cursor: default; }
 .path-tier.locked .path { opacity: .4; box-shadow: none; }
+
+/* Ad Boost badge and the small ad offer on the machine */
+.badge.boost { background: #f5e6b4; }
+button.badge.ad-offer { cursor: pointer; background: var(--paper, #efe4cb); border-style: dashed; font: inherit; font-size: .8rem; font-family: var(--type); }
+button.badge.ad-offer:active { transform: translate(1px, 1px) rotate(-1deg); }
