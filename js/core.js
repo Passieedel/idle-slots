@@ -42,7 +42,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
-    notes: 0, bank: {}, // Bank Notes and the Bank shop (from breaking the bank, kept forever)
+    notes: 0, bank: {}, smeltsAtBreak: 0, // Bank Notes and the Bank shop (from breaking the bank, kept forever)
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
@@ -549,6 +549,7 @@ function breakBank() {
   const notes = notesFor();
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
+  state.smeltsAtBreak = state.stats.smelts;
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
   if (!kept.frames) { state.framed = {}; state.frames = 0; }
@@ -567,7 +568,7 @@ function pathFx(key) {
   for (const o of pathOn()) {
     const v = o.fx[key];
     if (v === undefined) continue;
-    if (key === 'luck') m += v; else if (key === 'slow') m *= Math.min(4, 1 + v * runMinutes()); else if (key === 'quick') m *= runMinutes() <= 5 ? v : 1; else m *= v;
+    if (key === 'luck') m += v; else if (key === 'slow') m *= Math.min(6, 1 + v * runMinutes()); else if (key === 'quick') m *= runMinutes() <= 5 ? v : 1; else m *= v;
   }
   return key === 'luck' ? m - 1 : m;
 }
@@ -882,7 +883,8 @@ function trackChallenge() {
 
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
 const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / smeltNeed())) / Math.log(8))));
-const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts) * Math.pow(0.5, lvl(state.bank, 'hotfurnace'));
+// The smelt price climbs with the smelts since the last break of the bank (a break starts the climb over)
+const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts - (state.smeltsAtBreak || 0)) * Math.pow(0.5, lvl(state.bank, 'hotfurnace'));
 const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * Math.pow(2, lvl(state.bank, 'goldrush'));
 const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
 // What the foundry milestones let you keep (milestones count the smelts done before this one)
