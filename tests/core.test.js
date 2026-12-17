@@ -313,4 +313,13 @@ t('challenge time records', () => {
   assert.ok(Math.abs(g('chTimeTotal()') - 0.05) < 1e-6, 'full bonus under par');
   g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.ok(g(`state.chTimes["${id}"]`) > 0, 'kept through smelts');
 });
+t('gull roost', () => {
+  g('state = newState(); syncDeck()');
+  g('tickGulls(3600)'); assert.equal(g('state.gulls'), 1, 'closed before 2 smelts');
+  g('state.stats.smelts = 2; tickGulls(120)'); assert.ok(Math.abs(g('state.gulls') - 2) < 1e-6, 'doubles in 2 minutes');
+  g('tickGulls(1e6)'); assert.equal(g('state.gulls'), 1000, 'capped by the roost');
+  assert.ok(Math.abs(g('gullMult()') - 1.3) < 1e-9);
+  g('state.shards = 1e6'); assert.ok(g('buyShop("roost", ROOST_SHOP, "shards", "nest")')); g('tickGulls(1e6)'); assert.equal(g('state.gulls'), 1e4);
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.gulls'), 1); assert.equal(g('state.roost.nest'), 1, 'upgrades stay');
+});
 console.log(n, 'checks passed');

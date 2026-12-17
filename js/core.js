@@ -42,6 +42,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
+    gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
@@ -491,6 +492,7 @@ function incomeFactors() {
     ['Golden Goose', inHand('goose') ? 1.75 : 1],
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
+    ['Gull Roost', gullMult()],
     ['Achievement rows', typeof achRowTotal === 'function' ? 1 + ACH_ROW.bonus * achRowTotal() : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
@@ -532,6 +534,15 @@ function gemMult(r, type) {
   const g = activeGem(r);
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
+}
+// Gull Roost
+const roostOpen = () => state.stats.smelts >= ROOST.open;
+const gullCap = () => ROOST.cap * Math.pow(10, lvl(state.roost, 'nest'));
+const gullRate = () => (Math.LN2 / ROOST.double) * Math.pow(1.5, lvl(state.roost, 'breed')); // per second
+const gullMult = () => (roostOpen() ? 1 + (ROOST.per + 0.05 * lvl(state.roost, 'song')) * Math.log10(Math.max(1, state.gulls)) : 1);
+function tickGulls(dt) {
+  if (!roostOpen() || state.gulls >= gullCap()) return;
+  state.gulls = Math.min(gullCap(), Math.max(1, state.gulls) * Math.exp(gullRate() * dt));
 }
 // Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
 const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
@@ -854,6 +865,7 @@ function smelt() {
   // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
   state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;
+  state.gulls = 1;
   newRun();
   return { gold, gem: g };
 }
@@ -1086,6 +1098,7 @@ function load(raw) {
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
+    s.roost = s.roost || {}; if (!(s.gulls >= 1)) s.gulls = 1;
     s.auto = Object.assign(newState().auto, data.auto);
     // Saves from before the daily total: count the current streak as collected bonuses
     s.daily = Object.assign({ last: '', streak: 0 }, data.daily);
@@ -1115,6 +1128,7 @@ function applyOffline() {
   earn(earned);
   const before = state.wheelSpins;
   tickWheel(secs);
+  tickGulls(away); // gulls breed through the whole time away, not just the paid offline hours
   return { secs, away, capped: away > maxSecs, earned, spins, wheel: state.wheelSpins - before, maxSecs };
 }
 

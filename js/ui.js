@@ -920,6 +920,14 @@ function renderSmelter() {
     const on = state.stats.smelts >= m.n;
     return `<div class="rung ${on ? 'done' : state.stats.smelts + 1 >= m.n ? 'next' : 'locked'}"><div class="rung-n">${m.n}</div><div class="item-main"><div class="item-name">${esc(m.name)}</div><div class="item-desc">${esc(m.desc)}</div></div>${on ? '<span class="check">✓</span>' : `<span class="muted">${m.n} smelt${m.n === 1 ? '' : 's'}</span>`}</div>`;
   }).join('') + '</div>';
+  html += `<h3>Gull Roost <small class="muted">${roostOpen() ? `upgrades with gem shards · you have ${fmt(state.shards)}` : `opens after ${ROOST.open} smelts (${state.stats.smelts}/${ROOST.open})`}</small></h3>`;
+  if (roostOpen()) {
+    const full = state.gulls >= gullCap();
+    html += `<div class="tile roost"><div class="tile-title"><span id="gull-n">${fmt(state.gulls)}</span> gulls <b>income ×${gullMult().toFixed(2)}</b></div>
+      <div class="progress"><i style="width:${(100 * Math.log10(Math.max(1, state.gulls))) / Math.log10(gullCap())}%"></i></div>
+      <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>`;
+    html += shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards');
+  }
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
@@ -941,6 +949,7 @@ function renderSmelter() {
     save(); scheduleSpin(); renderAll();
   });
   wireShop(p, VAULT_SHOP);
+  if (roostOpen()) wireShop(p, ROOST_SHOP);
   p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
 }
 
@@ -1365,6 +1374,7 @@ function init() {
     last = now;
     if (document.hidden) return; // paused in the background; the time away is paid on return
     tickWheel(dt);
+    tickGulls(dt);
     state.money += interestPerSec() * dt;
     if (inHand('pitboss')) state.pitSec += Math.min(5, dt);
     trackChallenge();

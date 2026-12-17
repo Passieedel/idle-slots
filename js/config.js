@@ -280,6 +280,15 @@ const AUTO_CASH_MODES = [
   { id: 'peak', name: 'When chips per minute starts to drop' },
 ];
 
+// Gull Roost (opens after 2 smelts): gulls breed by themselves up to the roost's size, also while you are away.
+// More gulls = more income. The flock flies off at a smelt; roost upgrades (gem shards) stay.
+const ROOST = { open: 2, double: 120, cap: 1e3, per: 0.1 };
+const ROOST_SHOP = [
+  { id: 'breed', name: 'Nesting Boxes', desc: 'Gulls breed ×1.5 faster per level',            cost: (l) => 10 * Math.pow(2.2, l), max: 10 },
+  { id: 'nest',  name: 'Bigger Roost',  desc: 'Room for ×10 more gulls per level',            cost: (l) => 15 * Math.pow(2.5, l), max: 12 },
+  { id: 'song',  name: 'Gull Song',     desc: 'Each ×10 gulls gives +5% more income per level', cost: (l) => 25 * Math.pow(3, l), max: 8 },
+];
+
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
 const FOUNDRY = [
   { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },
