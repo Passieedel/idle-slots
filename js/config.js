@@ -289,6 +289,27 @@ const ROOST_SHOP = [
   { id: 'song',  name: 'Gull Song',     desc: 'Each ×10 gulls gives +5% more income per level', cost: (l) => 25 * Math.pow(3, l), max: 8 },
 ];
 
+// Foundry Paths: after each smelt you pick one of three on every open tier. The picks hold until the next smelt,
+// then you choose again. Effects: income/chips/meter are multipliers, luck adds, speed makes spins faster.
+const PATHS = [
+  { open: 1, opts: [
+    { id: 'p1a', name: 'Counting House', desc: 'All income ×2',             fx: { income: 2 } },
+    { id: 'p1b', name: 'Card Table',     desc: 'Card meter fills ×1.5 faster', fx: { meter: 1.5 } },
+    { id: 'p1c', name: 'Horseshoe',      desc: '+5 luck on every payline',  fx: { luck: 5 } } ] },
+  { open: 3, opts: [
+    { id: 'p2a', name: 'Chip Mould',     desc: 'Chips on cash-out ×1.3',    fx: { chips: 1.3 } },
+    { id: 'p2b', name: 'Greased Spindle', desc: 'The machine spins 15% faster', fx: { speed: 0.85 } },
+    { id: 'p2c', name: 'Night Ledger',   desc: 'All income ×1.5 and card meter ×1.2', fx: { income: 1.5, meter: 1.2 } } ] },
+  { open: 5, opts: [
+    { id: 'p3a', name: 'Quick Hands',    desc: 'Chips ×1.6 on cash-outs within 5 minutes', fx: { quick: 1.6 } },
+    { id: 'p3b', name: 'Slow Burn',      desc: 'Income +3% for every minute of the run, up to ×4', fx: { slow: 0.03 } },
+    { id: 'p3c', name: 'Even Keel',      desc: 'All income ×1.75',          fx: { income: 1.75 } } ] },
+  { open: 8, opts: [
+    { id: 'p4a', name: 'Mint',           desc: 'Chips on cash-out ×1.5',    fx: { chips: 1.5 } },
+    { id: 'p4b', name: 'Engine Room',    desc: 'All income ×4',             fx: { income: 4 } },
+    { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×2 faster', fx: { meter: 2 } } ] },
+];
+
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
 const FOUNDRY = [
   { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },

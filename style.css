@@ -626,3 +626,12 @@ html, body { overflow-x: clip; } /* a toast sliding in from the side must not ma
 .gazette.fresh { animation: gazette-in .5s ease-out; }
 @keyframes gazette-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .gazette.fresh { animation: none; } }
+/* Foundry Paths (Smelter) */
+.paths { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.path-tier { position: relative; display: grid; grid-template-columns: 28px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+.path-n { display: grid; place-items: center; border: 2px solid var(--ink); font-family: var(--hand); font-weight: 900; background: var(--sheet); }
+.path { display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; text-align: left; border: 2px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; font: inherit; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); }
+.path b { font-family: var(--hand); font-size: .85rem; } .path small { font-size: .72rem; line-height: 1.25; }
+.path.on { background: var(--mustard); } .path.off { opacity: .45; box-shadow: none; }
+.path:disabled { cursor: default; }
+.path-tier.locked .path { opacity: .4; box-shadow: none; }

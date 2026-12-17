@@ -322,4 +322,13 @@ t('gull roost', () => {
   g('state.shards = 1e6'); assert.ok(g('buyShop("roost", ROOST_SHOP, "shards", "nest")')); g('tickGulls(1e6)'); assert.equal(g('state.gulls'), 1e4);
   g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.gulls'), 1); assert.equal(g('state.roost.nest'), 1, 'upgrades stay');
 });
+t('foundry paths', () => {
+  g('state = newState(); syncDeck()');
+  assert.ok(!g('pickPath("p1a")'), 'closed before the first smelt');
+  g('state.stats.smelts = 1'); const m = g('globalMult()');
+  assert.ok(g('pickPath("p1a")')); assert.ok(Math.abs(g('globalMult()') / m - 2) < 1e-9, 'income x2');
+  assert.ok(!g('pickPath("p1b")'), 'one per tier'); assert.ok(!g('pickPath("p2a")'), 'tier 2 opens at 3 smelts');
+  g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.equal(g('state.paths.length'), 0, 'choose again after a smelt');
+  g('state.stats.smelts = 5; pickPath("p3b"); state.runStart = Date.now() - 200 * 60e3'); assert.equal(g('pathFx("slow")'), 4, 'Slow Burn caps at x4');
+});
 console.log(n, 'checks passed');

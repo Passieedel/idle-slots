@@ -42,6 +42,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
+    paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
@@ -493,6 +494,7 @@ function incomeFactors() {
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
     ['Gull Roost', gullMult()],
+    ['Foundry Paths', pathFx('income') * pathFx('slow')],
     ['Achievement rows', typeof achRowTotal === 'function' ? 1 + ACH_ROW.bonus * achRowTotal() : 1],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
@@ -502,7 +504,7 @@ const globalMult = () => incomeFactors().reduce((a, [, v]) => a * v, 1);
 function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
-  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1);
+  return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed');
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -510,7 +512,7 @@ const spinDelay = () => spinInterval() * multiK();
 
 function luckPoints(r) {
   const g = activeGem(r);
-  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0);
+  return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck');
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -535,6 +537,26 @@ function gemMult(r, type) {
   if (!g || g.type !== type) return 1;
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
+// Foundry Paths
+const pathOpts = () => PATHS.reduce((a, t) => a.concat(t.opts), []);
+const pathOn = () => pathOpts().filter((o) => (state.paths || []).includes(o.id));
+const pathTierOpen = (i) => state.stats.smelts >= PATHS[i].open;
+const pathTierPick = (i) => PATHS[i].opts.find((o) => (state.paths || []).includes(o.id));
+function pathFx(key) {
+  let m = 1;
+  for (const o of pathOn()) {
+    const v = o.fx[key];
+    if (v === undefined) continue;
+    if (key === 'luck') m += v; else if (key === 'slow') m *= Math.min(4, 1 + v * runMinutes()); else if (key === 'quick') m *= runMinutes() <= 5 ? v : 1; else m *= v;
+  }
+  return key === 'luck' ? m - 1 : m;
+}
+function pickPath(id) {
+  const i = PATHS.findIndex((t) => t.opts.some((o) => o.id === id));
+  if (i < 0 || !pathTierOpen(i) || pathTierPick(i)) return false;
+  state.paths = (state.paths || []).concat([id]);
+  return true;
+}
 // Gull Roost
 const roostOpen = () => state.stats.smelts >= ROOST.open;
 const gullCap = () => ROOST.cap * Math.pow(10, lvl(state.roost, 'nest'));
@@ -547,7 +569,7 @@ function tickGulls(dt) {
 // Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
 const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
-const meterMult = () => (1 + chTimeTotal()) * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
+const meterMult = () => (1 + chTimeTotal()) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
@@ -559,7 +581,8 @@ function chipsOnCashout() {
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
-    * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1));
+    * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
+    * pathFx('chips') * pathFx('quick'));
 }
 // Regular's bonus: every daily bonus ever collected adds a permanent +1% chips on cash-out (survives smelts)
 const dailyTotal = () => (state.daily && state.daily.total) || 0;
@@ -865,7 +888,7 @@ function smelt() {
   // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
   state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;
-  state.gulls = 1;
+  state.gulls = 1; state.paths = [];
   newRun();
   return { gold, gem: g };
 }
@@ -1098,6 +1121,7 @@ function load(raw) {
     s.ads = Object.assign({ day: '', n: 0, last: 0 }, data.ads);
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
+    if (!Array.isArray(s.paths)) s.paths = [];
     s.roost = s.roost || {}; if (!(s.gulls >= 1)) s.gulls = 1;
     s.auto = Object.assign(newState().auto, data.auto);
     // Saves from before the daily total: count the current streak as collected bonuses

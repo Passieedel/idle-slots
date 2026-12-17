@@ -920,6 +920,17 @@ function renderSmelter() {
     const on = state.stats.smelts >= m.n;
     return `<div class="rung ${on ? 'done' : state.stats.smelts + 1 >= m.n ? 'next' : 'locked'}"><div class="rung-n">${m.n}</div><div class="item-main"><div class="item-name">${esc(m.name)}</div><div class="item-desc">${esc(m.desc)}</div></div>${on ? '<span class="check">✓</span>' : `<span class="muted">${m.n} smelt${m.n === 1 ? '' : 's'}</span>`}</div>`;
   }).join('') + '</div>';
+  if (state.stats.smelts >= PATHS[0].open) {
+    html += `<h3>Foundry Paths <small class="muted">pick one per tier · picks hold until your next smelt, then choose again · tiers open at ${PATHS.map((t) => t.open).join(', ')} smelts</small></h3><div class="paths">`;
+    PATHS.forEach((t, i) => {
+      const open = pathTierOpen(i), pick = pathTierPick(i);
+      html += `<div class="path-tier ${open ? '' : 'locked'}"><div class="path-n" title="${open ? '' : `Opens after ${t.open} smelts`}">${open ? i + 1 : '🔒'}</div>${t.opts.map((o) => {
+        const on = pick && pick.id === o.id;
+        return `<button class="path ${on ? 'on' : pick ? 'off' : ''}" data-path="${o.id}" ${!open || pick ? 'disabled' : ''}><b>${esc(o.name)}</b><small>${esc(o.desc)}</small></button>`;
+      }).join('')}</div>`;
+    });
+    html += '</div>';
+  }
   html += `<h3>Gull Roost <small class="muted">${roostOpen() ? `upgrades with gem shards · you have ${fmt(state.shards)}` : `opens after ${ROOST.open} smelts (${state.stats.smelts}/${ROOST.open})`}</small></h3>`;
   if (roostOpen()) {
     const full = state.gulls >= gullCap();
@@ -950,6 +961,11 @@ function renderSmelter() {
   });
   wireShop(p, VAULT_SHOP);
   if (roostOpen()) wireShop(p, ROOST_SHOP);
+  p.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', async () => {
+    const o = pathOpts().find((x) => x.id === b.dataset.path);
+    if (!o || !(await modal({ title: `Take ${o.name}?`, body: `<p>${esc(o.desc)}. This pick holds until your next smelt.</p>`, ok: 'Take it', cancel: 'Not yet' }))) return;
+    if (pickPath(o.id)) { sfx('gild'); save(); renderAll(); }
+  }));
   p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
 }
 
