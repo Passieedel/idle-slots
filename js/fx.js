@@ -95,10 +95,98 @@ const SPRITE = `
 <symbol id="e-box" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 H28 V27 H4Z M4 11 L8 5 H24 L28 11"/><path d="M12 16 H20"/></g></symbol>
 <symbol id="e-medal" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 L14 13 M22 3 L18 13"/><circle cx="16" cy="20" r="7"/><path d="M16 16 V24"/></g></symbol>
 <symbol id="e-cherry" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="22" r="5"/><circle cx="22" cy="23" r="5"/><path d="M10 17 C12 10 16 6 21 4 M22 18 C20 12 20 8 21 4 L26 6"/></g></symbol>
+<symbol id="e-warp" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8 L15 16 L4 24Z M16 8 L27 16 L16 24Z"/><path d="M29 8 V24"/></g></symbol>
+<symbol id="e-brush" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M27 4 L15 18 L18 21 L29 7Z"/><path d="M14 19 C9 18 6 21 6 25 C6 27 5 28 3 28 C9 30 16 29 17 23Z"/></g></symbol>
+<symbol id="e-die" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M5 5 H27 V27 H5Z"/><circle cx="11" cy="11" r="1.6" fill="currentColor"/><circle cx="16" cy="16" r="1.6" fill="currentColor"/><circle cx="21" cy="21" r="1.6" fill="currentColor"/></g></symbol>
 <symbol id="e-bell" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22 C9 18 8 10 16 8 C24 10 23 18 24 22Z M5 22 H27"/><circle cx="16" cy="26" r="2"/><path d="M16 5 V8"/></g></symbol>
 </svg>`;
+// ---------------------------------------------------------------------------
+// Reel symbol sets from the Crown shop (SYMBOL_SETS in config.js). Same print look:
+// a flat colour layer a little off-register, with the ink line on top. Ids: s-<set>-<slot>.
+// ---------------------------------------------------------------------------
+const REEL_ART = (() => {
+  const INKC = '#211c16', PAPER = '#f6eedb';
+  // one shape printed twice: colour (shifted) and ink line
+  const pr = (el, fill, w = 3) => `<g transform="translate(2 2)" fill="${fill}" stroke="${fill}" stroke-width="${w}" stroke-linejoin="round">${el}</g><g fill="none" stroke="${INKC}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${el}</g>`;
+  const line = (d, w = 3, c = INKC) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const hi = (d) => line(d, 3, PAPER);
+  const word = (txt, x, y, size, rot, fill = PAPER) => `<text x="${x}" y="${y}" text-anchor="middle" font-family="Rockwell, 'Roboto Slab', Georgia, serif" font-weight="900" font-size="${size}" fill="${fill}" stroke="${INKC}" stroke-width="1.2" paint-order="stroke" transform="rotate(${rot} ${x} ${y})">${txt}</text>`;
+  const star = (cx, cy, r, fill) => { let d = ''; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; d += (k ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(1) + ' ' + (cy + rr * Math.sin(a)).toFixed(1) + ' '; } return `<path d="${d}Z" fill="${fill}" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/>`; };
+  const sym = (id, body) => `<symbol id="s-${id}" viewBox="0 0 64 64">${body}</symbol>`;
+  const SLOTS = ['cherry', 'lemon', 'grapes', 'bell', 'star', 'diamond', 'seven', 'wild', 'scatter'];
+  const out = [];
+  const set = (name, bodies) => bodies.forEach((b, i) => out.push(sym(name + '-' + SLOTS[i], b)));
+
+  // ---- Dice Den: faces one to six, then a lucky pair
+  const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+  const die = (n, cx, cy, size, rot, body, pip) => {
+    const h = size / 2, g = size * 0.27, r = size * 0.095;
+    const pips = PIPS[n].map(([x, y]) => `<circle cx="${cx + x * g}" cy="${cy + y * g}" r="${r}" fill="${pip}" stroke="${INKC}" stroke-width="${pip === INKC ? 0 : 1.6}"/>`).join('');
+    return `<g transform="rotate(${rot} ${cx} ${cy})">${pr(`<path d="M${cx - h} ${cy - h + 3} L${cx - h + 3} ${cy - h} H${cx + h - 3} L${cx + h} ${cy - h + 3} V${cy + h - 3} L${cx + h - 3} ${cy + h} H${cx - h + 3} L${cx - h} ${cy + h - 3}Z"/>`, body)}${pips}${hi(`M${cx - h + 5} ${cy - h + 8} V${cy - h + 14}`)}</g>`;
+  };
+  set('dice', [
+    die(1, 32, 32, 42, -6, PAPER, '#d9412b'),
+    die(2, 32, 32, 42, 5, '#f0c419', INKC),
+    die(3, 32, 32, 42, -4, '#6fae5f', INKC),
+    die(4, 32, 32, 42, 7, '#5fb3c9', INKC),
+    die(5, 32, 32, 42, -7, '#7a4fa0', PAPER),
+    die(6, 32, 32, 42, 4, '#d9412b', PAPER),
+    die(6, 22, 26, 30, -12, '#e0a412', INKC) + die(1, 42, 40, 30, 10, '#d9412b', PAPER),
+    `<g transform="rotate(-5 32 32)">${pr('<path d="M10 12 H54 V52 H10Z"/>', '#2e7d6f')}${line('M15 17 H49 V47 H15Z', 1.5)}</g>${word('WILD', 32, 39, 16, -5)}`,
+    pr('<path d="M14 20 H50 L45 56 H19Z"/>', '#e8873a') + pr('<path d="M11 14 H53 V21 H11Z"/>', '#8a5a33') + line('M17 48 H47', 2) + star(32, 36, 8, PAPER),
+  ]);
+
+  // ---- The Pier: the seaside of the Lucky Gull
+  const ribs = [-50, -25, 0, 25, 50].map((a) => { const t = (a - 90) * Math.PI / 180; return `M32 52 L${(32 + 21 * Math.cos(t)).toFixed(1)} ${(30 + 21 * Math.sin(t)).toFixed(1)}`; }).join(' ');
+  const fishBody = 'M7 32 C15 20 33 18 45 29 L58 19 L55 32 L58 45 L45 35 C33 46 15 44 7 32Z';
+  set('pier', [
+    pr('<path d="M32 53 L12 34 C9 20 19 9 32 9 C45 9 55 20 52 34Z M26 53 H38 L36 58 H28Z"/>', '#e98f7a') + line(ribs, 2),
+    pr('<path d="M32 5 C35 14 37 20 44 22 C52 24 58 24 58 27 C58 30 49 33 44 38 C42 44 47 53 45 56 C42 58 36 51 32 49 C28 51 22 58 19 56 C17 53 22 44 20 38 C15 33 6 30 6 27 C6 24 12 24 20 22 C27 20 29 14 32 5Z"/>', '#e8873a') + '<g fill="' + INKC + '"><circle cx="32" cy="20" r="1.6"/><circle cx="32" cy="31" r="1.8"/><circle cx="23" cy="28" r="1.4"/><circle cx="41" cy="28" r="1.4"/><circle cx="26" cy="41" r="1.4"/><circle cx="38" cy="41" r="1.4"/></g>',
+    pr(`<path d="${fishBody}"/>`, '#5fb3c9') + `<circle cx="17" cy="29" r="2.6" fill="${INKC}"/>` + line('M24 24 C27 29 27 35 24 40 M32 24 V40 M39 27 V37', 2) + hi('M14 26 C18 22 24 21 28 21'),
+    pr('<path d="M18 48 L24 16 H40 L46 48Z"/>', '#d9412b') + `<path d="M21.5 30 H42.5 L44 38 H20Z" fill="${PAPER}" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/>` + pr('<path d="M28 16 V9 H36 V16 M26 9 H38"/>', '#e0a412', 2.6) + line('M6 54 C12 50 16 50 22 54 C28 58 34 58 40 54 C46 50 52 50 58 54', 3, '#2a5f8a') + line('M14 48 H50', 3),
+    `<g transform="translate(2 2)">${line('M32 18 V54 M20 26 H44 M10 38 C12 50 22 54 32 54 C42 54 52 50 54 38', 8, '#2a5f8a')}<circle cx="32" cy="11" r="6" fill="none" stroke="#2a5f8a" stroke-width="8"/></g>` + line('M32 18 V54 M20 26 H44 M10 38 C12 50 22 54 32 54 C42 54 52 50 54 38 M5 42 L10 37 L14 43 M59 42 L54 37 L50 43') + `<circle cx="32" cy="11" r="6" fill="none" stroke="${INKC}" stroke-width="3"/>`,
+    pr('<path d="M6 36 C10 50 22 56 32 56 C42 56 54 50 58 36Z"/>', '#8fa89a') + pr('<path d="M8 30 C12 14 24 8 32 8 C40 8 52 14 56 30 C46 26 18 26 8 30Z"/>', '#8fa89a') + `<circle cx="32" cy="38" r="9" fill="${PAPER}" stroke="${INKC}" stroke-width="3"/>` + line('M28 35 C29 33 31 32 33 32', 2.5, '#c9bfa8') + line('M16 18 L22 26 M32 10 V25 M48 18 L42 26', 2),
+    `<circle cx="40" cy="22" r="14" fill="#e0a412"/>` + pr('<path d="M8 40 C14 32 26 30 36 33 L47 25 C51 22 57 24 57 28 L51 31 C50 40 42 46 30 46 C20 46 12 44 8 40Z"/>', PAPER) + pr('<path d="M20 36 C24 22 34 14 46 12 C42 24 36 32 30 38Z"/>', '#9aa3a8') + `<path d="M56 27 L63 30 L55 32Z" fill="#e0a412" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/><circle cx="51" cy="27" r="1.8" fill="${INKC}"/>` + line('M24 46 L22 54 M32 46 L33 54', 2.5) + line('M40 14 L46 12 L44 18', 3),
+    `<circle cx="34" cy="34" r="21" fill="none" stroke="${PAPER}" stroke-width="11"/><circle cx="34" cy="34" r="21" fill="none" stroke="#d9412b" stroke-width="11" stroke-dasharray="16.5 16.5"/>` + `<circle cx="32" cy="32" r="26.5" fill="none" stroke="${INKC}" stroke-width="3"/><circle cx="32" cy="32" r="15.5" fill="none" stroke="${INKC}" stroke-width="3"/>` + `<g transform="rotate(-8 32 32)"><rect x="4" y="25" width="56" height="15" fill="#2e7d6f" stroke="${INKC}" stroke-width="2.5"/></g>${word('WILD', 32, 38, 14, -8)}`,
+    `<g transform="translate(30 34) scale(1.12) rotate(-40) translate(-32 -31)">${pr('<path d="M24 20 C24 14 28 12 28 8 H36 C36 12 40 14 40 20 V54 H24Z"/>', '#6fae5f')}<path d="M28 4 H36 V9 H28Z" fill="#8a5a33" stroke="${INKC}" stroke-width="2.5"/><path d="M27 24 H37 V46 H27Z" fill="${PAPER}" stroke="${INKC}" stroke-width="2"/>${line('M29 30 H35 M29 35 H35 M29 40 H33', 1.5)}</g>` + star(52, 13, 8, '#e0a412'),
+  ]);
+
+  // ---- Card Room: four suits, then the court cards
+  const card = (rot, color, letter, extra = '') => `<g transform="rotate(${rot} 32 32)">${pr('<path d="M15 7 H49 V57 H15Z"/>', PAPER)}<path d="M18 10 H28 V20 H18Z" fill="${color}" stroke="${INKC}" stroke-width="2"/>${extra}${word(letter, 33, 47, 28, 0, color)}</g>`;
+  const crown = (x, y, c) => `<path d="M${x - 9} ${y + 6} L${x - 10} ${y - 4} L${x - 5} ${y + 1} L${x} ${y - 6} L${x + 5} ${y + 1} L${x + 10} ${y - 4} L${x + 9} ${y + 6}Z" fill="${c}" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/>`;
+  set('cards', [
+    pr('<circle cx="32" cy="19" r="10"/><circle cx="20" cy="35" r="10"/><circle cx="44" cy="35" r="10"/><path d="M32 30 L26 55 H38Z"/>', '#4f9a4a') + hi('M27 14 C28 12 30 11 32 11'),
+    pr('<path d="M32 5 L54 32 L32 59 L10 32Z"/>', '#2a7ab0') + hi('M24 22 L30 14'),
+    pr('<path d="M32 56 C20 46 7 36 7 23 C7 14 14 9 21 9 C26 9 30 12 32 17 C34 12 38 9 43 9 C50 9 57 14 57 23 C57 36 44 46 32 56Z"/>', '#d9412b') + hi('M14 20 C15 16 18 14 21 14'),
+    pr('<path d="M32 6 C40 18 56 26 56 38 C56 46 50 50 44 50 C40 50 36 48 34 45 L38 57 H26 L30 45 C28 48 24 50 20 50 C14 50 8 46 8 38 C8 26 24 18 32 6Z"/>', '#3a332b') + hi('M18 34 C19 30 22 27 25 25'),
+    card(-6, '#e0a412', 'J'),
+    card(5, '#7a4fa0', 'Q'),
+    card(-4, '#d9412b', 'K', crown(38, 16, '#e0a412')),
+    `<g transform="rotate(6 32 32)">${pr('<path d="M15 7 H49 V57 H15Z"/>', '#2e7d6f')}<path d="M18 26 L22 12 L28 22 L32 10 L36 22 L42 12 L46 26Z" fill="#e0a412" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/><circle cx="22" cy="11" r="2.5" fill="#d9412b" stroke="${INKC}" stroke-width="1.5"/><circle cx="32" cy="9" r="2.5" fill="#d9412b" stroke="${INKC}" stroke-width="1.5"/><circle cx="42" cy="11" r="2.5" fill="#d9412b" stroke="${INKC}" stroke-width="1.5"/></g>${word('WILD', 33, 46, 14, 6)}`,
+    ['-18', '0', '18'].map((r) => `<g transform="rotate(${r} 32 56)">${pr('<path d="M22 12 H42 V50 H22Z"/>', '#c8402a', 2.5)}${line('M25 15 L39 47 M39 15 L25 47', 1.2, PAPER)}</g>`).join('') + star(32, 30, 9, PAPER),
+  ]);
+
+  // ---- Foundry: from a nut to a gold bar
+  const gear = (() => { let d = ''; const n = 8; for (let k = 0; k < n * 4; k++) { const a = (k / (n * 4)) * Math.PI * 2, r = (k % 4 < 2) ? 24 : 18; d += (k ? 'L' : 'M') + (32 + r * Math.cos(a)).toFixed(1) + ' ' + (32 + r * Math.sin(a)).toFixed(1) + ' '; } return d + 'Z'; })();
+  const hex = (cx, cy, r) => { let d = ''; for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; d += (k ? 'L' : 'M') + (cx + r * Math.cos(a)).toFixed(1) + ' ' + (cy + r * Math.sin(a)).toFixed(1) + ' '; } return d + 'Z'; };
+  set('foundry', [
+    pr(`<path d="${hex(32, 32, 24)}"/>`, '#9aa3a8') + `<circle cx="32" cy="32" r="9" fill="${PAPER}" stroke="${INKC}" stroke-width="3"/>` + line('M32 23 C36 24 39 27 40 31', 2) + hi('M16 22 L22 13'),
+    `<g transform="rotate(35 32 32)">${pr('<path d="M26 24 H38 V58 H26Z"/>', '#b9b2a3')}${pr(`<path d="${hex(32, 15, 13)}"/>`, '#6f8a99')}${line('M26 30 L38 33 M26 37 L38 40 M26 44 L38 47 M26 51 L38 54', 2)}</g>`,
+    pr(`<path d="${gear}"/>`, '#c97a3a') + `<circle cx="32" cy="32" r="7" fill="${PAPER}" stroke="${INKC}" stroke-width="3"/>` + hi('M18 26 C19 22 21 19 24 17'),
+    `<g transform="rotate(-40 32 32)">${pr('<path d="M28 22 H36 V56 C36 59 28 59 28 56Z M20 6 C20 16 24 22 32 22 C40 22 44 16 44 6 L38 6 V12 C38 15 26 15 26 12 V6Z"/>', '#6f8a99')}${hi('M31 28 V50')}</g>`,
+    `<g transform="rotate(-25 32 32)">${pr('<path d="M29 24 H35 V58 H29Z"/>', '#8a5a33')}${pr('<path d="M12 8 H46 L52 12 V22 L46 26 H12Z"/>', '#4a4640')}${hi('M16 12 H42')}</g>`,
+    pr('<path d="M6 16 H54 C54 22 50 26 44 26 V34 H48 L50 42 H40 V36 H24 V42 H14 L16 34 H20 V26 C12 26 8 22 6 16Z"/>', '#4a4640') + pr('<path d="M16 46 H48 V56 H16Z"/>', '#8a5a33') + hi('M12 19 H48'),
+    pr('<path d="M10 50 L18 36 H46 L54 50Z"/>', '#e0a412') + pr('<path d="M16 34 L22 22 H42 L48 34Z"/>', '#f0c419') + word('24', 32, 46, 10, 0, INKC) + hi('M25 26 H38'),
+    `<g transform="rotate(-6 32 32)">${pr('<path d="M6 14 H58 V50 H6Z"/>', '#6f8a99')}<g fill="${INKC}"><circle cx="11" cy="19" r="2"/><circle cx="53" cy="19" r="2"/><circle cx="11" cy="45" r="2"/><circle cx="53" cy="45" r="2"/></g></g>${word('WILD', 32, 39, 16, -6)}`,
+    `<g transform="translate(2 2)">${line('M16 12 V34 C16 46 24 52 32 52 C40 52 48 46 48 34 V12', 12, '#c97a3a')}</g>` + line('M10 12 V34 C10 48 20 58 32 58 C44 58 54 48 54 34 V12 H42 V34 C42 42 38 46 32 46 C26 46 22 42 22 34 V12Z') + `<g fill="${PAPER}" stroke="${INKC}" stroke-width="1.5"><rect x="14" y="18" width="4" height="5"/><rect x="14" y="30" width="4" height="5"/><rect x="46" y="18" width="4" height="5"/><rect x="46" y="30" width="4" height="5"/></g>` + star(32, 24, 8, '#e0a412'),
+  ]);
+  return `<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">${out.join('')}</svg>`;
+})();
 const SYM_IDS = ['cherry', 'lemon', 'grapes', 'bell', 'star', 'diamond', 'seven', 'wild', 'scatter'];
-const symSvg = (i) => `<svg class="sym" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-${SYM_IDS[i]}"/></svg>`;
+// The reels use the symbol set picked in the Shop (fruit is the original art, without a prefix)
+const symSetNow = () => (typeof state !== 'undefined' && state && state.symSet) || 'fruit';
+const symRef = (i, set = symSetNow()) => (set === 'fruit' ? '' : set + '-') + SYM_IDS[i];
+const symSvg = (i, set) => `<svg class="sym" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-${symRef(i, set)}"/></svg>`;
 const coinSvg = () => '<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#s-coin"/></svg>';
 const gemSvg = (type, cls = '') => `<svg class="gem-ico ${cls}" viewBox="0 0 64 64" style="color:${GEM_TYPES[type].color}" aria-hidden="true"><use href="#s-gem"/></svg>`;
 // Ink icons instead of emoji: one line-drawn set that matches the print look.
@@ -107,7 +195,7 @@ const INK = {
   '🔥': 'e-fire', '🎁': 'e-gift', '✉️': 'e-letter', '📜': 'e-letter', '📖': 'e-book', '⚙️': 'e-gear', '✨': 'e-spark', '🥂': 'e-spark',
   '📺': 'e-tv', '☠️': 'e-skull', '🖼️': 'e-frame', '✂️': 'e-scissors', '🔒': 'e-lock', '⚡': 'e-bolt', '🚀': 'e-bolt', '🌙': 'e-moon',
   '💰': 'e-bag', '💵': 'e-bag', '🤖': 'e-auto', '🔀': 'e-auto', '🌀': 'e-auto', '🗃️': 'e-box', '🫙': 'e-box', '🍒': 'e-cherry', '🔔': 'e-bell',
-  '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more',
+  '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more', '⏩': 'e-warp', '⏭️': 'e-warp', '🎨': 'e-brush', '🎲': 'e-die',
 };
 const inkSvg = (id, cls = '') => `<svg class="ink ${cls}" viewBox="0 0 32 32" aria-hidden="true"><use href="#${id}"/></svg>`;
 // Older Android WebViews (before Chrome 74) don't know \p{Extended_Pictographic}: there a plain range list stands in
@@ -123,7 +211,7 @@ const TYPO = new Set(['★', '✓', '✦', '♥', '♦', '♣', '♠', '©', '®
 function ink(html) {
   return String(html).split(/(<[^>]*>)/).map((part) => (part[0] === '<' ? part : part.replace(EMOJI_RE, (m) => (TYPO.has(m) ? m : inkSvg(INK[m] || INK[m.replace(/️/g, '')] || 'e-spark'))))).join('');
 }
-const symName = (i) => (i === WILD ? 'Wild' : i === SCATTER ? 'Scatter' : CONFIG.symbols[i].name);
+const symName = (i) => { if (i === WILD) return 'Wild'; if (i === SCATTER) return 'Scatter'; const set = SYMBOL_SETS.find((x) => x.id === symSetNow()); return set ? set.names[i] : CONFIG.symbols[i].name; };
 
 // ---------------------------------------------------------------------------
 // Sound: short synthesized tones, no audio files
