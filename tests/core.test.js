@@ -429,4 +429,59 @@ t('crown shop: upgrades, symbol sets and theme packs', () => {
   assert.deepEqual(g(`load(${JSON.stringify(old)}).symSets`), ['fruit']);
   g('state.crowns = 0');
 });
+t('Dec 18 cards: unlock routes and data effects', () => {
+  g('state = newState(); buildPocketMap(); state.stats.cashouts = 1; state.rows = [{ reels: [10, 10, 10], gold: [0, 0, 0] }]');
+  const sp = (id) => `specById("${id}")`;
+  assert.ok(g('SPECIALS.every((x) => typeof specUnlockText(x) === "string")'), 'every card explains its unlock');
+  assert.ok(!g(`specUnlocked(${sp('slam')})`)); g('state.ach.fullboard = 1'); assert.ok(g(`specUnlocked(${sp('slam')})`), 'achievement route');
+  g('state.daily.weeks = 1'); assert.ok(g(`specUnlocked(${sp('sunday')})`), 'daily route');
+  g('state.challenges = { bare: { done: true }, closed: { done: true }, bandit: { done: false } }'); assert.ok(!g(`specUnlocked(${sp('stopwatch')})`));
+  g('state.challenges.bandit.done = true'); assert.ok(g(`specUnlocked(${sp('stopwatch')})`), 'challenge route');
+  g('state.tokenShop.tray = 3; syncDeck()'); assert.ok(g(`specUnlocked(${sp('tray')})`), 'shop route');
+  g('state.tokenShop = {}'); assert.ok(g(`specUnlocked(${sp('tray')})`), 'a shop card stays after the shop resets');
+  g('state.coll.foils = { croupier: 1, chip: 2, seven: 1 }'); assert.ok(g(`specUnlocked(${sp('foilace')})`), 'collection route');
+  // effects from data
+  const base = g('globalMult()');
+  g('state.hand = [specId("slam")]'); assert.ok(Math.abs(g('globalMult()') / base - 1.8) < 1e-9, 'fx income');
+  g('state.hand = []'); const l0 = g('luckPoints(0)'); g('state.hand = [specId("nearmiss")]'); assert.equal(g('luckPoints(0)') - l0, 15, 'fx luck');
+  g('state.hand = []'); const v3 = g('symValue(3)'); g('state.hand = [specId("twinbell")]'); assert.equal(g('symValue(3)'), 3 * v3, 'fx symbol');
+  g('state.hand = []'); const ch0 = g('handFx().chips'); g('state.hand = [specId("ribbon")]'); assert.equal(g('handFx().chips') / ch0, 1.3);
+  const t0 = g('state.tokens'); g('takeCard(specId("zero"))'); assert.ok(g('state.tokens') >= t0 + 15, 'gain on draw');
+  assert.ok(g('ON_DRAW.has("zero") && !ON_DRAW.has("slam")'));
+});
+t('collection: variants, stickers, backs, looks', () => {
+  g('state = newState(); buildPocketMap(); state.stats.cashouts = 1');
+  g('var realRandom = Math.random; Math.random = () => 0.01');
+  g('takeCard(specId("croupier"))'); assert.equal(g('state.coll.foils.croupier'), 1); assert.ok(g('isFoil(state.hand[0])'));
+  assert.ok(g('incomeFactors().some(([k]) => k.indexOf("Foil") === 0)'), 'a foil in hand adds income');
+  g('Math.random = () => 0.001'); g('takeCard(specId("chip"))'); assert.equal(g('state.coll.misprints.chip'), 1);
+  g('Math.random = realRandom'); g('finishRound()'); assert.equal(g('foilsInHand()'), 0);
+  // stickers: up to STICKER_SLOTS on the machine
+  g('state.story = ["key"]; state.stats.jackpots = 1; state.ladder = 2; state.stats.smelts = 1'); g('checkCollection()');
+  assert.ok(g('state.coll.stickers.length') >= 4); assert.equal(g('state.coll.stickerOn.length'), g('STICKER_SLOTS'));
+  const off = g('state.coll.stickerOn[0]'); assert.ok(g(`toggleSticker("${off}")`)); assert.ok(!g(`state.coll.stickerOn.includes("${off}")`));
+  // backs and earned looks
+  g('state.stats.rounds = 25; checkCollection()'); assert.ok(g('state.coll.backs.includes("ink") && pickBack("ink")')); assert.ok(!g('pickBack("wil")'));
+  g('state.stats.breaks = 1; checkCollection()'); assert.ok(g('state.skins.includes("vaultgreen") && buySkin("vaultgreen")'));
+  assert.ok(!g('buySkin("pierlights")'), 'an earned look cannot be bought');
+  // old saves get an empty collection
+  const old = g('(() => { const o = JSON.parse(JSON.stringify(state)); delete o.coll; return JSON.stringify(o); })()');
+  assert.deepEqual(g(`load(${JSON.stringify(old)}).coll.backs`), ['red']);
+});
+t('odd jobs and story', () => {
+  g('state = newState(); buildPocketMap()');
+  assert.ok(g('ACHIEVEMENTS.filter((a) => a.cat === "meme").length') >= 15, 'at least 15 odd jobs');
+  assert.ok(g('ACHIEVEMENTS.filter((a) => a.reward && a.reward.card).every((a) => specById(a.reward.card))'), 'card rewards exist');
+  const ids = g('ACHIEVEMENTS.map((a) => a.id)'); assert.equal(new Set(ids).size, ids.length, 'achievement ids are unique');
+  const cids = g('SPECIALS.map((x) => x.id)'); assert.equal(new Set(cids).size, cids.length, 'card ids are unique');
+  // lever mash and the dry spell
+  g('state.rows = [{ reels: [1, 1, 1], gold: [0, 0, 0] }]');
+  for (let k = 0; k < 30; k++) g('spinFeats([{ combo: { key: "none" }, syms: [0, 1, 2] }], 0, 0, true)');
+  assert.ok(g('!!state.feats.mash && !!state.feats.dry'));
+  g('state.ach = {}; checkAchievements()'); assert.ok(g('!!state.ach.m_mash && specUnlocked(specById("masher"))'), 'odd job unlocks its card');
+  // story: every chapter has text, the last one waits for the real ending
+  assert.ok(g('STORY.every((c) => c.text.length >= 2)'));
+  g('state.won = 0'); assert.ok(!g('STORY[STORY.length - 1].when()')); g('state.won = Date.now()'); assert.ok(g('STORY[STORY.length - 1].when()'));
+  assert.ok(g('GAZETTE.length') >= 70);
+});
 console.log(n, 'checks passed');

@@ -25,6 +25,7 @@ const TABS = [
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
   { id: 'achievements', icon: '🏅', name: 'Achievements', open: () => state.stats.spins >= 10 },
   { id: 'story',      icon: '✉️', name: 'Story',      open: () => (state.story || []).length > 0 },
+  { id: 'collection', icon: '🖼️', name: 'Collection', open: () => state.coll.stickers.length >= 2 || foilKinds() > 0 || misprintKinds() > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
   { id: 'settings',   icon: '⚙️', name: 'Settings',   open: () => true },
 ];
@@ -36,7 +37,7 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'guide', 'settings'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'collection', 'guide', 'settings'] },
 ];
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
 const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || !!state.tabsSeen[id];
@@ -105,6 +106,8 @@ function renderTabs() {
 function switchTab(id) {
   tab = id;
   if (id === 'guide') state.feats.guide = 1;
+  if (id === 'story') feat('storyOpen');
+  if (id === 'shop') { const f = state.feats; if (state.crowns < (f.winC || 0)) f.window = 0; f.window = (f.window || 0) + 1; f.winC = state.crowns; }
   const n = navOf(id);
   if (n) lastSub[n.id] = id;
   state.tabsNew = state.tabsNew || {};
@@ -572,6 +575,7 @@ function applySkin() {
   const sk = SKINS.find((x) => x.id === state.skin) || SKINS[0];
   const cab = $('cabinet');
   cab.style.setProperty('--c1', sk.c1); cab.style.setProperty('--c2', sk.c2); cab.style.setProperty('--trim', sk.trim);
+  renderStickers();
 }
 // Plays one rewarded ad. Resolves true when it was watched to the end, false when closed early,
 // and null when no ad could be loaded (offline, no ad in stock). The app plays a real ad (js/ads.js);
@@ -660,7 +664,7 @@ function shopCosmeticsHtml() {
   html += '<h3>Machine colours</h3><div class="skins">' + SKINS.map((sk) => {
     const own = state.skins.includes(sk.id), on = state.skin === sk.id;
     return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
-      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? 'Every achievement' : `${sk.cost} 👑`}</small></button>`;
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? esc(sk.how || 'Earned') : `${sk.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
   return html;
 }
@@ -714,7 +718,7 @@ function renderShop() {
 const specMono = (sp) => `<span class="pc-mono" aria-hidden="true">${sp.name.split(/\s+/).length > 1 ? sp.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('') : sp.name.slice(0, 2)}</span>`;
 function cardHtml(c, extra = '', attrs = '') {
   if (isJinx(c)) return `<div class="pcard jinx ${extra}" ${attrs}><div class="pc-mid">☠️</div><div class="pc-name">Jinx</div></div>`;
-  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${extra}" ${attrs}><div class="pc-mid">${specMono(sp)}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
+  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${isFoil(c) ? 'foil' : ''} ${extra}" ${attrs}><div class="pc-mid">${specMono(sp)}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
   const s = SUITS[cardSuit(c)];
   return `<div class="pcard ${s.red ? 'red' : ''} ${extra}" ${attrs}><div class="pc-corner">${RANKS[c % 13]}<br>${s.icon}</div><div class="pc-mid">${s.icon}</div><div class="pc-corner br">${RANKS[c % 13]}<br>${s.icon}</div></div>`;
 }
@@ -761,7 +765,7 @@ hooks.autospin = () => { sfx('gild'); flash('🎰 Autospin is on: the machine no
 hooks.milestone = (r, c) => { const w = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`); if (w && tab === 'machine') { const wrap = w.closest('.reel-wrap'); lastMs[r + ',' + c] = milestonesAt(state.rows[r].reels[c]); milestonePop(wrap); } };
 hooks.card = (e) => {
   if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
-  else if (e.special) { sfx('card'); flash(`${e.label}: ${e.text}`); }
+  else if (e.special) { sfx(e.variant ? 'big' : 'card'); flash(`${e.variant === 'foil' ? 'Foil! ' : e.variant === 'misprint' ? 'Misprint! A collector\'s card: ' : ''}${e.label}: ${e.text}`); if (e.variant) { state.tabsNew = state.tabsNew || {}; if (tabSeen('collection')) state.tabsNew.collection = true; } }
   else noteCard(e.label, e.isNew, e.hand);
   if (tab === 'cards') renderCards();
 };
@@ -807,7 +811,7 @@ function renderCards() {
   let html = `<div class="panel-head"><div><h2>Your hand: ${esc(hand.name)} <span class="accent">×${hand.mult} income</span></h2>
     <p class="muted">Round ${state.rounds + 1} through the deck · ${deckLeft().length} cards left${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
     ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
-  html += `<div class="hand">${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
+  html += `<div class="hand">${deckPileHtml()}${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
   if (state.frames > 0) html += `<div class="callout">🖼️ You have ${state.frames} frame${state.frames > 1 ? 's' : ''}. Click a card in your album to frame it: its suit bonus then applies forever.</div>`;
   html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
   html += `<h3>Album <small class="muted">${state.album.length}/52 · +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% income per card</small></h3>`;
@@ -828,7 +832,8 @@ function renderCards() {
   const helpName = (sp) => (sp.helps ? CHALLENGES.find((t) => t.id === sp.helps).name : '');
   const specTile = (sp) => {
     const open = specUnlocked(sp), n = copiesOf(sp.id), inh = inHandN(sp.id);
-    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '');
+    const fo = state.coll.foils[sp.id] || 0;
+    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '') + (fo ? ` <span class="tag foil-tag">foil${fo > 1 ? ' ×' + fo : ''}</span>` : '');
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !n ? 'off' : ''} ${inh ? 'on' : ''}">
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${tags}</div><div class="small">${esc(sp.desc)}</div>
       ${sp.helps ? `<div class="small muted">Helps in the challenge ${esc(helpName(sp))}</div>` : ''}
@@ -1292,7 +1297,7 @@ const letterHtml = (ch, n) => `<div class="letter"><div class="letter-head"><spa
   <h2 class="letter-title">${esc(ch.title)}</h2>${ch.text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
 let storyBusy = false;
 // The Pier Gazette: a new line every 12 seconds on the Machine screen (Settings can hide it)
-let gazetteAt = 0, gazetteLast = -1;
+let gazetteAt = 0, gazetteLast = -1, gazetteTaps = [];
 function gazetteTick(force) {
   const el = $('gazette');
   if (!el || typeof GAZETTE === 'undefined') return;
@@ -1314,18 +1319,74 @@ async function storyTick() {
   markStory(ch.id); save();
   sfx('card');
   if (settings.storyPopups === false) { toast(`New letter: ${ch.title} (More > Story)`, '✉️'); storyBusy = false; updateTabs(); return; }
-  await modal({ title: '', body: letterHtml(ch, STORY.indexOf(ch) + 1), ok: STORY.indexOf(ch) === 0 ? 'Pull the lever' : 'Keep playing' });
+  await modal({ title: '', body: letterHtml(ch, state.story.indexOf(ch.id) + 1), ok: ch.id === 'key' ? 'Pull the lever' : 'Keep playing' });
   storyBusy = false;
   updateTabs();
 }
 function renderStory() {
-  const seen = new Set(state.story || []);
-  let html = `<div class="hero-card slim"><div><h2>The Lucky Gull</h2><p>${seen.size} of ${STORY.length} chapters. New chapters arrive as the arcade comes back to life.</p></div></div><div class="letters">`;
-  STORY.forEach((ch, i) => {
-    html += seen.has(ch.id) ? letterHtml(ch, i + 1) : `<div class="letter locked"><div class="letter-head"><span class="letter-n">Chapter ${i + 1}</span></div><p class="muted">Not yet. Keep playing.</p></div>`;
-  });
+  // Chapters are numbered in the order you read them, so the numbers never skip
+  const read = (state.story || []).map((id) => STORY.find((c) => c.id === id)).filter(Boolean);
+  let html = `<div class="hero-card slim"><div><h2>The Lucky Gull</h2><p>${read.length} of ${STORY.length} chapters. New chapters arrive as the arcade comes back to life.</p></div></div><div class="letters">`;
+  read.forEach((ch, i) => { html += letterHtml(ch, i + 1); });
+  for (let i = read.length; i < STORY.length; i++) html += `<div class="letter locked"><div class="letter-head"><span class="letter-n">Chapter ${i + 1}</span></div><p class="muted">Not yet. Keep playing.</p></div>`;
   $('panel-story').innerHTML = ink(html + '</div>');
 }
+
+// ---------------------------------------------------------------------------
+// Collection: stickers on the machine, card backs, foil and misprint cards, earned machine looks
+// ---------------------------------------------------------------------------
+const artSvg = (art, cls = '') => `<svg class="${cls}" viewBox="${art[0] === 's' ? '0 0 64 64' : '0 0 32 32'}" aria-hidden="true"><use href="#${art}"/></svg>`;
+const stickerHtml = (st, cls = '') => `<span class="sticker ${cls}" style="--sbg:${st.bg}">${artSvg(st.art)}</span>`;
+function renderStickers() {
+  const el = $('stickers');
+  if (!el) return;
+  el.innerHTML = (state.coll.stickerOn || []).map((id, i) => { const st = STICKERS.find((x) => x.id === id); return st ? stickerHtml(st, 'slot' + i) : ''; }).join('');
+}
+const backHtml = (id, cls = '') => `<div class="cardback cb-${id} ${cls}"><span></span></div>`;
+// The draw pile beside your hand: a few card backs and how many cards are left
+function deckPileHtml() {
+  const left = deckLeft().length;
+  return `<div class="pile" title="${left} cards left in the deck">${left > 2 ? backHtml(state.coll.back, 'sm p3') : ''}${left > 1 ? backHtml(state.coll.back, 'sm p2') : ''}${left ? backHtml(state.coll.back, 'sm') : ''}<b>${left}</b></div>`;
+}
+function renderCollection() {
+  const co = state.coll, earned = SKINS.filter((k) => k.earned);
+  let html = `<div class="hero-card slim"><div><h2>Collection</h2><p>Things you can only earn: stickers for the machine, card backs, rare card prints and machine looks you can't buy. Looks only, apart from foil cards: a foil does its draw twice and adds +${Math.round(VARIANTS.foilIncome * 100)}% income while it is in your hand.</p>
+    <p class="small muted">${co.stickers.length}/${STICKERS.length} stickers · ${co.backs.length}/${CARD_BACKS.length} card backs · ${foilKinds()} foil and ${misprintKinds()} misprint cards · ${earned.filter((k) => state.skins.includes(k.id)).length}/${earned.length} earned looks</p></div></div>`;
+  html += `<h3>Stickers <small class="muted">tap to stick one on the machine (up to ${STICKER_SLOTS})</small></h3><div class="sticker-grid">` + STICKERS.map((st) => {
+    const own = co.stickers.includes(st.id), on = co.stickerOn.includes(st.id);
+    return `<button class="sticker-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-sticker="${st.id}"` : 'disabled'}>${own ? stickerHtml(st) : '<span class="sticker blank">?</span>'}
+      <b>${own ? esc(st.name) : 'Not yet'}</b><small class="muted">${on ? 'On the machine' : esc(st.how)}</small></button>`;
+  }).join('') + '</div>';
+  html += '<h3>Card backs</h3><div class="back-grid">' + CARD_BACKS.map((b) => {
+    const own = co.backs.includes(b.id), on = co.back === b.id;
+    return `<button class="back-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-back="${b.id}"` : 'disabled'}>${own ? backHtml(b.id) : '<div class="cardback blank"><span>?</span></div>'}
+      <b>${own ? esc(b.name) : 'Not yet'}</b><small class="muted">${on ? 'In use' : esc(b.how)}</small></button>`;
+  }).join('') + '</div>';
+  html += '<h3>Machine looks you can\'t buy</h3><div class="skins">' + earned.map((sk) => {
+    const own = state.skins.includes(sk.id), on = state.skin === sk.id;
+    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${own ? '' : 'disabled'} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : esc(sk.how)}</small></button>`;
+  }).join('') + '</div>';
+  const open = SPECIALS.filter(specUnlocked);
+  html += `<h3>Rare prints <small class="muted">${Math.round(VARIANTS.foil * 100)}% of casino card draws come out foil, ${(VARIANTS.misprint * 100).toFixed(1)}% misprinted</small></h3><div class="print-grid">` + open.map((sp) => {
+    const f = co.foils[sp.id] || 0, m = co.misprints[sp.id] || 0;
+    return `<div class="print ${f ? 'has-foil' : ''} ${m ? 'has-mis' : ''}"><div class="pcard spec xs ${f ? 'foil' : ''}">${specMono(sp)}</div><span class="small">${esc(sp.name)}</span>
+      <small class="muted">${f ? `foil ×${f}` : 'no foil'}${m ? ` · misprint ×${m}` : ''}</small></div>`;
+  }).join('') + (open.length ? '' : '<p class="small muted">Unlock casino cards first.</p>') + '</div>';
+  const p = $('panel-collection');
+  p.innerHTML = ink(html);
+  p.querySelectorAll('[data-sticker]').forEach((b) => b.addEventListener('click', () => { if (toggleSticker(b.dataset.sticker)) { sfx('buy'); renderStickers(); save(); renderCollection(); } }));
+  p.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { if (pickBack(b.dataset.back)) { sfx('card'); save(); renderCollection(); } }));
+  p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => { if (buySkin(b.dataset.skin)) { sfx('gild'); applySkin(); save(); renderCollection(); } }));
+}
+hooks.collect = (list) => {
+  sfx('gild');
+  if (list.length > 2) toast(`${list.length} new things for your Collection. See More > Collection.`, '🖼️');
+  else for (const x of list) toast(`New ${x.kind}: ${x.name}. See More > Collection.`, '🖼️');
+  state.tabsNew = state.tabsNew || {};
+  if (tabSeen('collection')) state.tabsNew.collection = true;
+  renderStickers();
+};
 
 const TEXT_SIZES = [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']];
 function applyTextSize() {
@@ -1372,7 +1433,7 @@ function renderSettings() {
   p.innerHTML = ink(html);
   $('set-music').addEventListener('change', (e) => { settings.music = e.target.checked; saveSettings(); if (settings.music) musicStart(); else musicStop(); });
   $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
-  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
+  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = (state.feats.track || 0) + 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
   $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
   $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
@@ -1426,6 +1487,7 @@ function renderAll() {
   if (tab === 'guide') renderGuide();
   if (tab === 'settings') renderSettings();
   if (tab === 'story') renderStory();
+  if (tab === 'collection') renderCollection();
   renderOffer();
   updateUI();
 }
@@ -1493,7 +1555,7 @@ function init() {
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' || b.dataset.mode === 'next' ? b.dataset.mode : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
   applyTextSize(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
-  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; sfx('buy'); gazetteTick(true); });
+  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
