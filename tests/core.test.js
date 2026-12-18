@@ -15,8 +15,28 @@ t('combos', () => {
   assert.equal(g('evalRow([0,1,2,3,6]).key'), 'straight4');
   assert.equal(g('evalRow([1,1,2,2,5]).key'), 'twopair');
   assert.equal(g('evalRow([3,3]).key'), 'pair');
-  assert.equal(g('scoreRow([6,6,6,6,WILD]).key'), 'mega');
+  assert.equal(g('scoreRow([6,6,6,6,WILD]).key'), 'four', 'a wild never becomes a locked Seven');
+  g('state.stats.cashouts = 99'); assert.equal(g('scoreRow([6,6,6,6,WILD]).key'), 'mega'); g('state.stats.cashouts = 0');
   assert.equal(g('scoreRow([2,SCATTER,2]).key'), 'pair');
+});
+t('symbol unlocks', () => {
+  assert.equal(g('symCount()'), 4, 'four symbols at the start');
+  assert.equal(g('wildChance()'), 0); assert.equal(g('scatterChance()'), 0);
+  const w = g('rowWeights(0)'); assert.ok(w[4] === 0 && w[5] === 0 && w[6] === 0);
+  for (let i = 0; i < 300; i++) assert.ok(g('rollReel(rowWeights(0))') < 4);
+  assert.ok(!g("buyShop('chipShop', CHIP_SHOP, 'chips', 'wild')") || false);
+  g('state.stats.cashouts = 1'); assert.equal(g('symCount()'), 5);
+  g('state.stats.cashouts = 12'); assert.equal(g('symCount()'), 7); assert.ok(g('wildChance() > 0 && scatterChance() > 0'));
+  g('state.stats.cashouts = 0');
+});
+t('reel tuning shifts odds up', () => {
+  g('state.stats.cashouts = 99; state.tune = 0'); const a = g('baseWeights()');
+  g('state.chips = 1e9'); assert.ok(g('buyTune()')); assert.equal(g('state.tune'), 1);
+  const b = g('baseWeights()'), sum = (x) => x.reduce((p, q) => p + q, 0);
+  assert.ok(Math.abs(sum(a) - sum(b)) < 1e-9, 'total weight kept');
+  assert.ok(b[0] < a[0] && b[6] > a[6], 'cherry down, seven up');
+  g('state.tune = TUNE.max'); assert.ok(!g('buyTune()'), 'max level');
+  g('state.tune = 0; state.chips = 0; state.stats.cashouts = 0');
 });
 t('buy and gild', () => {
   g('state.money = 1e9; buyReel(); buyReel();'); assert.ok(g('autoOn()'), 'autospin is on');

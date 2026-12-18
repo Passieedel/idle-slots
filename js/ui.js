@@ -206,7 +206,7 @@ function buildMachine() {
       <div class="reels">`;
     for (let c = 0; c < CONFIG.maxReels; c++) {
       if (row && c < row.reels.length) {
-        if (shown[r][c] === undefined) shown[r][c] = rand(NSYM);
+        if (shown[r][c] === undefined) shown[r][c] = rand(symCount());
         html += `<div class="reel-wrap"><div class="reel" data-r="${r}" data-c="${c}"><div class="strip"><div class="cell">${symSvg(shown[r][c])}</div></div></div>
           <button class="lvl" data-r="${r}" data-c="${c}"><span class="lvl-top"></span><span class="lvl-cost"></span><span class="lvl-bar"><i></i></span></button></div>`;
       } else if (row && c === row.reels.length || (!row && c === 0 && r === state.rows.length && state.rows[r - 1] && state.rows[r - 1].reels.length === CONFIG.maxReels)) {
@@ -287,7 +287,7 @@ function animateSpin(res) {
       longest = Math.max(longest, dur);
       const n = fast ? 4 : 8 + c * 2;
       const seq = [shown[r][c] || 0];
-      for (let i = 1; i < n - 1; i++) seq.push(rand(NSYM));
+      for (let i = 1; i < n - 1; i++) seq.push(rand(symCount()));
       seq.push(sym);
       strip.innerHTML = seq.map((s) => `<div class="cell">${symSvg(s)}</div>`).join('');
       shown[r][c] = sym;
@@ -830,6 +830,7 @@ hooks.round = (e) => {
 };
 hooks.offer = () => renderOffer();
 hooks.won = () => setTimeout(showWon, 600);
+hooks.symbolUnlock = (list) => { sfx('gild'); for (const i of list) toast(`New symbol: ${symName(i)} now lands on your reels`, symSvg(i)); };
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
@@ -856,6 +857,10 @@ function shopHtml(items, shopKey, currency, unit) {
   return '<div class="shop">' + items.map((it) => {
     const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, cost = it.cost(l);
     const blocked = it.canBuy && !it.canBuy();
+    if (it.needSym && !symOpen(it.needSym === 'wild' ? WILD : SCATTER)) {
+      const i = it.needSym === 'wild' ? WILD : SCATTER, n = symNeed(i) - state.stats.cashouts;
+      return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 The ${symName(i)} symbol joins your reels in ${n} more cash-out${n === 1 ? '' : 's'}</div></div><button class="btn buy" disabled>Locked</button></div>`;
+    }
     if (it.perk && !hasPerk(it.perk)) {
       const ch = CHALLENGES.find((t) => t.id === it.perk);
       return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 Beat the hard challenge ${esc(ch.name)}</div></div><button class="btn buy" disabled>Locked</button></div>`;
@@ -958,6 +963,7 @@ function renderCashout() {
   if (stakesOpen()) html += `<div class="rung next stakes"><div class="rung-n">${(state.stakes || 0) + 1}</div><div class="item-main"><div class="item-name">High Stakes ${state.stakes ? `<span class="lv">×${state.stakes} so far</span>` : ''}</div>
     <div class="item-desc">Endless rungs: each one gives all income ×${STAKES.income} and chips ×${STAKES.chips}, kept forever. Each costs 5× the last.</div></div>
     <button class="btn buy" id="stake" ${state.chips < stakeCost() ? 'disabled' : ''}>${fmt(stakeCost())} <small>chips</small></button></div>`;
+  html += tuneHtml();
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
   const p = $('panel-cashout');
   p.innerHTML = ink(html);
@@ -966,7 +972,20 @@ function renderCashout() {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
+  if ($('tune')) $('tune').addEventListener('click', () => { if (buyTune()) { sfx('buy'); save(); renderAll(); } else sfx('error'); });
   wireAuto(p);
+}
+// Reel Tuning: chips → odds slowly shift towards the rarer symbols, kept forever
+function tuneHtml() {
+  const l = tuneLevel(), maxed = l >= TUNE.max, cost = TUNE.cost(l);
+  const odds = (lv) => { const keep = state.tune; state.tune = lv; const w = baseWeights(); state.tune = keep; const t = w.reduce((a, b) => a + b, 0); return w.map((x) => (100 * x) / t); };
+  const now = odds(l), next = odds(Math.min(TUNE.max, l + 1)), n = symCount();
+  const cells = CONFIG.symbols.slice(0, n).map((_, i) => `<div class="tune-sym"><span class="pay-sym">${symSvg(i)}</span><b>${now[i].toFixed(1)}%</b>${maxed ? '' : `<small class="${next[i] > now[i] + 0.05 ? 'up' : 'muted'}">${next[i].toFixed(1)}%</small>`}</div>`).join('');
+  return `<h3>Reel Tuning <small class="muted">kept forever, also through smelts</small></h3>
+    <div class="shop"><div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">Reel Tuning <span class="lv">Lv ${l}/${TUNE.max}</span></div>
+    <div class="item-desc">Each level moves ${Math.round(TUNE.shift * 100)}% of every symbol's odds one step up, so higher symbols land more often. Base odds before luck${maxed ? '' : ', now and after the next level'}:</div>
+    <div class="tune-row">${cells}</div></div>
+    <button class="btn buy" id="tune" ${maxed || state.chips < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>chips</small>`}</button></div></div>`;
 }
 // Chips per minute right now against your best run: the moment the rate peaks is a good time to cash out
 function rateHtml(f) {
@@ -1505,9 +1524,13 @@ function renderAchievements() {
 
 function renderGuide() {
   const w = rowWeights(0), tw = w.reduce((a, b) => a + b, 0);
-  let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${esc(symName(i))}</span><b>${symValue(i)}</b><small class="muted">${(100 * w[i] / tw).toFixed(1)}%</small></div>`).join('')
-    + `<div class="pay"><span class="pay-sym">${symSvg(WILD)}</span><span>Wild</span><b>any</b><small class="muted">${pct(wildChance())}</small></div>
-       <div class="pay"><span class="pay-sym">${symSvg(SCATTER)}</span><span>Scatter</span><b>bonus</b><small class="muted">${pct(scatterChance())}</small></div></div>
+  const lockTxt = (i) => { const n = symNeed(i) - state.stats.cashouts; return `${n} more cash-out${n === 1 ? '' : 's'}`; };
+  const payRow = (i, name, val, odds) => (symOpen(i)
+    ? `<div class="pay"><span class="pay-sym">${symSvg(i)}</span><span>${esc(name)}</span><b>${val}</b><small class="muted">${odds}</small></div>`
+    : `<div class="pay locked"><span class="pay-sym">${symSvg(i)}</span><span>${esc(name)} <small class="muted">· locked</small></span><b>${val}</b><small class="muted">${lockTxt(i)}</small></div>`);
+  let html = '<div class="guide"><div><h2>Symbols</h2><div class="paytable">' + CONFIG.symbols.map((s, i) => payRow(i, symName(i), symValue(i), `${(100 * w[i] / tw).toFixed(1)}%`)).join('')
+    + payRow(WILD, 'Wild', 'any', pct(wildChance())) + payRow(SCATTER, 'Scatter', 'bonus', pct(scatterChance())) + `</div>
+      ${symCount() < CONFIG.symbols.length || !symOpen(WILD) || !symOpen(SCATTER) ? '<p class="small muted">You start with four symbols. The others join your reels as you cash out, and stay forever.</p>' : ''}
       <p class="small muted">A line pays the sum of each reel's symbol value × reel power, times the combo, gem and income multipliers. 3+ scatters in one spin (all lines together) start free spins.</p></div>`;
   html += '<div><h2>Combos</h2><div class="hands">' + Object.entries(CONFIG.combos).filter(([k]) => k !== 'none').reverse().map(([, c]) => `<div class="kv"><span>${c.name}</span><b>×${c.mult}</b></div>`).join('') + '</div>'
     + `<p class="small muted">A straight is a run of neighbouring symbols, like ${[0, 1, 2, 3].map(symName).join('-')}. Five of the top symbol (${symName(6)}) is the Mega Jackpot.</p>

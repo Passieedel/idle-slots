@@ -845,3 +845,11 @@ html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-siz
 .goal.picking .pick-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 6px; }
 .goal.picking .pick-card small { -webkit-line-clamp: 2; }
 .goal.picking .pick-card .pcard.xs { width: 28px; height: 38px; }
+
+/* Symbol unlocks + Reel Tuning */
+.pay.locked .pay-sym svg { opacity: .3; filter: grayscale(1); }
+.pay.locked > span, .pay.locked b { opacity: .55; }
+.tune-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tune-sym { display: flex; flex-direction: column; align-items: center; min-width: 52px; font-size: .85em; }
+.tune-sym .pay-sym { width: 32px; height: 32px; display: grid; place-items: center; } .tune-sym .pay-sym svg { width: 26px; height: 26px; }
+.tune-sym small.up { color: var(--red); font-weight: 700; }

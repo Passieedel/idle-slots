@@ -9,15 +9,19 @@ const CONFIG = {
   maxReels: 5,
 
   // Symbols from common to rare. The order also defines straights.
+  // unlock = cash-outs (lifetime) before the symbol joins the reels; without it, it is there from the start.
   symbols: [
     { id: 'cherry',  name: 'Cherry',  value: 1,  weight: 30 },
     { id: 'lemon',   name: 'Lemon',   value: 2,  weight: 24 },
     { id: 'grapes',  name: 'Grapes',  value: 3,  weight: 18 },
     { id: 'bell',    name: 'Bell',    value: 5,  weight: 12 },
-    { id: 'star',    name: 'Star',    value: 8,  weight: 8 },
-    { id: 'diamond', name: 'Diamond', value: 15, weight: 5 },
-    { id: 'seven',   name: 'Seven',   value: 30, weight: 3 },
+    { id: 'star',    name: 'Star',    value: 8,  weight: 8,  unlock: 1 },
+    { id: 'diamond', name: 'Diamond', value: 15, weight: 5,  unlock: 5 },
+    { id: 'seven',   name: 'Seven',   value: 30, weight: 3,  unlock: 12 },
   ],
+  // Wild and Scatter also unlock after this many cash-outs.
+  wildUnlock: 3,
+  scatterUnlock: 8,
   // Special symbols roll independently of luck.
   wildChance: (l) => 0.01 + 0.005 * l,    // Wild counts as whatever makes the best combo
   scatterChance: (l) => 0.02 + 0.005 * l, // 3+ scatters in one spin (all lines) start free spins
@@ -203,6 +207,10 @@ const STAKES = { cost: (k) => 1e7 * Math.pow(5, k), income: 2, chips: 1.25 };
 // Symbol Mastery (opens after 3 smelts): spend gold to make one symbol worth more. Kept forever.
 const MASTERY = { open: 3, max: 10, per: 0.5, cost: (i, l) => Math.ceil((2 + i) * Math.pow(1.7, l)) };
 
+// Reel Tuning (Prestige > Cash Out): bought with chips, kept forever, also through smelts.
+// Every level moves `shift` of each symbol's weight one step up to the next symbol, so rarer symbols land more often.
+const TUNE = { max: 15, shift: 0.03, cost: (l) => Math.ceil(40 * Math.pow(3, l)) };
+
 // Chip shop: kept through cash-outs, reset when you smelt
 const CHIP_SHOP = [
   { id: 'speed',    name: 'Spin Speed',      desc: 'Autospin runs 20% faster per level',                cost: (l) => 12 * Math.pow(2.6, l), max: 6 },
@@ -214,8 +222,8 @@ const CHIP_SHOP = [
   { id: 'table',    name: 'Wheel Regular',   desc: 'Wheel spins arrive 10% faster per level',           cost: (l) => 40 * Math.pow(3.5, l) },
   { id: 'night',    name: 'Night Shift',     desc: '+2 hours of offline time per level',                cost: (l) => 30 * Math.pow(3, l) },
   { id: 'press',    name: 'Chip Press',      desc: 'Chips from cash-outs ×1.4 per level',               cost: (l) => 100 * Math.pow(4.5, l) },
-  { id: 'wild',     name: 'Wild Deck',       desc: 'Wild chance +0.5% per reel per level',              cost: (l) => 40 * Math.pow(3.5, l), max: 6 },
-  { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 40 * Math.pow(3.5, l), max: 6 },
+  { id: 'wild',     name: 'Wild Deck',       desc: 'Wild chance +0.5% per reel per level',              cost: (l) => 40 * Math.pow(3.5, l), max: 6, needSym: 'wild' },
+  { id: 'scatter',  name: 'Lucky Tickets',   desc: 'Scatter chance +0.5% per reel per level',           cost: (l) => 40 * Math.pow(3.5, l), max: 6, needSym: 'scatter' },
   { id: 'bonus',    name: 'Bonus Round',     desc: 'Free spins pay +0.5× extra per level',              cost: (l) => 50 * Math.pow(3.5, l) },
   { id: 'interest', name: 'Savings Account', desc: 'Interest on coins: +2%/hour per level (less as savings grow)', cost: (l) => 60 * Math.pow(4, l), max: 5 },
   { id: 'sleeves',  name: 'Card Sleeves',    desc: '+1 copy allowed of every casino card per level',           cost: (l) => 150 * Math.pow(6, l), max: 3 },
