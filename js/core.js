@@ -35,7 +35,7 @@ function newState() {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0, lastEarned: 0,
     gold: 0, vault: {}, perks: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
-    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, plan: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
+    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, plan: null, deckSeen: [], cardsNew: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, boostUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
@@ -53,7 +53,7 @@ function newState() {
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
-    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false, autoOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -108,6 +108,9 @@ const rand = (n) => Math.floor(Math.random() * n);
 const gIndex = (r, c) => r * CONFIG.maxReels + c;
 const reelCount = () => state.rows.reduce((a, row) => a + row.reels.length, 0);
 const autoOn = () => state.speedLvl > 0 && !inC('lever');
+// The player can pause autospin on the Machine to pull the lever by hand (lever achievements).
+// Paused only while playing: time away still pays as if the machine spun on.
+const autoSpinning = () => autoOn() && !state.autoOff;
 const reelGold = (r, c) => state.rows[r].gold[c] || 0;
 const reelCap = (r, c) => CONFIG.goldCap(reelGold(r, c));
 const canGild = (r, c) => !inC('nogild') && state.rows[r].reels[c] >= reelCap(r, c);
@@ -337,8 +340,8 @@ function specsInDeckNow(list = state.deck || []) {
 const numbersInDeck = (d = liveDeck()) => 52 - d.cut.length;
 // the cards you chose (no jinx), in play or in d
 const deckCount = (d) => (d && d.deck !== state.deck ? numbersInDeck(d) + specsInDeckNow(d.deck).length : numbersInDeck() + specsInDeck().length);
-// Adds newly unlocked cards (to the deck in play right away, and to the plan), keeps copies within the cap and
-// both decks at their minimum. Returns new unlocks.
+// Reports newly unlocked cards, keeps copies within the cap and both decks at their minimum. Returns new unlocks.
+// New cards never join the deck by themselves (Pascal, Dec 18): adding one is always the player's choice in Cards.
 function syncDeck() {
   if (!Array.isArray(state.deck)) {
     state.deck = SPECIALS.filter((sp) => specUnlocked(sp) && !sp.risky && !state.specOff[sp.id]).map((sp) => sp.id);
@@ -351,7 +354,7 @@ function syncDeck() {
   }
   const decks = state.plan ? [liveDeck(), state.plan] : [liveDeck()];
   const fresh = SPECIALS.filter((sp) => specUnlocked(sp) && !state.deckSeen.includes(sp.id));
-  for (const sp of fresh) { state.deckSeen.push(sp.id); if (!sp.risky) for (const d of decks) if (!inDeck(sp.id, d)) d.deck.push(sp.id); }
+  for (const sp of fresh) { state.deckSeen.push(sp.id); if (state.cardsNew.indexOf(sp.id) < 0) state.cardsNew.push(sp.id); }
   const cap = copyCap();
   for (const d of decks) {
     const n = {};
@@ -385,6 +388,7 @@ function addCard(id) {
   const p = editPlan();
   if (copiesOf(id, p) >= copyCap()) return false;
   p.deck.push(id);
+  state.cardsNew = state.cardsNew.filter((x) => x !== id);
   tidyPlan();
   return true;
 }
