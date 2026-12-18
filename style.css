@@ -419,6 +419,7 @@ main { background: transparent; border-top: 0; }
 .big-num { color: var(--red); text-shadow: none; }
 .tag { border-radius: 0; background: var(--ink); color: var(--sheet); transform: rotate(-2deg); }
 .tag.hard { background: var(--red); color: #fff; }
+.tag.new-card { background: var(--mustard); color: #211c16; }
 .item.locked { opacity: .7; }
 .rung-n { border-radius: 0; background: var(--sheet2); border: 2px solid var(--ink); }
 .rung.done .rung-n { background: var(--green); color: var(--sheet); } .rung.next .rung-n { background: var(--mustard); color: var(--ink); }

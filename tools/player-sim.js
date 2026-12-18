@@ -94,7 +94,7 @@ function housekeeping() {
   if (g('wheelOpen()')) first('wheel', 'wheel opens');
   if (g('CHALLENGES.some(challengeUnlocked)')) first('challenges', 'challenges open');
   pickPaths();
-  g('syncDeck(); cutWhere((c) => cardRank(c) <= 5)');
+  g('syncDeck(); for (const id of state.cardsNew.slice()) if (!specById(id).risky) addCard(id); cutWhere((c) => cardRank(c) <= 5)');
   if (S().gold > 0) spendShop('VAULT_SHOP', 'vault', 'gold');
   // a full gem chest blocks smelting: merge, then break the weakest unsocketed gems
   if (g('state.gems.length >= chestSize() - 1')) {

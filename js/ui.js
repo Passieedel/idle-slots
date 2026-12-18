@@ -107,6 +107,7 @@ function renderTabs() {
   }));
 }
 function switchTab(id) {
+  if (tab === 'cards' && id !== 'cards') state.cardsNew = []; // seen: the "new" tags go once the player leaves Cards
   tab = id;
   if (id === 'guide') state.feats.guide = 1;
   if (id === 'story') feat('storyOpen');
@@ -830,7 +831,7 @@ hooks.round = (e) => {
 };
 hooks.offer = () => renderOffer();
 hooks.won = () => setTimeout(showWon, 600);
-hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
+hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards if it fits your plan.`, specMono(sp)); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
 hooks.achievement = (list) => {
   sfx('gild');
   if (list.length > 3) {
@@ -900,7 +901,7 @@ function renderCards() {
   const specTile = (sp) => {
     const open = specUnlocked(sp), n = copiesOf(sp.id, nd), now = copiesOf(sp.id), inh = inHandN(sp.id);
     const fo = state.coll.foils[sp.id] || 0;
-    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '') + (fo ? ` <span class="tag foil-tag">foil${fo > 1 ? ' ×' + fo : ''}</span>` : '');
+    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (open && !n && state.cardsNew.indexOf(sp.id) >= 0 ? ' <span class="tag new-card">new</span>' : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '') + (fo ? ` <span class="tag foil-tag">foil${fo > 1 ? ' ×' + fo : ''}</span>` : '');
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !n ? 'off' : ''} ${inh ? 'on' : ''}">
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${tags}</div><div class="small">${esc(sp.desc)}</div>
       ${sp.helps ? `<div class="small muted">Helps in the challenge ${esc(helpName(sp))}</div>` : ''}
@@ -914,8 +915,8 @@ function renderCards() {
     <h3>${planned ? 'Your next deck' : 'Deck builder'} <small class="muted">${nCount} cards · minimum ${deckMin()} · ${owned.length}/${SPECIALS.length} casino cards collected</small></h3>
     ${planned ? `<div class="callout plan-note"><span>Deck changes start with your next run, so this run keeps the deck it began with (${deckCount()} cards). Cash out to play the new deck.</span><button class="btn small" id="plan-undo">Undo changes</button></div>` : ''}
     <div class="deck-meter"><span style="flex:${numbersInDeck(nd)}" class="dm-num">${numbersInDeck(nd)} number</span>${nSpec ? `<span style="flex:${nSpec}" class="dm-spec">${nSpec} casino</span>` : ''}${nJinx ? `<span style="flex:${nJinx}" class="dm-jinx">${nJinx} jinx</span>` : ''}</div>
-    <p class="small muted">Your deck needs at least ${deckMin()} cards, number cards and casino cards together, and can be as big as you like. Take weak number cards out to make room, add casino cards and copies of them (up to ${copyCap()} each). Every card above the minimum makes a draw ${Math.round(CONFIG.deckWeight * 100)}% costlier${deckWeight() > 1.001 ? ` (now ×${deckWeight().toFixed(2)})` : ''}, so a big deck is a choice. Mixed cards have a good and a bad side; they never join your deck by themselves. Changes start with your next run: a cash-out, a challenge, a smelt or a bank break.</p>
-    <div class="grid-cards grid-deck">${owned.filter((sp) => inDeck(sp.id, nd)).concat(owned.filter((sp) => !inDeck(sp.id, nd))).map(specTile).join('') || '<p class="small muted">No casino cards yet. Cash out to unlock the first one.</p>'}</div>
+    <p class="small muted">Your deck needs at least ${deckMin()} cards, number cards and casino cards together, and can be as big as you like. Take weak number cards out to make room, add casino cards and copies of them (up to ${copyCap()} each). Every card above the minimum makes a draw ${Math.round(CONFIG.deckWeight * 100)}% costlier${deckWeight() > 1.001 ? ` (now ×${deckWeight().toFixed(2)})` : ''}, so a big deck is a choice. New casino cards never join your deck by themselves: add the ones you want with +. Mixed cards have a good and a bad side. Changes start with your next run: a cash-out, a challenge, a smelt or a bank break.</p>
+    <div class="grid-cards grid-deck">${owned.filter((sp) => inDeck(sp.id, nd)).concat(owned.filter((sp) => !inDeck(sp.id, nd) && state.cardsNew.indexOf(sp.id) >= 0), owned.filter((sp) => !inDeck(sp.id, nd) && state.cardsNew.indexOf(sp.id) < 0)).map(specTile).join('') || '<p class="small muted">No casino cards yet. Cash out to unlock the first one.</p>'}</div>
     ${locked.length ? `<details class="locked-cards"><summary>${locked.length} cards still to unlock</summary><div class="grid-cards grid-deck">${locked.map(specTile).join('')}</div></details>` : ''}`;
   html += `<h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
     <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p>`;

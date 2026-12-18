@@ -172,7 +172,9 @@ t('deck building', () => {
   // the deck can grow without limit
   g('for (const sp of SPECIALS.filter(specUnlocked)) addCard(sp.id)'); assert.ok(g('deckCount(nextDeck())') > 60);
   g('state.stats.smelts = 1'); const fresh = g('syncDeck().map((x) => x.id)'); assert.ok(fresh.includes('key'), 'new unlocks are reported');
-  assert.ok(g('inDeck("key") && inDeck("key", nextDeck())'), 'a new unlock joins the deck in play and the plan');
+  assert.ok(g('!inDeck("key") && !inDeck("key", nextDeck())'), 'a new unlock never joins a deck by itself');
+  assert.ok(g('state.cardsNew.includes("key")'), 'a new unlock is marked new');
+  assert.ok(g('addCard("key") && inDeck("key", nextDeck()) && !state.cardsNew.includes("key")'), 'adding it is the player\'s choice and clears the mark');
   assert.ok(!g('addCard("heirloom")'), 'locked cards cannot be added');
   // a cash-out starts the next run with the planned deck
   g('newRun()'); assert.ok(!g('planPending()')); assert.ok(g('deckCount()') > 60);
