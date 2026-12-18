@@ -286,7 +286,8 @@ t('achievements', () => {
   g('state.ach = {}; state.feats = {}; state.stats.spins = 0; state.crowns = 0');
   g('state.stats.spins = 500'); const got = g('checkAchievements().map((a) => a.id).join()');
   assert.ok(got.includes('spin3'), 'spin goal reached: ' + got);
-  assert.ok(g('state.crowns') >= 5, 'Regular Customer pays 5 crowns');
+  assert.equal(g('state.crowns'), 0, 'achievements never pay crowns (only ads and the daily bonus do)');
+  assert.ok(g('ACHIEVEMENTS.every((a) => !a.reward || !a.reward.crowns)'), 'no achievement lists a crown reward');
   assert.equal(g('checkAchievements().filter((a) => a.id === "spin3").length'), 0, 'never twice');
   g('spinFeats([{ combo: { key: "jackpot" }, syms: [6,6,6,6,6] }, { combo: { key: "mega" }, syms: [6,6,6,6,6] }, { combo: { key: "pair" }, syms: [1,1,2] }], 10, 0, true)');
   assert.ok(g('state.feats.jj && state.feats.fullboard && state.feats.pulls === 1'), 'spin feats recorded');

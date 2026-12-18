@@ -817,7 +817,7 @@ function chBonus(id) {
 const challengeChipMult = () => CHALLENGES.reduce((a, t) => a * chBonus(t.id), 1);
 
 // Daily Challenge: one unlocked challenge a day (same for everyone on that date) with a higher goal.
-// Reaching it adds CH_BONUS.daily to that challenge's bonus for good, and pays a few crowns.
+// Reaching it adds CH_BONUS.daily to that challenge's bonus for good.
 function dailyChallenge(d = new Date()) {
   const open = CHALLENGES.filter((t) => challengeUnlocked(t));
   if (!open.length) return null;
@@ -830,7 +830,6 @@ function trackDailyChallenge() {
   state.dailyCh = { day: dc.day, done: true };
   state.chDaily = state.chDaily || {};
   state.chDaily[dc.t.id] = (state.chDaily[dc.t.id] || 0) + 1;
-  state.crowns += CH_BONUS.dailyCrowns;
   state.stats.dailyChs = (state.stats.dailyChs || 0) + 1;
   hook('dailyChallenge', dc);
 }
