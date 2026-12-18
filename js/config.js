@@ -729,19 +729,19 @@ const STICKERS = [
   { id: 'pearl',   name: 'Pearl',         art: 's-pier-diamond',  bg: '#5fb3c9', how: 'Collect a misprint card',             test: () => misprintKinds() >= 1 },
   { id: 'nest',    name: 'Full Nest',     art: 's-pier-seven',    bg: '#9aa3a8', how: 'A million gulls in the roost',        test: () => (state.feats.bestGulls || 0) >= 1e6 },
   { id: 'vault',   name: 'Cracked Vault', art: 'e-lock',          bg: '#2e6b4f', how: 'Break the bank',                      test: () => (state.stats.breaks || 0) >= 1 },
-  // Prestige shop (Dec 18): stickers you buy with chips on the Cash Out tab. Yours for good, through every reset.
-  { id: 'lemon',   name: 'Sour Luck',     art: 's-lemon',         bg: '#e0a412', cost: 25 },
-  { id: 'snake',   name: 'Snake Eyes',    art: 's-dice-cherry',   bg: '#efe4cb', cost: 100 },
-  { id: 'bell',    name: 'Last Call',     art: 's-bell',          bg: '#c8402a', cost: 400 },
-  { id: 'shell',   name: 'Seashell',      art: 's-pier-cherry',   bg: '#e98f7a', cost: 1500 },
-  { id: 'ticket',  name: 'Pier Ticket',   art: 'e-ticket',        bg: '#e0a412', cost: 5000 },
-  { id: 'spade',   name: 'Black Spade',   art: 's-cards-bell',    bg: '#9aa3a8', cost: 2e4 },
-  { id: 'buoy',    name: 'Buoy',          art: 's-pier-bell',     bg: '#5fb3c9', cost: 8e4 },
-  { id: 'wrench',  name: 'Teo\'s Wrench', art: 's-foundry-bell',  bg: '#cfc2a4', cost: 3e5 },
-  { id: 'queen',   name: 'The Queen',     art: 's-cards-diamond', bg: '#e98f7a', cost: 1e6 },
-  { id: 'boxcars', name: 'Boxcars',       art: 's-dice-diamond',  bg: '#c8402a', cost: 5e6 },
-  { id: 'chip',    name: 'High Roller',   art: 'e-chip',          bg: '#2e6b4f', cost: 2.5e7 },
-  { id: 'ice',     name: 'Ice Cold',      art: 's-diamond',       bg: '#26304f', cost: 1e8 },
+  // Crown shop (Dec 18): stickers you buy with crowns under Shop > Cosmetics. Yours for good, through every reset.
+  { id: 'lemon',   name: 'Sour Luck',     art: 's-lemon',         bg: '#e0a412', cost: 20 },
+  { id: 'snake',   name: 'Snake Eyes',    art: 's-dice-cherry',   bg: '#efe4cb', cost: 25 },
+  { id: 'bell',    name: 'Last Call',     art: 's-bell',          bg: '#c8402a', cost: 30 },
+  { id: 'shell',   name: 'Seashell',      art: 's-pier-cherry',   bg: '#e98f7a', cost: 30 },
+  { id: 'ticket',  name: 'Pier Ticket',   art: 'e-ticket',        bg: '#e0a412', cost: 35 },
+  { id: 'spade',   name: 'Black Spade',   art: 's-cards-bell',    bg: '#9aa3a8', cost: 40 },
+  { id: 'buoy',    name: 'Buoy',          art: 's-pier-bell',     bg: '#5fb3c9', cost: 40 },
+  { id: 'wrench',  name: 'Teo\'s Wrench', art: 's-foundry-bell',  bg: '#cfc2a4', cost: 45 },
+  { id: 'queen',   name: 'The Queen',     art: 's-cards-diamond', bg: '#e98f7a', cost: 50 },
+  { id: 'boxcars', name: 'Boxcars',       art: 's-dice-diamond',  bg: '#c8402a', cost: 55 },
+  { id: 'chip',    name: 'High Roller',   art: 'e-chip',          bg: '#2e6b4f', cost: 60 },
+  { id: 'ice',     name: 'Ice Cold',      art: 's-diamond',       bg: '#26304f', cost: 75 },
 ];
 
 // Card backs: the back of every card in your deck (Cards tab and the deck pile)
@@ -754,15 +754,15 @@ const CARD_BACKS = [
   { id: 'smudge',  name: 'Black Smudge',   how: 'Burn 50 jinx cards',                   test: () => (state.stats.jinxBurned || 0) >= 50 },
   { id: 'leaf',    name: 'Gold Leaf',      how: 'Gild 1,000 reels',                     test: () => state.stats.gilds >= 1000 },
   { id: 'wil',     name: 'Wil\'s Monogram', how: 'Finish the story',                     test: () => !!state.won },
-  // Prestige shop (Dec 18): bought with chips on the Cash Out tab
-  { id: 'stripe',  name: 'Candy Stripe',   cost: 250 },
-  { id: 'dots',    name: 'Mustard Dots',   cost: 5000 },
-  { id: 'waves',   name: 'Pier Waves',     cost: 1e5 },
-  { id: 'plaid',   name: 'Foundry Plaid',  cost: 2e6 },
-  { id: 'sunburst', name: 'Sunburst',      cost: 5e7 },
-  { id: 'vane',    name: 'Vane Stripes',   cost: 1e9 },
+  // Crown shop (Dec 18): bought with crowns under Shop > Cosmetics
+  { id: 'stripe',  name: 'Candy Stripe',   cost: 50 },
+  { id: 'dots',    name: 'Mustard Dots',   cost: 60 },
+  { id: 'waves',   name: 'Pier Waves',     cost: 75 },
+  { id: 'plaid',   name: 'Foundry Plaid',  cost: 90 },
+  { id: 'sunburst', name: 'Sunburst',      cost: 110 },
+  { id: 'vane',    name: 'Vane Stripes',   cost: 140 },
 ];
-// Everything in the prestige shop, cheapest first
+// Stickers and card backs for sale in the Crown shop, cheapest first
 const LOOK_SHOP = STICKERS.filter((x) => x.cost).map((x) => ({ kind: 'sticker', it: x }))
   .concat(CARD_BACKS.filter((x) => x.cost).map((x) => ({ kind: 'back', it: x })))
   .sort((a, b) => a.it.cost - b.it.cost);

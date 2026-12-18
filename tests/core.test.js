@@ -581,13 +581,13 @@ t('collection: variants, stickers, backs, looks', () => {
   g('state.stats.rounds = 25; checkCollection()'); assert.ok(g('state.coll.backs.includes("ink") && pickBack("ink")')); assert.ok(!g('pickBack("wil")'));
   g('state.stats.breaks = 1; checkCollection()'); assert.ok(g('state.skins.includes("vaultgreen") && buySkin("vaultgreen")'));
   assert.ok(!g('buySkin("pierlights")'), 'an earned look cannot be bought');
-  // prestige shop: stickers and backs for chips, kept through a smelt
+  // crown shop: stickers and backs for crowns, kept through a smelt
   assert.ok(g('LOOK_SHOP.length') >= 15 && g('LOOK_SHOP.every((l, i, a) => !i || a[i - 1].it.cost <= l.it.cost)'), 'shop sorted by price');
-  g('state.chips = 10'); assert.ok(!g('buyLook("sticker", "snake")'), 'too expensive');
-  g('state.chips = 400'); assert.ok(g('buyLook("sticker", "snake")')); assert.equal(g('state.chips'), 300);
+  g('state.crowns = 10'); assert.ok(!g('buyLook("sticker", "snake")'), 'too expensive');
+  g('state.crowns = 100'); assert.ok(g('buyLook("sticker", "snake")')); assert.equal(g('state.crowns'), 75);
   assert.equal(g('state.coll.stickerOn[state.coll.stickerOn.length - 1]'), 'snake'); assert.ok(g('state.coll.stickerOn.length') <= g('STICKER_SLOTS'));
   assert.ok(!g('buyLook("sticker", "snake")'), 'only once'); assert.ok(!g('buyLook("sticker", "gull")'), 'earned stickers are not for sale');
-  g('state.chips = 1000; buyLook("back", "stripe")'); assert.equal(g('state.coll.back'), 'stripe');
+  g('state.crowns = 1000; buyLook("back", "stripe")'); assert.equal(g('state.coll.back'), 'stripe');
   g('checkCollection()'); assert.ok(!g('state.coll.backs.includes("vane")'), 'shop items are never handed out');
   g("state.chipsThisSmelt = smeltNeed(); state.gems = []"); assert.ok(g("canSmelt()")); { g("smelt()"); assert.ok(g("state.coll.backs.includes(\"stripe\") && state.coll.stickers.includes(\"snake\")"), "kept through a smelt"); }
   // old saves get an empty collection

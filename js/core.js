@@ -1758,12 +1758,12 @@ function toggleSticker(id) {
   feat('stickerMoves');
   return true;
 }
-// Prestige shop: buy a sticker or card back with chips. It goes on the machine (or onto your deck) right away.
+// Crown shop: buy a sticker or card back with crowns. It goes on the machine (or onto your deck) right away.
 function buyLook(kind, id) {
   const co = state.coll, own = kind === 'back' ? co.backs : co.stickers;
   const it = (kind === 'back' ? CARD_BACKS : STICKERS).find((x) => x.id === id);
-  if (!it || !it.cost || own.indexOf(id) >= 0 || state.chips < it.cost) return false;
-  state.chips -= it.cost;
+  if (!it || !it.cost || own.indexOf(id) >= 0 || state.crowns < it.cost) return false;
+  state.crowns -= it.cost;
   own.push(id);
   if (kind === 'back') co.back = id;
   else { if (co.stickerOn.length >= STICKER_SLOTS) co.stickerOn.shift(); co.stickerOn.push(id); }
