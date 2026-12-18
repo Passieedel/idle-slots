@@ -231,7 +231,7 @@ function buyShop(shopKey, items, currency, id) {
   const it = items.find((i) => i.id === id);
   const shop = state[shopKey];
   const l = lvl(shop, id);
-  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy()) || (it.perk && !hasPerk(it.perk))) return false;
+  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy()) || (it.perk && !hasPerk(it.perk)) || (it.needSym && !symOpen(it.needSym === 'wild' ? WILD : SCATTER))) return false;
   const cost = it.cost(l);
   if (state[currency] < cost) return false;
   state[currency] -= cost;
@@ -709,10 +709,28 @@ function luckPoints(r) {
     + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + treeFx('luck') + achP('luck');
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
+// Symbol unlocks: the reels start with the first few symbols, the rest join after a number of cash-outs (kept forever).
+const symNeed = (i) => (i === WILD ? CONFIG.wildUnlock : i === SCATTER ? CONFIG.scatterUnlock : CONFIG.symbols[i].unlock || 0);
+const symOpen = (i) => state.stats.cashouts >= symNeed(i);
+function symCount() { let n = 0; while (n < CONFIG.symbols.length && symOpen(n)) n++; return Math.max(1, n); }
+// Reel Tuning: every level moves part of each symbol's weight one step up (the top open symbol keeps its share).
+const tuneLevel = () => Math.min(TUNE.max, state.tune || 0);
+const tuneShift = () => TUNE.shift * tuneLevel();
+function baseWeights() {
+  const n = symCount(), f = tuneShift();
+  const w = CONFIG.symbols.map((s, i) => (i < n ? s.weight : 0));
+  return w.map((x, i) => (i >= n ? 0 : x * (i === n - 1 ? 1 : 1 - f) + (i > 0 ? w[i - 1] * f : 0)));
+}
+function buyTune() {
+  const l = tuneLevel();
+  if (l >= TUNE.max || state.chips < TUNE.cost(l)) return false;
+  state.chips -= TUNE.cost(l); state.tune = l + 1;
+  return true;
+}
 function rowWeights(r) {
   const luck = luckFactor(luckPoints(r));
   const curse = inC('jinx') ? 0.55 : 1;
-  return CONFIG.symbols.map((s, i) => s.weight * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
+  return baseWeights().map((x, i) => x * Math.pow(luck, i * 0.3) * Math.pow(curse, i));
 }
 function activeGem(r) {
   const s = state.sockets[r];
@@ -875,8 +893,8 @@ function trackDailyChallenge() {
 // Rolling and scoring
 // ---------------------------------------------------------------------------
 const NSYM = 7, WILD = 7, SCATTER = 8;
-const wildChance = () => (inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0));
-const scatterChance = () => (inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0));
+const wildChance = () => (!symOpen(WILD) ? 0 : inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.wildChance(lvl(state.chipShop, 'wild')) * (eventOn('wild') ? 2 : 1) + (inHand('wildcard') ? 0.01 : 0));
+const scatterChance = () => (!symOpen(SCATTER) ? 0 : inC('straight') || inHand('purist') ? 0 : (hasC('straight') ? 0.005 : 0) + CONFIG.scatterChance(lvl(state.chipShop, 'scatter')) * (eventOn('scatter') ? 2 : 1) + (inHand('ticket') ? 0.01 : 0));
 function rollSymbol(w) {
   const total = w.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
@@ -930,10 +948,10 @@ function scoreRow(syms) {
   const value = (arr) => arr.reduce((a, x) => a + symValue(x), 0);
   if (!wilds) return { ...evalRow(plain), as: plain, fill: 0 };
   let best = null;
-  const total = Math.pow(NSYM, wilds);
+  const ns = symCount(), total = Math.pow(ns, wilds); // a wild only stands in for symbols you have unlocked
   for (let n = 0; n < total; n++) {
     const fill = []; let k = n;
-    for (let j = 0; j < wilds; j++) { fill.push(k % NSYM); k = Math.floor(k / NSYM); }
+    for (let j = 0; j < wilds; j++) { fill.push(k % ns); k = Math.floor(k / ns); }
     const arr = plain.concat(fill);
     const c = evalRow(arr);
     const score = value(arr) * CONFIG.combos[c.key].mult;
@@ -1098,7 +1116,9 @@ function collectChips() {
     state.lastEarned = state.earned;
     logRun(f);
     state.frames += state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
-    if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f); }
+    if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f);
+    const fresh = [...CONFIG.symbols.keys(), WILD, SCATTER].filter((i) => symNeed(i) === state.stats.cashouts);
+    if (fresh.length) hook('symbolUnlock', fresh); }
   return f;
 }
 // Run history: lets the player see which run length pays best

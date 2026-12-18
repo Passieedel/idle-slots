@@ -54,10 +54,10 @@ function spendChips() {
     if (g('stakesOpen()') && st.chips >= g('stakeCost()')) { g('buyStake()'); continue; }
     const target = g('state.ladder < LADDER.length') ? rc : g('stakeCost()');
     const reserve = target <= 3 * st.chips ? target * 0.5 : 0;
-    const opts = g('CHIP_SHOP.filter((i) => !(i.max && lvl(state.chipShop, i.id) >= i.max) && !(i.perk && !hasPerk(i.perk))).map((i) => [i.id, i.cost(lvl(state.chipShop, i.id))])').sort((a, b) => a[1] - b[1]);
+    const opts = g('CHIP_SHOP.filter((i) => !(i.max && lvl(state.chipShop, i.id) >= i.max) && !(i.perk && !hasPerk(i.perk)) && !(i.needSym && !symOpen(i.needSym === "wild" ? WILD : SCATTER))).map((i) => [i.id, i.cost(lvl(state.chipShop, i.id))]).concat(tuneLevel() < TUNE.max ? [["tune", TUNE.cost(tuneLevel())]] : [])').sort((a, b) => a[1] - b[1]);
     const o = opts.find(([, c]) => c <= st.chips - reserve);
     if (!o) break;
-    g(`buyShop('chipShop', CHIP_SHOP, 'chips', '${o[0]}')`);
+    if (o[0] === 'tune') g('buyTune()'); else g(`buyShop('chipShop', CHIP_SHOP, 'chips', '${o[0]}')`);
   }
 }
 function spendShop(items, key, cur) {
