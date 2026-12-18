@@ -94,6 +94,12 @@ t('smelt and gems', () => {
 t('wheel', () => {
   g('state.stats.cashouts = 5; state.wheelSpins = 3; buildPocketMap()');
   const r = g('spinWheel()'); assert.ok(r && r.text); assert.equal(g('state.wheelSpins'), 2);
+  // No cap: spins pile up past the old tray of 10, then reset at a cash-out (upgrades stay)
+  g('state.hand = []; state.wheelSpins = 0; state.wheelTimer = 0; tickWheel(CONFIG.wheelEvery * 40)'); assert.equal(g('state.wheelSpins'), 40);
+  g('addSpins(25)'); assert.equal(g('state.wheelSpins'), 65);
+  g('state.tokenShop.tray = 2; state.tokenShop.multi = 1; newRun()'); assert.equal(g('state.wheelSpins'), 4); assert.equal(g('state.tokenShop.multi'), 1);
+  g('state.wheelSpins = 30'); const all = g('spinAllWheel()'); assert.equal(g('state.wheelSpins'), 0); assert.equal(all.turns, 15);
+  g('state.tokenShop = {}');
 });
 t('cards', () => {
   assert.equal(g('bestHand([0,13,26,39,1]).id'), 'four');
@@ -506,9 +512,9 @@ t('bank tree', () => {
 });
 t('crown shop: upgrades, symbol sets and theme packs', () => {
   g('state.crowns = 5000; state.crownUps = {}; state.skins = ["classic"]; state.symSets = ["fruit"]; state.skin = "classic"; state.symSet = "fruit";');
-  const cap = g('wheelCap()'), cool = g('adCooldown()'), bmax = g('boostMax()');
+  const cap = g('startSpins()'), cool = g('adCooldown()'), bmax = g('boostMax()');
   assert.ok(g('buyCrownUpgrade("tray")') && g('buyCrownUpgrade("reload")') && g('buyCrownUpgrade("battery")'));
-  assert.equal(g('wheelCap()'), cap + 3); assert.equal(g('adCooldown()'), cool - 30); assert.equal(g('boostMax()'), bmax + 3600);
+  assert.equal(g('startSpins()'), cap + 3); assert.equal(g('adCooldown()'), cool - 30); assert.equal(g('boostMax()'), bmax + 3600);
   const before = g('globalMult()'); g('buyCrownUpgrade("charm")'); assert.ok(Math.abs(g('globalMult()') / before - 1.1) < 1e-9, 'Lucky Charm +10%');
   g("state.crowns = 1e6");
   for (const u of g('CROWN_UPGRADES.map((x) => x.id)')) for (let k = 0; k < 6; k++) g(`buyCrownUpgrade("${u}")`);

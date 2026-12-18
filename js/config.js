@@ -98,7 +98,8 @@ const CONFIG = {
 
   // Prize wheel
   wheelEvery: 60,
-  wheelCap: 10,
+  wheelNudge: 10,                   // tab glows once this many spins wait (no cap on stored spins)
+  wheelStartPer: { token: 2, crown: 3 }, // spins at the start of each run per Starter Spins / Spin Starter level
   wheelMultiPower: 0.85,
 
   offlineBaseHours: 6,
@@ -141,7 +142,7 @@ const CROWN_SHOP = [
   { id: 'warp12', icon: '⏭️', name: 'Time Warp 12h', desc: 'Get 12 hours of autospin income now',    cost: 110, use: () => timeWarp(12 * 3600) },
   { id: 'turbo',  icon: '🔥', name: 'Turbo 30 min',  desc: 'Income ×2 for 30 minutes',                cost: 20, use: () => { const m = 30 + crownFuse(); state.turboUntil = Math.max(Date.now(), state.turboUntil) + m * 60e3; state.turboCrown = true; return `Turbo ×2 for ${m} minutes`; } },
   { id: 'free',   icon: '🎰', name: 'Free Spins',    desc: '15 free spins that pay ×5',               cost: 18, use: () => { state.freeSpins += 15; state.freeMult = Math.max(state.freeMult, 5); scheduleSpin(); return '15 free spins at ×5'; } },
-  { id: 'wheel',  icon: '🎡', name: 'Fill the Tray', desc: 'Your wheel tray fills up to the top',      cost: 12, use: () => { state.wheelSpins = wheelCap(); return 'Wheel tray full'; }, ok: () => wheelOpen() },
+  { id: 'wheel',  icon: '🎡', name: 'Spin Bundle',   desc: '+10 wheel spins (gone at your next cash-out)', cost: 12, use: () => { addSpins(10); return '+10 wheel spins'; }, ok: () => wheelOpen() },
   { id: 'draw',   icon: '🃏', name: 'Instant Draw',  desc: 'Draw a card right now',                    cost: 8,  use: () => { addMeterRaw(cardNeed() - state.meter + 1e-9); return 'Card drawn'; }, ok: () => state.album.length > 0 },
   { id: 'shards', icon: '💎', name: 'Shard Pouch',   desc: '3 gem shards for the Gem Forge',           cost: 25, use: () => { state.shards += 3; return '+3 gem shards'; }, ok: () => state.stats.smelts > 0 || state.gems.length > 0 },
 ];
@@ -155,7 +156,7 @@ const CROWN_UPGRADES = [
   { id: 'fuse',    icon: '🔥', name: 'Long Fuse',     desc: 'Turbo from the shop lasts +15 minutes',     cost: (l) => 60 * (l + 1), max: 2 },
   { id: 'battery', icon: '⚡', name: 'Big Battery',   desc: 'Ad Boost stacks 1 hour higher',             cost: (l) => 100 * (l + 1), max: 2 },
   { id: 'reload',  icon: '📺', name: 'Quick Reload',  desc: 'Crown ads come 30 seconds sooner',          cost: (l) => 75 * (l + 1), max: 3 },
-  { id: 'tray',    icon: '🎡', name: 'Deep Tray',     desc: 'Wheel tray holds 3 more spins',             cost: (l) => 60 * (l + 1), max: 3 },
+  { id: 'tray',    icon: '🎡', name: 'Spin Starter',  desc: 'Start every run with 3 more wheel spins',             cost: (l) => 60 * (l + 1), max: 3 },
   { id: 'sharp',   icon: '🃏', name: 'Card Sharp',    desc: 'Card meter fills 5% faster',                cost: (l) => 80 * (l + 1), max: 4 },
 ];
 // Machine colours (the cabinet)
@@ -522,7 +523,7 @@ const FOUNDRY = [
 const dN = (base, m) => Math.max(1, Math.round(base * m));
 const dTurbo = (m) => Math.min(120, Math.round(15 * m));
 const DAILY = [
-  { icon: '🎡', text: (m) => `${dN(3, m)} wheel spins`,             give: (m) => { state.wheelSpins = Math.min(wheelCap() + dN(3, m), state.wheelSpins + dN(3, m)); } },
+  { icon: '🎡', text: (m) => `${dN(3, m)} wheel spins`,             give: (m) => { addSpins(dN(3, m)); } },
   { icon: '💠', text: (m) => `${dN(2, m)} gem shards`,              give: (m) => { state.shards += dN(2, m); } },
   { icon: '🎟️', text: (m) => `${dN(25, m)} wheel tokens`,           give: (m) => { state.tokens += dN(25, m); } },
   { icon: '⚡', text: (m) => `${dTurbo(m)} minutes of turbo`,        give: (m) => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + dTurbo(m) * 60 * 1000; } },
@@ -650,7 +651,7 @@ const SPECIALS = [
   { id: 'laurel',   icon: '🏆', name: 'Laurel Wreath',   desc: 'In hand: all income ×2 and card meter ×1.3',      unlock: { chWins: 12 }, fx: { income: 2, meter: 1.3 } },
   { id: 'champ',    icon: '👑', name: 'Champion',        desc: 'In hand: all income ×3',                          unlock: { ach: 'chall' }, fx: { income: 3 } },
   // Shop and wheel upgrades
-  { id: 'tray',     icon: '🗃️', name: 'Spare Tray',      desc: 'On draw: +3 wheel spins',                         unlock: { shop: 'tokenShop', id: 'tray', n: 3, what: 'Bigger Tray' }, gain: { spins: 3 } },
+  { id: 'tray',     icon: '🗃️', name: 'Spare Tray',      desc: 'On draw: +3 wheel spins',                         unlock: { shop: 'tokenShop', id: 'tray', n: 3, what: 'Starter Spins' }, gain: { spins: 3 } },
   { id: 'spincycle',icon: '🎡', name: 'Spin Cycle',      desc: 'On draw: +25 tokens',                             unlock: { shop: 'tokenShop', id: 'multi', n: 2, what: 'Multi-spin' }, gain: { tokens: 25 } },
   { id: 'bracelet', icon: '✨', name: 'Charm Bracelet',  desc: 'In hand: +6 luck and all income ×1.2',            unlock: { shop: 'crownUps', id: 'charm', n: 2, what: 'Lucky Charm (crowns)' }, fx: { luck: 6, income: 1.2 } },
   { id: 'nightcap', icon: '🌙', name: 'Nightcap',        desc: 'On draw: coins worth 5 minutes of income',        unlock: { shop: 'crownUps', id: 'night', n: 1, what: 'Night Owl (crowns)' }, gain: { coins: 300 } },
@@ -704,7 +705,7 @@ const TOKEN_SHOP = [
     cost: (l) => 4 * Math.pow(2, l),
   })),
   { id: 'multi', name: '🎡 Multi-spin', desc: 'Use one extra spin per turn (prize × n^0.85)', cost: (l) => 10 * Math.pow(3, l), max: 9 },
-  { id: 'tray',  name: '🗃️ Bigger Tray', desc: '+5 stored wheel spins',              cost: (l) => 8 * Math.pow(2.5, l), max: 8 },
+  { id: 'tray',  name: '🗃️ Starter Spins', desc: 'Start every run with 2 more wheel spins',              cost: (l) => 8 * Math.pow(2.5, l), max: 8 },
   { id: 'auto',  name: '🤖 Table Croupier', desc: 'Spins the wheel for you whenever spins are ready', cost: () => 25, max: 1 },
 ];
 
