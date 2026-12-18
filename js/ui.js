@@ -247,7 +247,7 @@ function scheduleSpin() {
   clearTimeout(spinTimer);
   if (document.hidden) return; // paused in the background; offline time is paid on return
   if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
-  if (!autoOn()) { spinBar(0); return; }
+  if (!autoSpinning()) { spinBar(0); return; }
   spinBar(spinDelay());
   spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, spinDelay());
 }
@@ -436,7 +436,7 @@ function nextGoal() {
   return { title: 'Climb higher', text: 'Grow your machine, collect trophies and forge better gems.', p: trophyTotal() / trophyMax() };
 }
 function pullLever() {
-  if (autoOn() && state.freeSpins === 0 && !hasC('lever')) return;
+  if (autoSpinning() && state.freeSpins === 0 && !hasC('lever')) return;
   sfx('lever');
   const lv = $('lever'); lv.classList.remove('pull'); void lv.offsetWidth; lv.classList.add('pull');
   doSpin(true);
@@ -555,7 +555,7 @@ function updateMachine() {
     if (row && el) { const n = row.reels.reduce((a, l) => a + l, 0); el.textContent = `${n} level${n === 1 ? '' : 's'}`; }
   });
   // controls
-  const manual = !autoOn() || hasC('lever');
+  const manual = !autoSpinning() || hasC('lever');
   $('lever').classList.toggle('hidden', !manual);
   $('cabinet').classList.toggle('has-lever', manual); // stands in for :has(), which old Android WebViews lack
   $('lever').classList.toggle('hint', manual && state.stats.spins < 20);
@@ -569,6 +569,9 @@ function updateMachine() {
   $('mech-btn').classList.toggle('hidden', !hasRung('autobuy'));
   $('mech-btn').textContent = state.mechanicOff ? 'Mechanic: off' : 'Mechanic: on';
   $('mech-btn').classList.toggle('on', mechanicWorking());
+  $('auto-btn').classList.toggle('hidden', !autoOn());
+  $('auto-btn').textContent = state.autoOff ? 'Autospin: off' : 'Autospin: on';
+  $('auto-btn').classList.toggle('on', autoSpinning());
   document.querySelectorAll('.mode').forEach((b) => { const on = String(buyMode) === b.dataset.mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
   // goal
   const goal = $('goal');
@@ -1874,6 +1877,7 @@ function init() {
   applyTextSize(); applyTheme(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
   $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
+  $('auto-btn').addEventListener('click', () => { state.autoOff = !state.autoOff; sfx('buy'); save(); scheduleSpin(); updateUI(); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

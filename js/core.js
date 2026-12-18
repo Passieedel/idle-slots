@@ -53,7 +53,7 @@ function newState() {
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
-    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false, autoOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -108,6 +108,9 @@ const rand = (n) => Math.floor(Math.random() * n);
 const gIndex = (r, c) => r * CONFIG.maxReels + c;
 const reelCount = () => state.rows.reduce((a, row) => a + row.reels.length, 0);
 const autoOn = () => state.speedLvl > 0 && !inC('lever');
+// The player can pause autospin on the Machine to pull the lever by hand (lever achievements).
+// Paused only while playing: time away still pays as if the machine spun on.
+const autoSpinning = () => autoOn() && !state.autoOff;
 const reelGold = (r, c) => state.rows[r].gold[c] || 0;
 const reelCap = (r, c) => CONFIG.goldCap(reelGold(r, c));
 const canGild = (r, c) => !inC('nogild') && state.rows[r].reels[c] >= reelCap(r, c);

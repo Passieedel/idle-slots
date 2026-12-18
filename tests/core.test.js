@@ -134,6 +134,11 @@ t('first run: autospin with the 3rd reel', () => {
   g('state.speedLvl = 0; state.rows = [{ reels: [1, 1], gold: [0, 0] }]'); assert.ok(!g('autoOn()'));
   g('addReel()'); assert.ok(g('autoOn()'));
 });
+t('autospin can be paused to pull by hand (Dec 18)', () => {
+  g('state.speedLvl = 1; state.autoOff = true'); assert.ok(g('autoOn()') && !g('autoSpinning()'), 'paused, still autospin for time away');
+  const p0 = g('state.feats.pulls || 0'); g('resolveSpin(true)'); assert.equal(g('state.feats.pulls'), p0 + 1, 'hand pull counts');
+  g('state.autoOff = false'); assert.ok(g('autoSpinning()'));
+});
 t('mechanic', () => {
   g('state.ladder = 0; state.money = 1e12; state.rows = [{ reels: [1,1,1,1,1], gold: [0,0,0,0,0] }]');
   assert.equal(g('tickMechanic(4)'), 0, 'not hired before the ladder rung');
