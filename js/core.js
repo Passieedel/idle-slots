@@ -1142,7 +1142,9 @@ const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(
 // The smelt price climbs with the smelts since the last break of the bank (a break starts the climb over)
 const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts - (state.smeltsAtBreak || 0)) * treeFx('smelt');
 const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * treeFx('gold');
-const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
+// A full gem chest no longer blocks a smelt when three alike gems can be merged first (the sim found players stuck there)
+const canAutoMerge = () => { const n = {}; return state.gems.some((g) => g.tier < FORGE.tiers.length - 1 && (n[g.type + g.tier] = (n[g.type + g.tier] || 0) + 1) >= FORGE.mergeCount); };
+const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && (state.gems.length < chestSize() || canAutoMerge());
 // What the foundry milestones let you keep (milestones count the smelts done before this one)
 const foundryOn = () => FOUNDRY.filter((m) => state.stats.smelts >= m.n);
 function foundryKeep(melted) {
@@ -1157,6 +1159,7 @@ function foundryKeep(melted) {
 }
 function smelt() {
   if (!canSmelt()) return null;
+  if (state.gems.length >= chestSize()) autoMerge();
   const gold = smeltGold(), tier = smeltTier();
   const types = Object.keys(GEM_TYPES);
   const g = newGem(types[rand(types.length)], tier);

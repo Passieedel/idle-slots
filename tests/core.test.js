@@ -571,4 +571,11 @@ t('odd jobs and story', () => {
   g('state.won = 0'); assert.ok(!g('STORY[STORY.length - 1].when()')); g('state.won = Date.now()'); assert.ok(g('STORY[STORY.length - 1].when()'));
   assert.ok(g('GAZETTE.length') >= 70);
 });
+t('a full gem chest merges instead of blocking a smelt (Dec 18)', () => {
+  g('state = newState(); state.chipsThisSmelt = 1e30; state.gems = []; for (let i = 0; i < chestSize(); i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], 0))');
+  assert.ok(g('canSmelt()'), 'three alike can merge');
+  const n = g('state.gems.length'); assert.ok(g('smelt()')); assert.ok(g('state.gems.length') < n + 1, 'merged before the new gem');
+  g('state.chipsThisSmelt = 1e30; state.gems = []; for (let i = 0; i < chestSize(); i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], FORGE.tiers.length - 1))');
+  assert.ok(!g('canSmelt()'), 'nothing to merge: still full');
+});
 console.log(n, 'checks passed');
