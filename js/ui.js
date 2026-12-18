@@ -1020,7 +1020,7 @@ async function confirmCashout() {
 }
 
 function renderChallenges() {
-  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward;
+  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward.
     Every challenge also gives a chip bonus from your best score: ×${(1 + CH_BONUS.score).toFixed(2)} at the goal, up to ×${(1 + CH_BONUS.score * CH_BONUS.cap).toFixed(2)} at ${CH_BONUS.cap}× the goal.
     These bonuses multiply with each other: now <b>×${fmtMult(challengeChipMult())} chips</b> on every cash-out.
     Reach a goal fast for a time record: each challenge gives up to +${CHALLENGE_TIME.bonus * 100}% card meter, the full bonus at ${CHALLENGE_TIME.par} minutes or faster (now +${(chTimeTotal() * 100).toFixed(1)}%).
