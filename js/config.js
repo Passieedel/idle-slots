@@ -359,7 +359,8 @@ const PATHS = [
 // Breaking the bank: the 4th reset, above smelting. Opens once one run has earned the bank's line in coins.
 // Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank Tree (kept forever).
 // Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
-const BANK = { need: 1e36, digits: 2, growth: 1e3 }; // +1 note per 2 extra digits earned past the line
+// Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
+const BANK = { need: 1e36, digits: 2, growth: 10 }; // +1 note per 2 extra digits earned past the line
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.
@@ -368,28 +369,32 @@ const BANK = { need: 1e36, digits: 2, growth: 1e3 }; // +1 note per 2 extra digi
 // startGold (+ gold after a break), shards (+ gem shards per smelt), keepVault / keepStakes (flags)
 const TREE_BRANCHES = [
   { id: 'v', name: 'The Vault', color: '#e0a412', angle: 225, blurb: 'income and cheaper levels',
-    small: [{ name: 'Interest', fx: { income: 1.5 } }, { name: 'Discount', fx: { cost: 0.9 } }],
+    first: ['Open Account', { income: 10 }],
+    small: [{ name: 'Interest', fx: { income: 2 } }, { name: 'Discount', fx: { cost: 0.85 } }],
     notables: [
       ['Big Money', { income: 10 }], ['Compound Interest', { income: 5 }], ['Bulk Buyer', { cost: 0.5 }], ['Old Money', { income: 10 }],
       ['Marble Lobby', { income: 5 }], ['Bargain Bin', { cost: 0.5 }], ['Gilt Ledger', { income: 10 }], ['Private Banking', { income: 20 }],
       ['Wholesale', { cost: 0.25 }], ['Fat Wallet', { income: 25 }], ['Vault Guard', { income: 50 }]],
     keystone: ['The Vault Door', { income: 1000 }] },
   { id: 'p', name: 'The Press', color: '#c8402a', angle: 315, blurb: 'chips on every cash-out',
-    small: [{ name: 'Fresh Ink', fx: { chips: 1.3 } }],
+    first: ['First Print', { chips: 3 }],
+    small: [{ name: 'Fresh Ink', fx: { chips: 1.4 } }],
     notables: [
       ['Note Press', { chips: 3 }], ['Night Shift', { chips: 2 }], ['Fresh Plates', { chips: 3 }], ['Watermark', { chips: 4 }],
       ['Serial Numbers', { chips: 2 }], ['Golden Ink', { chips: 3 }], ['Steel Plates', { chips: 5 }], ['Counting House', { chips: 3 }],
       ['Paper Mill', { chips: 4 }], ['Royal Warrant', { chips: 5 }], ['Printing Frenzy', { chips: 10 }]],
     keystone: ['The Mint', { chips: 50, keepStakes: 1 }] },
   { id: 'f', name: 'The Furnace', color: '#e0702a', angle: 45, blurb: 'cheaper smelts, more gold',
-    small: [{ name: 'Fuel', fx: { smelt: 0.85 } }, { name: 'Gilding', fx: { gold: 1.25 } }],
+    first: ['Pilot Light', { smelt: 0.5 }],
+    small: [{ name: 'Fuel', fx: { smelt: 0.8 } }, { name: 'Gilding', fx: { gold: 1.3 } }],
     notables: [
       ['Hot Furnace', { smelt: 0.5 }], ['Gold Rush', { gold: 2 }], ['Nest Egg', { startGold: 50 }], ['Bellows', { smelt: 0.5 }],
       ['Shard Sieve', { shards: 5 }], ['Assay Office', { gold: 2 }], ['White Heat', { smelt: 0.5 }], ['Gold Leaf', { gold: 2 }],
       ['Nugget Jar', { startGold: 250 }], ['Forge Master', { shards: 10 }], ['Crucible', { smelt: 0.25 }]],
     keystone: ['Safe Deposit', { keepVault: 1 }] },
   { id: 'l', name: "The Gull's Luck", color: '#5fa8b8', angle: 135, blurb: 'cards, luck, speed and the bank itself',
-    small: [{ name: 'Card Sense', fx: { meter: 1.15 } }, { name: 'Good Omen', fx: { luck: 2 } }, { name: 'Light Touch', fx: { speed: 0.97 } }, { name: 'Wheel Grease', fx: { wheel: 0.92 } }],
+    first: ['Spare Change', { notes: 1 }],
+    small: [{ name: 'Card Sense', fx: { meter: 1.2 } }, { name: 'Good Omen', fx: { luck: 3 } }, { name: 'Light Touch', fx: { speed: 0.96 } }, { name: 'Wheel Grease', fx: { wheel: 0.9 } }],
     notables: [
       ['Card Sharp', { meter: 2 }], ['Forged Notes', { notes: 1 }], ['Four-Leaf', { luck: 10 }], ['Loose Bricks', { need: 0.1 }],
       ['Greased Reels', { speed: 0.85 }], ['Wheel of Fortune', { wheel: 0.6 }], ['Fast Hands', { meter: 2 }], ['Counterfeit', { notes: 1 }],
@@ -421,7 +426,7 @@ const TREE = (() => {
     const spine = [];
     for (let i = 0; i < 12; i++) {
       const r = 62 + i * 46, a = a0 + 0.05 * Math.sin(i * 1.9 + bi * 2);
-      const s = smallFx();
+      const s = i === 0 ? { name: B.first[0], fx: B.first[1] } : smallFx();
       spine.push(add({ id: `${B.id}${i}`, b: bi, kind: 'small', name: s.name, fx: s.fx, x: r * Math.cos(a), y: r * Math.sin(a), root: i === 0 }, spine[i - 1]));
     }
     const kr = 62 + 12 * 46 + 18;

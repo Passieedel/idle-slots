@@ -415,7 +415,7 @@ t('break the bank', () => {
   assert.ok(g('state.gold === 0 && Object.keys(state.vault).length === 0 && state.stakes === 0'), 'gold, vault and stakes reset');
   assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
   assert.equal(g('bankNeed()'), g('BANK.need * BANK.growth'), 'the line climbs with every break');
-  g('state.earned = 1e38'); assert.ok(!g('canBreak()'), 'the old line is not enough any more');
+  g('state.earned = 1e36'); assert.ok(!g('canBreak()'), 'the old line is not enough any more');
 });
 t('bank tree', () => {
   g('state = newState(); syncDeck(); state.notes = 3');
@@ -423,13 +423,13 @@ t('bank tree', () => {
   assert.equal(g('TREE.nodes.filter((n) => n.root).length'), 4, 'one starting star per branch');
   assert.ok(g('TREE.nodes.every((n) => n.links.every((l) => TREE.byId[l].links.includes(n.id)))'), 'links go both ways');
   assert.ok(!g('buyNode("v1")'), 'a star needs a bought neighbour');
-  const m = g('globalMult()'); assert.ok(g('buyNode("v0")')); assert.ok(Math.abs(g('globalMult()') / m - 1.5) < 1e-9, 'Interest: income x1.5');
+  const m = g('globalMult()'); assert.ok(g('buyNode("v0")')); assert.ok(Math.abs(g('globalMult()') / m - 10) < 1e-9, 'Open Account: income x10');
   assert.ok(g('treeOpen("v1")') && g('buyNode("v1")'));
   g('state.notes = 0'); assert.ok(!g('buyNode("v2")'), 'needs notes');
   // walk the furnace arm to Hot Furnace and check smelt price, then the vault door
   g('state.notes = 1e4'); const need = g('smeltNeed()');
   g('buyNode("f0"); buyNode("f1"); buyNode("f1-0"); buyNode("f1-1")'); assert.equal(g('TREE.byId["f1-1"].name'), 'Hot Furnace');
-  assert.ok(Math.abs(g('smeltNeed()') / need - 0.85 * 0.85 * 0.5) < 1e-9);
+  assert.ok(Math.abs(g('smeltNeed()') / need - 0.5 * 0.8 * 0.5) < 1e-9);
   assert.ok(!g('treeOpen("crown")'), 'the centre waits for all 200');
   // buy everything: the centre opens, buying it wins, and the flag stays
   for (let i = 0; i < 30; i++) g('TREE.nodes.forEach((n) => { if (n.kind !== "crown") buyNode(n.id); })');
