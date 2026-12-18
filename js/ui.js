@@ -117,7 +117,6 @@ function switchTab(id) {
   delete state.tabsNew[id];
   renderAll();
   gazetteTick();
-  renderDock(nextGoal());
   window.scrollTo(0, 0);
 }
 // Why a tab deserves attention right now (drives the dots)
@@ -404,12 +403,14 @@ function renderSpinLog() {
 // ---------------------------------------------------------------------------
 // Next goal: always tells the player what to aim for
 // ---------------------------------------------------------------------------
+// Pascal (Dec 18): no cash-out bar, button or pop-up outside the Cash Out tab. Before the first
+// cash-out the goal card only points to the tab once, without a button.
+const cashoutOpenGoal = () => ({ title: 'Cash Out is open', text: 'Under Prestige, the Cash Out tab trades this run for chips. Chips buy permanent upgrades and open the chip ladder.', p: 1 });
 function nextGoal() {
   const L = totalLevels();
-  if (state.stats.cashouts > 0 && cashoutWorthIt()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'This run is worth more chips than you have now. Cash out and come back stronger.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
   if (state.offer) return { title: 'Pick a card', text: 'A card is waiting for you under the slots and in Cards.', p: 1, cta: 'Pick', act: () => switchTab('machine') };
   if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: state.speedLvl === 0 ? `Pull the lever to win coins. Reel ${CONFIG.autospinAtReels} turns on autospin, so the machine spins by itself.` : 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
-  if (state.stats.cashouts === 0 && firstCashoutReady()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Your first cash-out: trade this run for chips. Chips buy permanent upgrades and open the chip ladder, so the next run goes much faster.', sub: 'Your first prestige', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
+  if (state.stats.cashouts === 0 && firstCashoutReady()) return cashoutOpenGoal();
   if (state.stats.gilds === 0) {
     const best = Math.max(...state.rows.flatMap((row) => row.reels)), cap = CONFIG.goldCap(0);
     const nm = CONFIG.milestones.find((m) => m > best);
@@ -418,7 +419,7 @@ function nextGoal() {
   if (state.stats.cashouts === 0) {
     if (L < CONFIG.cashoutMinLevels) return { sub: `${L}/${CONFIG.cashoutMinLevels} levels`, title: `Reach ${fmt(CONFIG.cashoutMinLevels)} levels`, text: `Your reels have ${L} levels in total. At ${fmt(CONFIG.cashoutMinLevels)} you can cash out for chips: a permanent boost for every run after.`, p: L / CONFIG.cashoutMinLevels };
     if (!state.stats.gilds) return { title: 'Gild a reel, then cash out', text: `You could cash out for ${fmt(chipsOnCashout())} chips, but a gilded reel and a few cards first make it worth much more.`, p: Math.max(...state.rows.flatMap((row) => row.reels)) / CONFIG.goldCap(0) };
-    return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Chips buy permanent upgrades and unlock new systems on the chip ladder. Your next run will be much faster.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
+    return cashoutOpenGoal();
   }
   const rung = LADDER[state.ladder];
   if (rung && state.chips + chipsOnCashout() >= rungCost(state.ladder) * 0.5) {
@@ -498,29 +499,10 @@ function updateUI() {
   pickTimer();
 
   // machine
-  if (tab === 'machine') updateMachine(); else renderDock(nextGoal());
+  if (tab === 'machine') updateMachine();
   updateTabs();
 }
 
-// Goal dock: the Machine's goal card shows the goal, and other tabs stay clean (Pascal: the cash-out
-// bar belongs on the Machine only). A hot goal elsewhere shows as the one marker on the tab bar.
-function renderDock(g) {
-  const d = $('dock');
-  const off = true;
-  d.classList.toggle('hidden', off);
-  d.classList.toggle('hot', !!g.hot);
-  document.body.classList.toggle('no-dock', off);
-  if (off) return;
-  const key = g.title + '|' + (g.cta || '') + '|' + !!g.hot + '|' + (g.sub || '');
-  if (d.dataset.k !== key) {
-    d.dataset.k = key;
-    d.innerHTML = `<div class="dock-goal ${g.hot ? 'hot' : ''}" id="dock-goal"><div class="dock-title">${esc(g.title)}</div>${g.sub ? `<div class="dock-sub">${esc(g.sub)}</div>` : ''}<div class="progress thin"><i></i></div></div>
-      ${g.cta ? `<button class="btn gold small" id="dock-cta">${esc(g.cta)}</button>` : ''}`;
-    $('dock-goal').addEventListener('click', () => { if (g.cta) g.act(); else modal({ title: esc(g.title), body: `<p>${esc(g.text)}</p>` }); });
-    if (g.cta) $('dock-cta').addEventListener('click', (e) => { e.stopPropagation(); g.act(); });
-  }
-  d.querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
-}
 const lastMs = {};
 function milestonePop(wrap, l) {
   sparkle(wrap);
@@ -598,7 +580,6 @@ function updateMachine() {
       goal.innerHTML = pickHtml();
       wirePick(goal);
     }
-    renderDock(nextGoal());
     return updateBreakdown();
   }
   if (goal.classList.contains('picking')) { goal.classList.remove('picking'); goal.style.height = ''; }
@@ -611,7 +592,6 @@ function updateMachine() {
     if (g.cta) $('goal-btn').addEventListener('click', g.act);
   }
   $('goal').querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
-  renderDock(g);
   updateBreakdown();
 }
 function updateBreakdown() {
@@ -965,7 +945,9 @@ function renderCashout() {
     <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
-    <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+    <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button>
+    ${f > 0 && settings.adOffers !== false && cashAdReady() ? `<button class="btn ad-offer" id="cash-ad">📺 Ad: ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><div class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today</div>` : ''}
+    ${f > 0 && state.challenge ? `<div class="small muted">Ends the challenge ${esc((CHALLENGES.find((x) => x.id === state.challenge) || {}).name || '')}</div>` : ''}</div></div>`;
   if (state.stats.cashouts >= 5) html += autoHtml();
   html += runLogHtml();
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
@@ -979,7 +961,8 @@ function renderCashout() {
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
   const p = $('panel-cashout');
   p.innerHTML = ink(html);
-  $('cashout').addEventListener('click', confirmCashout);
+  $('cashout').addEventListener('click', () => doCashout(false));
+  if ($('cash-ad')) $('cash-ad').addEventListener('click', () => doCashout(true));
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
@@ -1008,8 +991,6 @@ function autoTick() {
   if (r.burned) toast(`Sweeper burned ${r.burned} jinx card${r.burned > 1 ? 's' : ''}`, '🔥');
   if (r.cash) {
     sfx('cash'); shown = []; machineKey = '';
-    toast(`Night Manager cashed out: +${fmt(r.cash.chips)} chips`, '🟡');
-    if (r.cash.frames) toast(`${r.cash.frames} frame${r.cash.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
     save(); scheduleSpin(); renderAll();
   }
 }
@@ -1039,16 +1020,10 @@ function wireAuto(p) {
   const b = p.querySelector('#auto-burn');
   if (b) b.addEventListener('click', () => { state.auto.burn = !state.auto.burn; sfx('buy'); save(); renderAll(); });
 }
-async function confirmCashout() {
-  const f = chipsOnCashout();
-  if (f <= 0) return;
-  const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const adOk = settings.adOffers !== false && cashAdReady();
-  let viaAd = false;
-  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>
-    ${adOk ? `<button class="btn ad-offer wide" id="cash-ad">📺 Watch an ad: cash out for ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><p class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today.</p>` : ''}`,
-  ok: 'Cash out', cancel: 'Keep playing', onOpen: (m) => { const b = m.querySelector('#cash-ad'); if (b) b.addEventListener('click', () => { viaAd = true; m.querySelector('.btn.primary').click(); }); } });
-  if (!ok) return;
+// Pascal (Dec 18): cashing out lives on the Cash Out tab only: no confirm pop-up, no big-win
+// banner, no toasts. The player stays on the tab and sees the new chips there.
+async function doCashout(viaAd) {
+  if (chipsOnCashout() <= 0) return;
   let watched = false;
   if (viaAd) {
     watched = await playAd('the extra chips');
@@ -1056,11 +1031,9 @@ async function confirmCashout() {
   }
   const res = watched ? cashOutWithAd() : cashOut();
   if (!res) return;
-  sfx('cash'); confetti(90);
+  sfx('cash');
   shown = []; machineKey = '';
-  bigWin('CASHED OUT', `+${fmt(res.chips)} chips${res.ad ? ` (+${Math.round((CONFIG.cashoutAd.mult - 1) * 100)}% from the ad)` : ''}`, 0);
-  if (res.frames) toast(`${res.frames} frame${res.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
-  save(); scheduleSpin(); switchTab('machine');
+  save(); scheduleSpin(); renderAll();
 }
 
 function renderChallenges() {
@@ -1686,7 +1659,6 @@ function renderSettings() {
     ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
     ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
     ${chk('set-gazette', settings.gazette !== false, 'Pier Gazette', 'news line on the Machine screen')}
-    ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
     ${chk('set-bigwins', settings.bigWins !== false, 'Big win celebrations', 'the BIG WIN and JACKPOT banners')}
     ${chk('set-story', settings.storyPopups !== false, 'Open story letters when they arrive', 'off: a short note, read them in More > Story')}
     ${chk('set-welcome', settings.welcomeBack !== false, 'Welcome back summary', 'off: a short note instead of a window')}
@@ -1712,7 +1684,6 @@ function renderSettings() {
   $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
   p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = (state.feats.track || 0) + 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
   $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
-  $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
