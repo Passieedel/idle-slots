@@ -43,7 +43,7 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
-    notes: 0, bank: {}, smeltsAtBreak: 0, // Bank Notes and the Bank shop (from breaking the bank, kept forever)
+    notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
@@ -167,7 +167,7 @@ const nextReelCost = () => { const nr = nextReel(); return nr ? CONFIG.reelPrice
 
 function levelCost(g, level, k) {
   const gr = inC('heavy') ? 1.25 : hasC('heavy') ? CONFIG.levelGrowth - 0.01 : CONFIG.levelGrowth;
-  const c0 = CONFIG.levelBase(g) * Math.pow(gr, level - 1);
+  const c0 = CONFIG.levelBase(g) * Math.pow(gr, level - 1) * treeFx('cost');
   return c0 * (Math.pow(gr, k) - 1) / (gr - 1);
 }
 function levelsToBuy(r, c, mode) {
@@ -177,7 +177,7 @@ function levelsToBuy(r, c, mode) {
   if (mode === 'next') return Math.min(room, Math.max(1, nextMilestone(state.rows[r].reels[c]) - state.rows[r].reels[c]));
   if (mode !== 'max') return Math.min(mode, room);
   const gr = inC('heavy') ? 1.25 : hasC('heavy') ? CONFIG.levelGrowth - 0.01 : CONFIG.levelGrowth;
-  const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].reels[c] - 1);
+  const c0 = CONFIG.levelBase(gIndex(r, c)) * Math.pow(gr, state.rows[r].reels[c] - 1) * treeFx('cost');
   return Math.min(room, Math.max(1, Math.floor(Math.log(state.money * (gr - 1) / c0 + 1) / Math.log(gr))));
 }
 function spend(cost) {
@@ -619,7 +619,7 @@ function incomeFactors() {
     ...deckCardFactors(),
     ...fxCardFactors(),
     ['Gull Roost', gullMult()],
-    ['Big Money', Math.pow(10, lvl(state.bank, 'bigmoney'))],
+    ['Bank Tree', treeFx('income')],
     ['Foundry Paths', pathFx('income') * pathFx('slow')],
     ['Achievements', 1 + achP('income')],
   ];
@@ -648,7 +648,7 @@ function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
   return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed')
-    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) * handFx().speed / (1 + achP('speed'));
+    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) * handFx().speed * treeFx('speed') / (1 + achP('speed'));
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -657,7 +657,7 @@ const spinDelay = () => spinInterval() * multiK();
 function luckPoints(r) {
   const g = activeGem(r);
   return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck')
-    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + achP('luck');
+    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + treeFx('luck') + achP('luck');
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -685,8 +685,10 @@ function gemMult(r, type) {
 }
 // Breaking the bank (4th reset)
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
-const canBreak = () => (state.earned || 0) >= BANK.need;
-const notesFor = () => (canBreak() ? 1 + Math.floor((Math.log10(state.earned) - Math.log10(BANK.need)) / BANK.digits) : 0);
+// The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
+const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
+const canBreak = () => (state.earned || 0) >= bankNeed();
+const notesFor = () => (canBreak() ? 1 + Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;
   const notes = notesFor();
@@ -696,10 +698,47 @@ function breakBank() {
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
   if (!kept.frames) { state.framed = {}; state.frames = 0; }
-  state.gold = lvl(state.bank, 'nestegg') ? 10 * Math.pow(5, lvl(state.bank, 'nestegg')) : 0;
-  state.vault = {}; state.stakes = 0; state.paths = []; state.gulls = 1; state.challenge = null;
+  state.gold = treeFx('startGold');
+  if (!treeFx('keepVault')) state.vault = {};
+  if (!treeFx('keepStakes')) state.stakes = 0;
+  state.paths = []; state.gulls = 1; state.challenge = null;
   newRun();
   return { notes };
+}
+// The Bank Tree. Effects are summed once per change, not on every spin.
+const TREE_ADD = { luck: 1, notes: 1, startGold: 1, shards: 1, keepVault: 1, keepStakes: 1, won: 1 };
+let treeCache = null;
+function treeFx(k) {
+  if (!treeCache || treeCache.ref !== state.tree) {
+    const fx = {};
+    for (const id of Object.keys(state.tree || {})) {
+      const n = TREE.byId[id];
+      if (!n) continue;
+      for (const key of Object.keys(n.fx)) fx[key] = TREE_ADD[key] ? (fx[key] || 0) + n.fx[key] : (fx[key] || 1) * n.fx[key];
+    }
+    treeCache = { ref: state.tree, fx };
+  }
+  const v = treeCache.fx[k];
+  return v === undefined ? (TREE_ADD[k] ? 0 : 1) : v;
+}
+const treeHas = (id) => !!(state.tree && state.tree[id]);
+const treeCount = () => Object.keys(state.tree || {}).filter((id) => id !== 'crown' && TREE.byId[id]).length;
+const treeBranchCount = (b) => TREE.nodes.filter((n) => n.b === b && treeHas(n.id)).length;
+// A node can be bought once a neighbour is bought (each branch's first star sits next to the centre); the centre needs all 200
+function treeOpen(id) {
+  const n = TREE.byId[id];
+  if (!n || treeHas(id)) return false;
+  if (n.kind === 'crown') return treeCount() >= TREE.size;
+  return !!n.root || n.links.some(treeHas);
+}
+function buyNode(id) {
+  const n = TREE.byId[id];
+  if (!treeOpen(id) || state.notes < n.cost) return false;
+  state.notes -= n.cost;
+  state.tree = Object.assign({}, state.tree);
+  state.tree[id] = 1;
+  if (n.kind === 'crown' && !state.won) { state.won = Date.now(); hook('won'); }
+  return true;
 }
 // Foundry Paths
 const pathOpts = () => PATHS.reduce((a, t) => a.concat(t.opts), []);
@@ -735,7 +774,7 @@ const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CH
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
 const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + chTimeTotal() + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
-  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter;
+  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter * treeFx('meter');
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 function chipsOnCashout() {
@@ -747,7 +786,7 @@ function chipsOnCashout() {
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
     * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
-    * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * Math.pow(3, lvl(state.bank, 'notepress'))
+    * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * treeFx('chips')
     * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1) * handFx().chips);
 }
 // Regular's bonus: every daily bonus ever collected makes the daily bonus 0.1× bigger (×1.0 at the start)
@@ -1089,8 +1128,8 @@ function trackChallenge() {
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
 const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(Math.log(Math.max(1, state.chipsThisSmelt / smeltNeed())) / Math.log(8))));
 // The smelt price climbs with the smelts since the last break of the bank (a break starts the climb over)
-const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts - (state.smeltsAtBreak || 0)) * Math.pow(0.5, lvl(state.bank, 'hotfurnace'));
-const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * Math.pow(2, lvl(state.bank, 'goldrush'));
+const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts - (state.smeltsAtBreak || 0)) * treeFx('smelt');
+const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * treeFx('gold');
 const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
 // What the foundry milestones let you keep (milestones count the smelts done before this one)
 const foundryOn = () => FOUNDRY.filter((m) => state.stats.smelts >= m.n);
@@ -1117,6 +1156,7 @@ function smelt() {
   // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
   state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;
+  state.shards += treeFx('shards');
   state.gulls = 1; state.paths = [];
   newRun();
   return { gold, gem: g };
@@ -1198,7 +1238,7 @@ function bestGemTier() {
 // ---------------------------------------------------------------------------
 // Prize wheel
 // ---------------------------------------------------------------------------
-const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1);
+const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1) * treeFx('wheel');
 const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray') + 3 * lvl(state.crownUps, 'tray');
 const wheelOpen = () => !inC('closed') && state.stats.cashouts >= GATES.wheelCashouts;
 function tickWheel(dt) {
@@ -1366,7 +1406,14 @@ function load(raw) {
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
     if (!Array.isArray(s.paths)) s.paths = [];
-    s.bank = s.bank || {}; s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
+    s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
+    s.tree = s.tree && typeof s.tree === 'object' ? s.tree : {}; s.won = s.won || 0;
+    // The Bank shop became the Bank Tree (Dec 18): every note spent in the old shop comes back
+    if (s.bank) {
+      const old = { bigmoney: [1, 3], notepress: [1, 3], goldrush: [2, 3], hotfurnace: [3, 4], nestegg: [2, 4] };
+      for (const id of Object.keys(old)) for (let l = 0; l < (s.bank[id] || 0); l++) s.notes += Math.ceil(old[id][0] * Math.pow(old[id][1], l));
+      delete s.bank;
+    }
     s.roost = s.roost || {}; if (!(s.gulls >= 1)) s.gulls = 1;
     s.auto = Object.assign(newState().auto, data.auto);
     s.coll = Object.assign(newState().coll, data.coll);

@@ -375,17 +375,97 @@ const PATHS = [
     { id: 'p4c', name: 'Dealer\'s Choice', desc: 'Card meter fills ×3 faster', fx: { meter: 3 } } ] },
 ];
 
-// Breaking the bank: the 4th reset, above smelting. Opens once one run has earned BANK.need coins.
-// Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank shop (kept forever).
-const BANK = { need: 1e36, digits: 2 }; // +1 note per 2 extra digits earned in the run
-const BANK_SHOP = [
-  { id: 'bigmoney', name: 'Big Money',     desc: 'All income ×10 per level',                 cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
-  { id: 'notepress',name: 'Note Press',    desc: 'Chips from cash-outs ×3 per level',        cost: (l) => Math.ceil(1 * Math.pow(3, l)) },
-  { id: 'goldrush', name: 'Gold Rush',     desc: 'Gold from smelts ×2 per level',             cost: (l) => Math.ceil(2 * Math.pow(3, l)) },
-  { id: 'hotfurnace', name: 'Hot Furnace', desc: 'Smelts need half the chips per level',      cost: (l) => Math.ceil(3 * Math.pow(4, l)), max: 6 },
-  { id: 'nestegg',  name: 'Nest Egg',      desc: 'Start after a break with 10 × 5^level gold', cost: (l) => Math.ceil(2 * Math.pow(4, l)), max: 5 },
-];
+// Breaking the bank: the 4th reset, above smelting. Opens once one run has earned the bank's line in coins.
+// Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank Tree (kept forever).
+// Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
+// Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
+const BANK = { need: 1e36, digits: 2, growth: 10 }; // +1 note per 2 extra digits earned past the line
 
+// The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
+// to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.
+// fx keys: income/chips/gold (×), cost (× level prices), smelt (× smelt price), meter (× card meter), luck (+ luck points),
+// speed (× time between spins), wheel (× time per wheel spin), notes (+ notes per break), need (× the bank's line),
+// startGold (+ gold after a break), shards (+ gem shards per smelt), keepVault / keepStakes (flags)
+const TREE_BRANCHES = [
+  { id: 'v', name: 'The Vault', color: '#e0a412', angle: 225, blurb: 'income and cheaper levels',
+    first: ['Open Account', { income: 10 }],
+    small: [{ name: 'Interest', fx: { income: 2 } }, { name: 'Discount', fx: { cost: 0.85 } }],
+    notables: [
+      ['Big Money', { income: 10 }], ['Compound Interest', { income: 5 }], ['Bulk Buyer', { cost: 0.5 }], ['Old Money', { income: 10 }],
+      ['Marble Lobby', { income: 5 }], ['Bargain Bin', { cost: 0.5 }], ['Gilt Ledger', { income: 10 }], ['Private Banking', { income: 20 }],
+      ['Wholesale', { cost: 0.25 }], ['Fat Wallet', { income: 25 }], ['Vault Guard', { income: 50 }]],
+    keystone: ['The Vault Door', { income: 1000 }] },
+  { id: 'p', name: 'The Press', color: '#c8402a', angle: 315, blurb: 'chips on every cash-out',
+    first: ['First Print', { chips: 3 }],
+    small: [{ name: 'Fresh Ink', fx: { chips: 1.4 } }],
+    notables: [
+      ['Note Press', { chips: 3 }], ['Night Shift', { chips: 2 }], ['Fresh Plates', { chips: 3 }], ['Watermark', { chips: 4 }],
+      ['Serial Numbers', { chips: 2 }], ['Golden Ink', { chips: 3 }], ['Steel Plates', { chips: 5 }], ['Counting House', { chips: 3 }],
+      ['Paper Mill', { chips: 4 }], ['Royal Warrant', { chips: 5 }], ['Printing Frenzy', { chips: 10 }]],
+    keystone: ['The Mint', { chips: 50, keepStakes: 1 }] },
+  { id: 'f', name: 'The Furnace', color: '#e0702a', angle: 45, blurb: 'cheaper smelts, more gold',
+    first: ['Pilot Light', { smelt: 0.5 }],
+    small: [{ name: 'Fuel', fx: { smelt: 0.8 } }, { name: 'Gilding', fx: { gold: 1.3 } }],
+    notables: [
+      ['Hot Furnace', { smelt: 0.5 }], ['Gold Rush', { gold: 2 }], ['Nest Egg', { startGold: 50 }], ['Bellows', { smelt: 0.5 }],
+      ['Shard Sieve', { shards: 5 }], ['Assay Office', { gold: 2 }], ['White Heat', { smelt: 0.5 }], ['Gold Leaf', { gold: 2 }],
+      ['Nugget Jar', { startGold: 250 }], ['Forge Master', { shards: 10 }], ['Crucible', { smelt: 0.25 }]],
+    keystone: ['Safe Deposit', { keepVault: 1 }] },
+  { id: 'l', name: "The Gull's Luck", color: '#5fa8b8', angle: 135, blurb: 'cards, luck, speed and the bank itself',
+    first: ['Spare Change', { notes: 1 }],
+    small: [{ name: 'Card Sense', fx: { meter: 1.2 } }, { name: 'Good Omen', fx: { luck: 3 } }, { name: 'Light Touch', fx: { speed: 0.96 } }, { name: 'Wheel Grease', fx: { wheel: 0.9 } }],
+    notables: [
+      ['Card Sharp', { meter: 2 }], ['Forged Notes', { notes: 1 }], ['Four-Leaf', { luck: 10 }], ['Loose Bricks', { need: 0.1 }],
+      ['Greased Reels', { speed: 0.85 }], ['Wheel of Fortune', { wheel: 0.6 }], ['Fast Hands', { meter: 2 }], ['Counterfeit', { notes: 1 }],
+      ['Lucky Feather', { luck: 15 }], ['Inside Man', { need: 0.1 }], ['Gull Whisperer', { speed: 0.85 }]],
+    keystone: ["Gull's Fortune", { notes: 2, need: 0.01 }] },
+];
+const TREE_COST = { small: 1, notable: 2, keystone: 3, crown: 10 };
+const TREE_FX_TEXT = {
+  income: (v) => `All income ×${v}`, chips: (v) => `Chips from cash-outs ×${v}`, gold: (v) => `Gold from smelts ×${v}`,
+  cost: (v) => `Reel levels cost ${Math.round((1 - v) * 100)}% less`, smelt: (v) => `Smelts need ${Math.round((1 - v) * 100)}% fewer chips`,
+  meter: (v) => `Card meter fills ×${v} faster`, luck: (v) => `+${v} luck on every reel`, speed: (v) => `Spins ${Math.round((1 - v) * 100)}% faster`,
+  wheel: (v) => `Wheel spins come ${Math.round((1 - v) * 100)}% sooner`, notes: (v) => `+${v} Bank Note${v > 1 ? 's' : ''} every break`,
+  need: (v) => `The bank breaks at ${Math.round(-Math.log10(v))} fewer digit${v < 0.1 ? 's' : ''}`, startGold: (v) => `Start after a break with +${v} gold`,
+  shards: (v) => `+${v} gem shards every smelt`, keepVault: () => 'The vault keeps its levels when you break the bank',
+  keepStakes: () => 'High Stakes stay when you break the bank', won: () => 'You own the bank. The game is won',
+};
+const treeFxText = (fx) => Object.keys(fx).map((k) => TREE_FX_TEXT[k](fx[k])).join(' · ');
+// Lay the nodes out: per branch a spine of 12 stars out from the centre, 11 side arms (37 stars, the tip of each a notable)
+// and a keystone at the end of the spine: 50 per branch, 200 in all, plus the centre.
+const TREE = (() => {
+  const nodes = [{ id: 'crown', b: -1, kind: 'crown', name: 'The Bank Itself', fx: { income: 1e6, won: 1 }, x: 0, y: 0, links: [] }];
+  const byId = { crown: nodes[0] };
+  const add = (n, from) => { n.links = []; nodes.push(n); byId[n.id] = n; if (from) { n.links.push(from.id); from.links.push(n.id); } return n; };
+  const ARMS = [2, 3, 3, 4, 3, 4, 4, 3, 4, 4, 3];
+  TREE_BRANCHES.forEach((B, bi) => {
+    const a0 = (B.angle * Math.PI) / 180;
+    let k = 0, nk = 0;
+    const smallFx = () => B.small[k++ % B.small.length];
+    const spine = [];
+    for (let i = 0; i < 12; i++) {
+      const r = 62 + i * 46, a = a0 + 0.05 * Math.sin(i * 1.9 + bi * 2);
+      const s = i === 0 ? { name: B.first[0], fx: B.first[1] } : smallFx();
+      spine.push(add({ id: `${B.id}${i}`, b: bi, kind: 'small', name: s.name, fx: s.fx, x: r * Math.cos(a), y: r * Math.sin(a), root: i === 0 }, spine[i - 1]));
+    }
+    const kr = 62 + 12 * 46 + 18;
+    add({ id: `${B.id}K`, b: bi, kind: 'keystone', name: B.keystone[0], fx: B.keystone[1], x: kr * Math.cos(a0), y: kr * Math.sin(a0) }, spine[11]);
+    ARMS.forEach((len, j) => {
+      const at = spine[j + 1], side = j % 2 ? -1 : 1;
+      let dir = a0 + side * (1.3 - j * 0.02), x = at.x, y = at.y, prev = at;
+      for (let m = 0; m < len; m++) {
+        const step = 38 + j * 1.2;
+        x += step * Math.cos(dir); y += step * Math.sin(dir);
+        dir -= side * 0.14; // arms curl outward, away from the centre
+        const tip = m === len - 1;
+        const s = tip ? null : smallFx(), nb = tip ? B.notables[nk++] : null;
+        prev = add({ id: `${B.id}${j + 1}-${m}`, b: bi, kind: tip ? 'notable' : 'small', name: tip ? nb[0] : s.name, fx: tip ? nb[1] : s.fx, x, y }, prev);
+      }
+    });
+  });
+  for (const n of nodes) n.cost = TREE_COST[n.kind];
+  return { nodes, byId, size: nodes.length - 1 };
+})();
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
 const FOUNDRY = [
   { n: 1,  name: 'Oiled Gears',     desc: 'Spin Speed keeps its levels through smelts',                   keep: ['speed'] },
