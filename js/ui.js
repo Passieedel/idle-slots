@@ -824,7 +824,14 @@ hooks.won = () => setTimeout(showWon, 600);
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
-  if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
+  if (list.length > 3) {
+    // a batch (often right after an update adds new achievements) still says what it paid, so crowns never seem to come from nowhere
+    const sum = {};
+    for (const a of list) for (const k of Object.keys(a.reward || {})) if (typeof a.reward[k] === 'number') sum[k] = (sum[k] || 0) + a.reward[k];
+    const paid = achRewardText(sum);
+    toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}! See More > Achievements.`, '🏅');
+    return;
+  }
   for (const a of list) toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
 };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
