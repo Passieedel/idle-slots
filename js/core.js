@@ -46,7 +46,8 @@ function newState() {
     notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
-    chTimes: {}, // fastest minutes to each challenge goal
+    chTimes: {}, // fastest minutes to each challenge goal (a record only)
+    chV: 2,      // challenge scores are decks (was card draws)
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
     coll: { stickers: [], stickerOn: [], backs: ['red'], back: 'red', foils: {}, misprints: {} }, // Collection (stickers, card backs, card variants)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
@@ -815,10 +816,7 @@ function tickGulls(dt) {
   if (!roostOpen() || state.gulls >= gullCap()) return;
   state.gulls = Math.min(gullCap(), Math.max(1, state.gulls) * Math.exp(gullRate() * dt));
 }
-// Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
-const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
-const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
-const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + chTimeTotal() + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
+const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
   * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter * treeFx('meter');
 
@@ -861,7 +859,7 @@ function dailyChallenge(d = new Date()) {
 }
 function trackDailyChallenge() {
   const dc = dailyChallenge();
-  if (!dc || dc.done || state.challenge !== dc.t.id || state.drawsRun < dc.goal) return;
+  if (!dc || dc.done || state.challenge !== dc.t.id || chScore() < dc.goal) return;
   state.dailyCh = { day: dc.day, done: true };
   state.chDaily = state.chDaily || {};
   state.chDaily[dc.t.id] = (state.chDaily[dc.t.id] || 0) + 1;
@@ -1154,13 +1152,20 @@ function quitChallenge() {
   newRun();
   return true;
 }
+// Challenge score: decks played through this run, plus the share of the current deck already drawn (2 decks and a half = 2.5)
+function chScore() {
+  const n = deckIds().length;
+  return state.rounds + (n ? Math.min(0.99, (state.hand.length + state.burned.length) / n) : 0);
+}
+const fmtDecks = (v) => (Math.floor(v * 10) / 10).toFixed(Math.abs(v - Math.round(v)) < 1e-9 ? 0 : 1);
 function trackChallenge() {
   if (!state.challenge) return;
   const t = CHALLENGES.find((x) => x.id === state.challenge);
   const rec = state.challenges[t.id];
-  if (state.drawsRun > rec.best) rec.best = state.drawsRun;
-  // Time record: how fast the goal was reached (kept through smelts in state.chTimes)
-  if (state.drawsRun >= t.goal && !state.chTimed) {
+  const score = chScore();
+  if (score > rec.best) rec.best = score;
+  // Time record: how fast the goal was reached (kept through smelts in state.chTimes; just a record, no bonus)
+  if (score >= t.goal && !state.chTimed) {
     state.chTimed = true;
     if (SPECIALS.some((sp) => sp.helps === t.id && inHand(sp.id))) flag('cheat');
     state.chTimes = state.chTimes || {};
@@ -1168,7 +1173,7 @@ function trackChallenge() {
     if (!old || min < old) { state.chTimes[t.id] = min; if (old) hook('challengeRecord', { t, min, old }); }
   }
   trackDailyChallenge();
-  if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; if (t.hard) { state.perks = state.perks || {}; state.perks[t.id] = true; } hook('challengeDone', t); }
+  if (!rec.done && score >= t.goal) { rec.done = true; if (t.hard) { state.perks = state.perks || {}; state.perks[t.id] = true; } hook('challengeDone', t); }
 }
 
 const chestSize = () => FORGE.chestBase + 6 * lvl(state.vault, 'chest');
@@ -1454,6 +1459,8 @@ function load(raw) {
     if (!SYMBOL_SETS.some((x) => x.id === s.symSet)) s.symSet = 'fruit';
     if (!Array.isArray(s.runs)) s.runs = [];
     s.chTimes = s.chTimes || {};
+    // Challenges scored card draws before Dec 18; now decks. Beaten ones count as the goal, the rest start over.
+    if (data.chV !== 2) { for (const t of CHALLENGES) if (s.challenges && s.challenges[t.id]) s.challenges[t.id].best = s.challenges[t.id].done ? t.goal : 0; s.chV = 2; }
     if (!Array.isArray(s.paths)) s.paths = [];
     s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
     s.tree = s.tree && typeof s.tree === 'object' ? s.tree : {}; s.won = s.won || 0;

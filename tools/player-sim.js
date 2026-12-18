@@ -159,7 +159,8 @@ function second() {
   if (st.challenge) {
     const t = g(`CHALLENGES.find((x) => x.id === '${st.challenge}')`), dc = g('dailyChallenge()');
     const goal = dc && dc.t.id === st.challenge && !dc.done ? dc.goal : t.goal;
-    if (st.drawsRun >= goal || (now - chStart) / 60000 > 25) {
+    if (g('chScore()') >= goal || (now - chStart) / 60000 > 25) {
+      if (process.env.CHLOG) console.log(`CH ${st.challenge} day ${((now - t0) / 864e5).toFixed(1)} decks ${g('chScore()').toFixed(1)}/${goal} deck ${g('deckIds().length')} min ${((now - chStart) / 60000).toFixed(1)}`);
       if (st.challenges[st.challenge].done) first('ch_' + st.challenge, `challenge beaten: ${t.name}`), mark();
       g('quitChallenge()'); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
     }

@@ -262,7 +262,7 @@ t('hard challenges and trophy cards', () => {
   g('["bare", "closed", "bandit", "sleeve", "lever"].forEach((id) => { state.challenges[id] = { best: 99, done: true }; })');
   assert.equal(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")'), false, 'locked until the challenge is beaten');
   assert.ok(g('startChallenge("grind")')); assert.ok(g('inC("tight") && inC("snail") && !inC("bare")'), 'combined rules apply');
-  g('state.drawsRun = 150; trackChallenge(); quitChallenge();');
+  g('state.rounds = 12; trackChallenge(); quitChallenge();');
   assert.ok(g('hasPerk("grind")')); assert.ok(!g('hasC("tight")'), 'no reward of the single challenges');
   const before = g('globalMult()'); assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")')); assert.ok(Math.abs(g('globalMult()') / before - 3) < 1e-9);
   g('state.chipsThisSmelt = 1e9; smelt()'); assert.ok(g('hasPerk("grind")'), 'perk survives a smelt');
@@ -389,16 +389,35 @@ t('buy to next milestone', () => {
   assert.equal(g('levelsToBuy(0, 0, "next")'), 15, '10 -> 25');
   g('state.money = 0'); assert.ok(!g('buyLevels(0, 0, "next")'), 'all or nothing');
 });
-t('challenge time records', () => {
+t('challenge time records (a record only, no card meter bonus)', () => {
   g('state = newState(); syncDeck(); state.stats.cashouts = 50');
   const id = g('CHALLENGES[0].id'), goal = g('CHALLENGES[0].goal');
   const m0 = g('meterMult()');
-  g(`startChallenge("${id}"); state.runStart = Date.now() - 30 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
-  assert.ok(Math.abs(g(`state.chTimes["${id}"]`) - 30) < 0.1); assert.ok(Math.abs(g('chTimeTotal()') - 0.025) < 1e-3, 'half bonus at 30 min');
-  assert.ok(g('meterMult()') > m0);
-  g(`quitChallenge(); startChallenge("${id}"); state.runStart = Date.now() - 10 * 60e3; state.drawsRun = ${goal}; trackChallenge()`);
-  assert.ok(Math.abs(g('chTimeTotal()') - 0.05) < 1e-6, 'full bonus under par');
+  g(`startChallenge("${id}"); state.runStart = Date.now() - 30 * 60e3; state.rounds = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g(`state.chTimes["${id}"]`) - 30) < 0.1);
+  assert.equal(g('meterMult()'), m0, 'no card meter bonus (Pascal, Dec 18)');
+  g(`quitChallenge(); startChallenge("${id}"); state.runStart = Date.now() - 10 * 60e3; state.rounds = ${goal}; trackChallenge()`);
+  assert.ok(Math.abs(g(`state.chTimes["${id}"]`) - 10) < 0.1, 'faster time kept');
   g('state.chipsThisSmelt = 1e40; state.gems = []; smelt()'); assert.ok(g(`state.chTimes["${id}"]`) > 0, 'kept through smelts');
+});
+t('challenges are scored in decks, goals by level (Dec 18)', () => {
+  g('state = newState(); syncDeck(); state.stats.gilds = 5');
+  assert.ok(g('CHALLENGES.every((t) => CH_LEVELS[t.level] && t.goal === CH_LEVELS[t.level].decks)'));
+  assert.ok(g('CHALLENGES.find((t) => t.id === "bandit").goal') >= 3, 'One-Armed Bandit asks several decks');
+  assert.ok(g('CHALLENGES.filter((t) => t.hard).every((t) => t.goal >= 5)'), 'hard challenges ask many decks');
+  g('startChallenge("bandit")');
+  g('state.drawsRun = 500; trackChallenge()'); assert.equal(g('state.challenges.bandit.done'), false, 'draws alone no longer count');
+  const n = g('deckIds().length');
+  g(`state.rounds = 2; state.hand = deckIds().slice(0, ${Math.floor(n / 2)}); trackChallenge()`);
+  assert.ok(Math.abs(g('chScore()') - 2.5) < 0.05, 'half a deck counts as half'); assert.equal(g('fmtDecks(2.5)'), '2.5'); assert.equal(g('fmtDecks(3)'), '3');
+  assert.equal(g('state.challenges.bandit.done'), false);
+  g('state.rounds = 3; state.hand = []; trackChallenge()'); assert.ok(g('state.challenges.bandit.done'));
+  g('quitChallenge()');
+});
+t('old saves: challenge scores move from draws to decks', () => {
+  const old = g('JSON.stringify(Object.assign(newState(), { chV: undefined, challenges: { bandit: { best: 40, done: true }, bare: { best: 9, done: false } } }))');
+  g(`state = load(${JSON.stringify(old)})`);
+  assert.equal(g('state.challenges.bandit.best'), 3); assert.equal(g('state.challenges.bare.best'), 0); assert.equal(g('state.chV'), 2);
 });
 t('gull roost', () => {
   g('state = newState(); syncDeck()');
@@ -456,7 +475,7 @@ t('bank tree', () => {
   assert.ok(g('state.gold') >= 300, 'Nest Egg and Nugget Jar start gold');
   // old saves: notes spent in the old Bank shop come back
   const old = g('(() => { const o = JSON.parse(JSON.stringify(newState())); delete o.tree; o.bank = { bigmoney: 2, hotfurnace: 1 }; o.notes = 1; return JSON.stringify(o); })()');
-  const l = g(`load(${JSON.stringify(old)})`); assert.equal(l.notes, 1 + 1 + 3 + 3); assert.ok(!l.bank && l.won === 0);
+  const l = g(`state = load(${JSON.stringify(old)})`); assert.equal(l.notes, 1 + 1 + 3 + 3); assert.ok(!l.bank && l.won === 0);
 });
 t('crown shop: upgrades, symbol sets and theme packs', () => {
   g('state.crowns = 5000; state.crownUps = {}; state.skins = ["classic"]; state.symSets = ["fruit"]; state.skin = "classic"; state.symSet = "fruit";');
@@ -503,13 +522,13 @@ t('cash-out and card ads (Dec 18)', () => {
 t('challenge bonuses multiply, daily challenge adds (Dec 18)', () => {
   g('state = newState()');
   assert.equal(g('challengeChipMult()'), 1);
-  g('state.challenges.bare = { best: 15, done: true }; state.challenges.closed = { best: 100, done: true }');
+  g('state.challenges.bare = { best: CHALLENGES[0].goal, done: true }; state.challenges.closed = { best: 100, done: true }');
   const a = 1 + 0.12, b = 1 + 0.12 * 2;
   assert.ok(Math.abs(g('challengeChipMult()') - a * b) < 1e-9, 'product, capped at 2× the goal');
   g('state.stats.cashouts = 99; state.stats.smelts = 99');
   const dc = g('dailyChallenge()'); assert.ok(dc && dc.goal > dc.t.goal);
   const before = g(`chBonus("${dc.t.id}")`);
-  g(`state.challenge = "${dc.t.id}"; state.challenges["${dc.t.id}"] = state.challenges["${dc.t.id}"] || { best: 0, done: false }; state.drawsRun = ${dc.goal}; trackChallenge()`);
+  g(`state.challenge = "${dc.t.id}"; state.challenges["${dc.t.id}"] = state.challenges["${dc.t.id}"] || { best: 0, done: false }; state.rounds = ${dc.goal}; trackChallenge()`);
   assert.ok(g('dailyChallenge().done'));
   assert.ok(g(`chBonus("${dc.t.id}")`) > before + 0.019, 'a daily win adds +0.02 for good');
   g('smelt === smelt'); g(`state.chipsThisSmelt = 1e30; state.challenge = null`);
