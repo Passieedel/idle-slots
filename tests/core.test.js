@@ -154,6 +154,11 @@ t('first run: autospin with the 3rd reel', () => {
   g('state.speedLvl = 0; state.rows = [{ reels: [1, 1], gold: [0, 0] }]'); assert.ok(!g('autoOn()'));
   g('addReel()'); assert.ok(g('autoOn()'));
 });
+t('autospin can be paused to pull by hand (Dec 18)', () => {
+  g('state.speedLvl = 1; state.autoOff = true'); assert.ok(g('autoOn()') && !g('autoSpinning()'), 'paused, still autospin for time away');
+  const p0 = g('state.feats.pulls || 0'); g('resolveSpin(true)'); assert.equal(g('state.feats.pulls'), p0 + 1, 'hand pull counts');
+  g('state.autoOff = false'); assert.ok(g('autoSpinning()'));
+});
 t('mechanic', () => {
   g('state.ladder = 0; state.money = 1e12; state.rows = [{ reels: [1,1,1,1,1], gold: [0,0,0,0,0] }]');
   assert.equal(g('tickMechanic(4)'), 0, 'not hired before the ladder rung');
@@ -192,7 +197,9 @@ t('deck building', () => {
   // the deck can grow without limit
   g('for (const sp of SPECIALS.filter(specUnlocked)) addCard(sp.id)'); assert.ok(g('deckCount(nextDeck())') > 60);
   g('state.stats.smelts = 1'); const fresh = g('syncDeck().map((x) => x.id)'); assert.ok(fresh.includes('key'), 'new unlocks are reported');
-  assert.ok(g('inDeck("key") && inDeck("key", nextDeck())'), 'a new unlock joins the deck in play and the plan');
+  assert.ok(g('!inDeck("key") && !inDeck("key", nextDeck())'), 'a new unlock never joins a deck by itself');
+  assert.ok(g('state.cardsNew.includes("key")'), 'a new unlock is marked new');
+  assert.ok(g('addCard("key") && inDeck("key", nextDeck()) && !state.cardsNew.includes("key")'), 'adding it is the player\'s choice and clears the mark');
   assert.ok(!g('addCard("heirloom")'), 'locked cards cannot be added');
   // a cash-out starts the next run with the planned deck
   g('newRun()'); assert.ok(!g('planPending()')); assert.ok(g('deckCount()') > 60);

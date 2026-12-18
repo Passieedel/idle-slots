@@ -277,7 +277,7 @@ textarea { width: 100%; background: #12061e; color: var(--text); border: 1px sol
 .spin-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--blue), var(--pink)); }
 .ms-pop { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-weight: 900; font-size: 1.3rem; color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 12px var(--gold); pointer-events: none; animation: mspop 1.2s ease forwards; z-index: 3; }
 @keyframes mspop { from { opacity: 0; transform: translate(-50%, 10px) scale(.6); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.2); } to { opacity: 0; transform: translate(-50%, -30px) scale(1); } }
-#mech-btn.on { color: var(--green); border-color: var(--green); }
+#mech-btn.on, #auto-btn.on { color: var(--green); border-color: var(--green); }
 .m-main { flex: 1; min-width: 0; } .m-text { font-size: .88rem; font-weight: 600; }
 .progress.thin { height: 5px; margin: 4px 0 2px; }
 /* Shop */
@@ -419,6 +419,7 @@ main { background: transparent; border-top: 0; }
 .big-num { color: var(--red); text-shadow: none; }
 .tag { border-radius: 0; background: var(--ink); color: var(--sheet); transform: rotate(-2deg); }
 .tag.hard { background: var(--red); color: #fff; }
+.tag.new-card { background: var(--mustard); color: #211c16; }
 .item.locked { opacity: .7; }
 .rung-n { border-radius: 0; background: var(--sheet2); border: 2px solid var(--ink); }
 .rung.done .rung-n { background: var(--green); color: var(--sheet); } .rung.next .rung-n { background: var(--mustard); color: var(--ink); }
@@ -438,7 +439,7 @@ textarea { background: var(--sheet); color: var(--ink); border: 2px solid var(--
 .btn.buy { color: var(--ink); } .btn.buy small { color: var(--muted); }
 .btn.danger { color: var(--red); border-color: var(--red); box-shadow: 3px 3px 0 var(--red); }
 .btn.ghost { background: transparent; }
-#mech-btn.on { color: var(--sheet); background: var(--green); border-color: var(--ink); }
+#mech-btn.on, #auto-btn.on { color: var(--sheet); background: var(--green); border-color: var(--ink); }
 .link-btn { color: var(--ink); font-family: var(--type); }
 .modes { border-radius: 0; border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--shade); }
 .mode { background: var(--sheet); color: var(--ink); font-family: var(--type); font-weight: 700; border-right: 1.5px solid var(--ink); }
@@ -788,7 +789,7 @@ html[data-theme="dark"] body { background-color: var(--paper); }
 html[data-theme="dark"] .tab:hover { background: #26211b; }
 html[data-theme="dark"] .tab.active { background: var(--paper); color: var(--ink); }
 /* buttons and stamps that print cream on red or green keep a dark ink label */
-html[data-theme="dark"] .btn.primary, html[data-theme="dark"] #mech-btn.on, html[data-theme="dark"] .rung.done .rung-n,
+html[data-theme="dark"] .btn.primary, html[data-theme="dark"] #mech-btn.on, html[data-theme="dark"] #auto-btn.on, html[data-theme="dark"] .rung.done .rung-n,
 html[data-theme="dark"] .ach.got .ach-mark, html[data-theme="dark"] .logo { color: #fff6e2; }
 html[data-theme="dark"] .pcard.spec { color: #211c16; }
 html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] select { background: var(--sheet2); color: var(--ink); border-color: var(--ink); }
