@@ -711,6 +711,52 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
 .grid-deck .copies b { min-width: 0; flex: 1; font-size: .72rem; }
 .grid-deck .copies small { display: none; }
 
+/* --- Collection (Dec 18): stickers, card backs, foil cards --------------------------------- */
+.stickers { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; z-index: 3; }
+.sticker { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; background: var(--sbg, var(--sheet)); border: 2px solid var(--ink); box-shadow: 0 0 0 3px #f7efdc, 3px 3px 0 3px var(--ink); color: var(--ink); }
+.sticker svg { width: 30px; height: 30px; }
+.sticker.blank { background: transparent; border-style: dashed; box-shadow: none; font-weight: 900; color: var(--muted); }
+.stickers .sticker { position: absolute; width: 36px; height: 36px; }
+.stickers .sticker svg { width: 26px; height: 26px; }
+.stickers .slot0 { top: -10px; left: -12px; transform: rotate(-11deg); }
+.stickers .slot1 { top: -8px; right: -12px; transform: rotate(9deg); }
+.stickers .slot2 { bottom: 54px; left: -14px; transform: rotate(6deg); }
+.sticker-grid, .back-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 10px; }
+.sticker-tile, .back-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 10px; background: var(--sheet); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+.sticker-tile small, .back-tile small { font-size: .72rem; line-height: 1.25; }
+.sticker-tile.on, .back-tile.on { outline: 3px solid var(--red); outline-offset: 1px; }
+.sticker-tile.locked, .back-tile.locked { cursor: default; opacity: .7; box-shadow: none; }
+.sticker-tile .sticker { transform: rotate(-4deg); margin: 4px 0; }
+.sticker-tile:nth-child(even) .sticker { transform: rotate(5deg); }
+/* card backs: printed patterns, no smooth gradients */
+.cardback { position: relative; width: 52px; height: 74px; border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); background-color: #c8402a; flex: none; }
+.cardback span { position: absolute; top: 4px; left: 4px; right: 4px; bottom: 4px; border: 1.5px solid #f7efdc; display: flex; align-items: center; justify-content: center; font-weight: 900; color: var(--muted); }
+.cardback.blank { background: transparent; border-style: dashed; box-shadow: none; }
+.cardback.blank span { border: 0; }
+.cb-red { background-image: repeating-linear-gradient(45deg, rgba(247,239,220,.35) 0 2px, transparent 2px 9px), repeating-linear-gradient(-45deg, rgba(247,239,220,.35) 0 2px, transparent 2px 9px); }
+.cb-ink { background-color: #26304f; background-image: repeating-linear-gradient(0deg, rgba(247,239,220,.3) 0 1px, transparent 1px 6px), repeating-linear-gradient(90deg, rgba(247,239,220,.3) 0 1px, transparent 1px 6px); }
+.cb-gull { background-color: #2f6f73; background-image: radial-gradient(circle at 50% 50%, #f7efdc 0 6px, transparent 6.5px), repeating-linear-gradient(90deg, rgba(247,239,220,.2) 0 3px, transparent 3px 7px); }
+.cb-news { background-color: #e6d8b9; background-image: repeating-linear-gradient(0deg, rgba(33,28,22,.45) 0 1px, transparent 1px 5px); }
+.cb-news span { border-color: var(--ink); }
+.cb-check { background-color: #e0a412; background-image: repeating-linear-gradient(0deg, rgba(33,28,22,.25) 0 5px, transparent 5px 10px), repeating-linear-gradient(90deg, rgba(33,28,22,.25) 0 5px, transparent 5px 10px); }
+.cb-smudge { background-color: #211c16; background-image: radial-gradient(circle at 30% 35%, #3a332b 0 9px, transparent 10px), radial-gradient(circle at 65% 70%, #3a332b 0 7px, transparent 8px); }
+.cb-leaf { background-color: #a06c00; background-image: repeating-linear-gradient(60deg, rgba(240,196,25,.6) 0 3px, transparent 3px 8px); }
+.cb-wil { background-color: #1b3f5e; background-image: radial-gradient(circle, #f0c419 0 1.5px, transparent 2px); background-size: 9px 9px; }
+.cb-wil span::before { content: 'W'; font-family: Rockwell, 'Roboto Slab', Georgia, serif; color: #f0c419; font-size: 1.4rem; }
+.cardback.sm { width: 34px; height: 48px; }
+.cardback.sm span { top: 3px; left: 3px; right: 3px; bottom: 3px; }
+.pile { position: relative; display: inline-flex; align-items: flex-end; width: 50px; height: 58px; margin-right: 6px; flex: none; }
+.pile .cardback { position: absolute; left: 0; bottom: 0; }
+.pile .p2 { left: 3px; bottom: 3px; } .pile .p3 { left: 6px; bottom: 6px; }
+.pile b { position: absolute; right: 0; bottom: -4px; background: var(--ink); color: var(--sheet); font-size: .68rem; padding: 0 4px; z-index: 2; }
+/* foil: a hatched shine over the card, and a tag */
+.pcard.foil::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; background-image: repeating-linear-gradient(115deg, rgba(255,255,255,.55) 0 3px, transparent 3px 11px); }
+.pcard.foil { outline: 2px dashed var(--ink); outline-offset: 2px; }
+.tag.foil-tag { background: #9aa3a8; color: var(--ink); }
+.print-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.print { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 6px; border: 1.5px solid var(--ink); background: var(--sheet); }
+.print .pcard { grid-row: span 2; }
+.print.has-mis { border-style: double; border-width: 4px; }
 /* ===========================================================================
    Dark mode (Settings > Look): the same print, on dark card stock. Lines and type turn to cream ink;
    hard shadows stay black. The reel windows stay lit, like a real cabinet at night.

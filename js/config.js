@@ -483,6 +483,42 @@ const SPECIALS = [
   { id: 'paste',    icon: '💍', name: 'Paste Jewels',    desc: 'In hand: all income ×2, but your gems do nothing', unlock: { ch: 'nogems' }, helps: 'nogems', risky: true },
   { id: 'lens',     icon: '🔍', name: 'Clear Lens',      desc: 'In hand: card meter fills ×2 faster, but all income ×0.7', unlock: { ch: 'fog' }, helps: 'fog', risky: true },
   { id: 'purist',   icon: '📏', name: 'Purist',          desc: 'In hand: all income ×2, but no wilds or scatters land', unlock: { ch: 'straight' }, helps: 'straight', risky: true },
+  // Dec 18: cards from all over the arcade. fx = in hand (income/chips/meter multiply, luck adds, speed multiplies the spin time,
+  // sym: [symbol, ×], pull: lever spins ×, plain: paylines without a combo ×); gain = when drawn (spins, tokens, shards, meter in draws,
+  // coins in seconds of income, free: [spins, ×]). Unlocks: daily streaks, achievements, challenges won, shop levels, collection.
+  // Daily bonus
+  { id: 'sunday',   icon: '🥂', name: 'Sunday Best',     desc: 'In hand: all income ×1.4 and +3 luck',            unlock: { weeks: 1 }, fx: { income: 1.4, luck: 3 } },
+  { id: 'rooster',  icon: '⏰', name: 'Early Riser',     desc: 'On draw: +2 wheel spins and card meter +30%',     unlock: { streak: 14 }, gain: { spins: 2, meter: 0.3 } },
+  // Achievements
+  { id: 'twinbell', icon: '🔔', name: 'Twin Bells',      desc: 'In hand: Bells and Stars are worth 3×',           unlock: { ach: 'jj' }, fx: { sym: [[3, 3], [4, 3]] } },
+  { id: 'slam',     icon: '🎰', name: 'Grand Slam',      desc: 'In hand: all income ×1.8',                        unlock: { ach: 'fullboard' }, fx: { income: 1.8 } },
+  { id: 'nearmiss', icon: '🎲', name: 'Near Miss',       desc: 'In hand: +15 luck',                               unlock: { ach: 'nearly' }, fx: { luck: 15 } },
+  { id: 'zero',     icon: '🎡', name: 'Green Zero',      desc: 'On draw: +3 wheel spins and +15 tokens',          unlock: { ach: 'w_zero' }, gain: { spins: 3, tokens: 15 } },
+  { id: 'celeb',    icon: '🏅', name: 'Local Celebrity', desc: 'In hand: all income ×2 and chips on cash-out +20%', unlock: { ach: 'goal2' }, fx: { income: 2, chips: 1.2 } },
+  { id: 'insomnia', icon: '🌙', name: 'Insomniac',       desc: 'In hand: spins 10% faster and all income ×1.3',   unlock: { ach: 'night' }, fx: { speed: 0.9, income: 1.3 } },
+  // Odd Jobs (the silly achievements)
+  { id: 'newsie',   icon: '📜', name: 'Newsie',          desc: 'On draw: +5 tokens and card meter +20%',          unlock: { ach: 'm_press' }, gain: { tokens: 5, meter: 0.2 } },
+  { id: 'onereel',  icon: '🎰', name: 'One Reel Wonder', desc: 'In hand: all income ×1.5 and spins 10% faster',  unlock: { ach: 'm_onereel' }, fx: { income: 1.5, speed: 0.9 } },
+  { id: 'masher',   icon: '✊', name: 'Button Masher',   desc: 'In hand: lever pulls earn ×10',                   unlock: { ach: 'm_mash' }, fx: { pull: 10 } },
+  { id: 'dud',      icon: '🫥', name: 'Dud Detector',    desc: 'In hand: paylines without a combo pay ×2',        unlock: { ach: 'm_dry' }, fx: { plain: 2 } },
+  { id: 'contra',   icon: '🔀', name: 'Contrarian',      desc: 'In hand: card meter fills ×1.6 faster',           unlock: { ach: 'm_worst' }, fx: { meter: 1.6 } },
+  // Challenges won
+  { id: 'stopwatch',icon: '⏱️', name: 'Stopwatch',       desc: 'On draw: card meter +60%',                        unlock: { chWins: 3 }, gain: { meter: 0.6 } },
+  { id: 'ribbon',   icon: '🏆', name: 'Blue Ribbon',     desc: 'In hand: chips on cash-out +30%',                 unlock: { chWins: 6 }, fx: { chips: 1.3 } },
+  { id: 'laurel',   icon: '🏆', name: 'Laurel Wreath',   desc: 'In hand: all income ×2 and card meter ×1.3',      unlock: { chWins: 12 }, fx: { income: 2, meter: 1.3 } },
+  { id: 'champ',    icon: '👑', name: 'Champion',        desc: 'In hand: all income ×3',                          unlock: { ach: 'chall' }, fx: { income: 3 } },
+  // Shop and wheel upgrades
+  { id: 'tray',     icon: '🗃️', name: 'Spare Tray',      desc: 'On draw: +3 wheel spins',                         unlock: { shop: 'tokenShop', id: 'tray', n: 3, what: 'Bigger Tray' }, gain: { spins: 3 } },
+  { id: 'spincycle',icon: '🎡', name: 'Spin Cycle',      desc: 'On draw: +25 tokens',                             unlock: { shop: 'tokenShop', id: 'multi', n: 2, what: 'Multi-spin' }, gain: { tokens: 25 } },
+  { id: 'bracelet', icon: '✨', name: 'Charm Bracelet',  desc: 'In hand: +6 luck and all income ×1.2',            unlock: { shop: 'crownUps', id: 'charm', n: 2, what: 'Lucky Charm (crowns)' }, fx: { luck: 6, income: 1.2 } },
+  { id: 'nightcap', icon: '🌙', name: 'Nightcap',        desc: 'On draw: coins worth 5 minutes of income',        unlock: { shop: 'crownUps', id: 'night', n: 1, what: 'Night Owl (crowns)' }, gain: { coins: 300 } },
+  { id: 'pressman', icon: '🟡', name: 'Pressman',        desc: 'In hand: chips on cash-out +20%',                 unlock: { shop: 'chipShop', id: 'press', n: 5, what: 'Chip Press' }, fx: { chips: 1.2 } },
+  { id: 'feather',  icon: '🐦', name: 'Gull Feather',    desc: 'In hand: all income ×1.5 and +5 luck',            unlock: { shop: 'roost', id: 'song', n: 2, what: 'Gull Song' }, fx: { income: 1.5, luck: 5 } },
+  { id: 'banknote', icon: '💵', name: 'Crisp Note',      desc: 'In hand: all income ×2.5 and chips on cash-out +30%', unlock: { stat: 'breaks', n: 1, what: 'break of the bank' }, fx: { income: 2.5, chips: 1.3 } },
+  // Collection
+  { id: 'foilace',  icon: '✨', name: 'Foil Ace',        desc: 'In hand: all income ×1.5 and card meter ×1.2',    unlock: { foils: 3 }, fx: { income: 1.5, meter: 1.2 } },
+  { id: 'stickerbk',icon: '📖', name: 'Sticker Book',    desc: 'On draw: +2 wheel spins and +10 tokens',          unlock: { stickers: 8 }, gain: { spins: 2, tokens: 10 } },
+  { id: 'pencil',   icon: '✉️', name: "Wil's Pencil",    desc: 'In hand: +8 luck and card meter ×1.3',            unlock: { story: 'notebook' }, fx: { luck: 8, meter: 1.3 } },
 ];
 
 const SUITS = [
@@ -532,3 +568,58 @@ const TOKEN_SHOP = [
 
 // Shop prices are always whole numbers
 for (const shop of [CHIP_SHOP, VAULT_SHOP, TOKEN_SHOP]) for (const it of shop) { const f = it.cost; it.cost = (l) => Math.ceil(f(l) - 1e-9); }
+
+// ---------------------------------------------------------------------------
+// Collection (Dec 18): rare card variants, stickers, card backs and machine looks you can only earn.
+// Everything here is for show, apart from foil cards (a small income bonus while in hand).
+// ---------------------------------------------------------------------------
+// Each casino card you draw can come out as a variant: foil (does its draw twice, +10% income while in hand)
+// or, much rarer, a misprint (only for the collection).
+const VARIANTS = { foil: 0.03, misprint: 0.004, foilIncome: 0.1 };
+
+// Stickers: earned by doing things, stuck on the machine (up to STICKER_SLOTS at once). art = an icon or reel print id.
+const STICKER_SLOTS = 3;
+const STICKERS = [
+  { id: 'gull',    name: 'Lucky Gull',    art: 's-pier-seven',    bg: '#efe4cb', how: 'Read Wil\'s first letter',            test: () => (state.story || []).includes('key') },
+  { id: 'cherry',  name: 'Cherry Bomb',   art: 's-cherry',        bg: '#f6eedb', how: 'Hit your first jackpot',              test: () => state.stats.jackpots >= 1 },
+  { id: 'seven',   name: 'Seven Heaven',  art: 's-seven',         bg: '#e0a412', how: 'Hit five Sevens on one payline',      test: () => !!state.feats.c_mega },
+  { id: 'gear',    name: 'Teo\'s Gear',   art: 's-foundry-grapes', bg: '#efe4cb', how: 'Hire the Mechanic',                  test: () => state.ladder >= 2 },
+  { id: 'wheel',   name: 'Green Zero',    art: 'i-wheel',         bg: '#6fae5f', how: 'Land on the 0 pocket of the wheel',   test: () => !!state.feats.w_zero },
+  { id: 'anchor',  name: 'Anchor',        art: 's-pier-star',     bg: '#5fb3c9', how: 'Smelt for the first time',            test: () => state.stats.smelts >= 1 },
+  { id: 'bar',     name: 'Gold Bar',      art: 's-foundry-seven', bg: '#f6eedb', how: 'Hold 100 gold at once',               test: () => (state.feats.bestGold || 0) >= 100 },
+  { id: 'skull',   name: 'Jinx Skull',    art: 'e-skull',         bg: '#9aa3a8', how: 'Burn 10 jinx cards',                  test: () => (state.stats.jinxBurned || 0) >= 10 },
+  { id: 'trophy',  name: 'Blue Ribbon',   art: 'e-trophy',        bg: '#2a7ab0', how: 'Beat 5 challenges',                   test: () => chWins() >= 5 },
+  { id: 'king',    name: 'The King',      art: 's-cards-seven',   bg: '#efe4cb', how: 'Hold a royal flush in your hand',     test: () => !!state.feats.h_royal },
+  { id: 'dice',    name: 'Lucky Pair',    art: 's-dice-seven',    bg: '#f6eedb', how: 'Win at Double or Nothing',            test: () => (state.feats.gambleWin || 0) >= 1 },
+  { id: 'moon',    name: 'Night Shift',   art: 'e-moon',          bg: '#26304f', how: 'Play between midnight and 4 in the morning', test: () => !!state.feats.night },
+  { id: 'letter',  name: 'Love, Wil',     art: 'e-letter',        bg: '#e98f7a', how: 'Read 10 chapters of the story',       test: () => (state.story || []).length >= 10 },
+  { id: 'news',    name: 'Extra! Extra!', art: 'e-book',          bg: '#cfc2a4', how: 'An odd job with the Pier Gazette',    test: () => (state.feats.gazette || 0) >= 100 },
+  { id: 'bolt',    name: 'Speed Demon',   art: 'e-bolt',          bg: '#e0a412', how: 'An odd job against the clock',        test: () => !!state.feats.speedrun },
+  { id: 'gift',    name: 'Regular',       art: 'e-gift',          bg: '#c8402a', how: 'Collect 30 daily bonuses',            test: () => dailyTotal() >= 30 },
+  { id: 'frame',   name: 'Gallery',       art: 'e-frame',         bg: '#efe4cb', how: 'Frame 10 cards',                      test: () => Object.keys(state.framed || {}).length >= 10 },
+  { id: 'pearl',   name: 'Pearl',         art: 's-pier-diamond',  bg: '#5fb3c9', how: 'Collect a misprint card',             test: () => misprintKinds() >= 1 },
+  { id: 'nest',    name: 'Full Nest',     art: 's-pier-seven',    bg: '#9aa3a8', how: 'A million gulls in the roost',        test: () => (state.feats.bestGulls || 0) >= 1e6 },
+  { id: 'vault',   name: 'Cracked Vault', art: 'e-lock',          bg: '#2e6b4f', how: 'Break the bank',                      test: () => (state.stats.breaks || 0) >= 1 },
+];
+
+// Card backs: the back of every card in your deck (Cards tab and the deck pile)
+const CARD_BACKS = [
+  { id: 'red',     name: 'Tomato Diamond', how: 'Yours from the start',                test: () => true },
+  { id: 'ink',     name: 'Ink Lattice',    how: 'Go through the deck 25 times',        test: () => (state.stats.rounds || 0) >= 25 },
+  { id: 'gull',    name: 'Gull Crest',     how: 'Read 10 chapters of the story',        test: () => (state.story || []).length >= 10 },
+  { id: 'news',    name: 'Newsprint',      how: 'An odd job with the Pier Gazette',     test: () => (state.feats.gazette || 0) >= 100 },
+  { id: 'check',   name: 'Mustard Check',  how: 'Collect 10 different foil cards',      test: () => foilKinds() >= 10 },
+  { id: 'smudge',  name: 'Black Smudge',   how: 'Burn 50 jinx cards',                   test: () => (state.stats.jinxBurned || 0) >= 50 },
+  { id: 'leaf',    name: 'Gold Leaf',      how: 'Gild 1,000 reels',                     test: () => state.stats.gilds >= 1000 },
+  { id: 'wil',     name: 'Wil\'s Monogram', how: 'Finish the story',                     test: () => !!state.won },
+];
+
+// Machine looks you can't buy: each one is earned (see also the Gilded Gull for every achievement)
+SKINS.push(
+  { id: 'foil',    name: 'Foil Press',     cost: 0, earned: true, how: '15 different foil cards', c1: '#9aa3a8', c2: '#6f777c', trim: '#c8402a', test: () => foilKinds() >= 15 },
+  { id: 'jinxed',  name: 'Jinxed',         cost: 0, earned: true, how: 'Burn 100 jinx cards',     c1: '#3a332b', c2: '#211c16', trim: '#7a4fa0', test: () => (state.stats.jinxBurned || 0) >= 100 },
+  { id: 'hatter',  name: 'Paper Hat',      cost: 0, earned: true, how: '10 odd jobs (achievements)', c1: '#efe4cb', c2: '#cfc2a4', trim: '#c8402a', test: () => typeof ACHIEVEMENTS !== 'undefined' && ACHIEVEMENTS.filter((a) => a.cat === 'meme' && state.ach[a.id]).length >= 10 },
+  { id: 'vaultgreen', name: 'Vault Green', cost: 0, earned: true, how: 'Break the bank',          c1: '#2e6b4f', c2: '#173628', trim: '#f0c419', test: () => (state.stats.breaks || 0) >= 1 },
+  { id: 'pierlights', name: 'Pier Lights', cost: 0, earned: true, how: 'Finish the story',        c1: '#1b3f5e', c2: '#10263a', trim: '#f0c419', test: () => !!state.won },
+);
+SKINS.find((k) => k.id === 'gull').how = 'Every achievement';
