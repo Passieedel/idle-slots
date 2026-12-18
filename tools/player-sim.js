@@ -29,7 +29,9 @@ const store = {};
 const ctx = { console, Math: M, Date: VDate, JSON, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: () => {} }, scheduleSpin: () => {}, btoa: () => '', atob: () => '', encodeURIComponent, decodeURIComponent, escape, unescape };
 vm.createContext(ctx);
 const files = ['config', 'core', 'story', 'achievements'].concat(fs.existsSync(path.join(__dirname, '..', 'js', 'skilltree.js')) ? ['skilltree'] : []);
-vm.runInContext(files.map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n'), ctx);
+// PRE='TREE_POWER = 0.5' swaps a const in config.js before it runs (for values used while the data is built).
+const pre = (src) => (process.env.PRE || '').split(';').filter(Boolean).reduce((t, a) => { const k = a.split('=')[0].trim(); return t.replace(new RegExp('const ' + k + ' = [^;]+;'), 'const ' + a.trim() + ';'); }, src);
+vm.runInContext(pre(files.map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')), ctx);
 const scripts = new Map(); // compiled once: most calls repeat every second
 const g = (code) => { let sc = scripts.get(code); if (!sc) { sc = new vm.Script(code); if (scripts.size < 5000) scripts.set(code, sc); } return sc.runInContext(ctx); };
 if (process.env.SET) g(process.env.SET);
@@ -70,9 +72,9 @@ function spendNotes() {
   if (g('typeof buyNode === "function"')) {
     for (;;) {
       // a sensible player: Bank Note and bank-line stars first, else the branch with the fewest stars (spread out), cheapest first
-      const id = g(`(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= n.cost); if (!o.length) return '';
+      const id = g(`(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= nodeCost(n)); if (!o.length) return '';
         const own = (b) => TREE.nodes.filter((n) => n.b === b && state.tree && state.tree[n.id]).length;
-        const key = (n) => (n.fx.notes || n.fx.need ? -1e6 : 0) + own(n.b) * 10 + n.cost;
+        const key = (n) => (n.fx.notes || n.fx.need ? -1e6 : 0) + own(n.b) * 10 + nodeCost(n);
         o.sort((a, b) => key(a) - key(b)); return o[0].id; })()`);
       if (!id) break;
       g(`buyNode('${id}')`); mark();

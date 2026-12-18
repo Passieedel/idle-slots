@@ -743,10 +743,12 @@ function treeOpen(id) {
   if (n.kind === 'crown') return treeCount() >= TREE.size;
   return !!n.root || n.links.some(treeHas);
 }
+// A star's price: its base (TREE_COST) plus 1 note for every TREE_STEP stars you already own, so the tree gets dearer as it fills.
+const nodeCost = (n) => (typeof n === 'string' ? TREE.byId[n] : n).cost + (TREE_STEP ? Math.floor(treeCount() / TREE_STEP) : 0);
 function buyNode(id) {
-  const n = TREE.byId[id];
-  if (!treeOpen(id) || state.notes < n.cost) return false;
-  state.notes -= n.cost;
+  const n = TREE.byId[id], cost = nodeCost(n);
+  if (!treeOpen(id) || state.notes < cost) return false;
+  state.notes -= cost;
   state.tree = Object.assign({}, state.tree);
   state.tree[id] = 1;
   if (n.kind === 'crown' && !state.won) { state.won = Date.now(); hook('won'); }

@@ -128,7 +128,7 @@ function tabAlert(id) {
   if (id === 'cards') return state.offer ? 'glow' : '';
   if (id === 'wheel') return state.wheelSpins >= wheelCap() && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
-  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= n.cost) ? 'glow' : '';
+  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= nodeCost(n)) ? 'glow' : '';
   return '';
 }
 // The single most urgent alert among these tabs: something ready to collect beats something new to look at
@@ -1151,7 +1151,7 @@ const nodeShape = (n) => (n.kind === 'crown' ? starPath(n.x, n.y, 8, 34, 15) : n
 const nodeColor = (n) => (n.b < 0 ? '#f6eedb' : TREE_BRANCHES[n.b].color);
 function nodeState(n) {
   if (treeHas(n.id)) return 'own';
-  if (treeOpen(n.id)) return state.notes >= n.cost ? 'open afford' : 'open';
+  if (treeOpen(n.id)) return state.notes >= nodeCost(n) ? 'open afford' : 'open';
   return 'locked';
 }
 function buildSky() {
@@ -1230,7 +1230,7 @@ function renderSkyState() {
   const st = nodeState(n), B = TREE_BRANCHES[n.b];
   const why = st === 'own' ? 'Bought' : st.indexOf('open') === 0 ? '' : n.kind === 'crown' ? `Opens when all ${TREE.size} stars are bought (${treeCount()}/${TREE.size})` : 'Buy a star next to it first';
   info.innerHTML = ink(`<div class="si-main"><div class="si-kind" style="color:${nodeColor(n)}">${TREE_KIND[n.kind]}${B ? ' · ' + esc(B.name) : ''}</div><div class="si-name">${esc(n.name)}</div><div class="si-fx">${esc(treeFxText(n.fx))}</div>${why ? `<div class="small muted">${why}</div>` : ''}</div>
-    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${n.cost} <small>note${n.cost > 1 ? 's' : ''}</small></button>`}`);
+    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${nodeCost(n)} <small>note${nodeCost(n) > 1 ? 's' : ''}</small></button>`}`);
   const b = $('sky-buy');
   if (b) b.addEventListener('click', () => {
     if (!buyNode(n.id)) { sfx('error'); return; }

@@ -423,6 +423,8 @@ const TREE_BRANCHES = [
       ['Lucky Feather', { luck: 15 }], ['Inside Man', { need: 0.1 }], ['Gull Whisperer', { speed: 0.85 }]],
     keystone: ["Gull's Fortune", { notes: 2, need: 0.01 }] },
 ];
+const TREE_POWER = 1; // Dec 18: Pascal chose a weaker tree to slow active players (tuned by tools/player-sim.js)
+const TREE_STEP = 0; // every TREE_STEP stars owned, each star costs 1 note more (0 = flat prices)
 const TREE_COST = { small: 1, notable: 2, keystone: 3, crown: 10 };
 const TREE_FX_TEXT = {
   income: (v) => `All income ×${v}`, chips: (v) => `Chips from cash-outs ×${v}`, gold: (v) => `Gold from smelts ×${v}`,
@@ -466,7 +468,19 @@ const TREE = (() => {
       }
     });
   });
-  for (const n of nodes) n.cost = TREE_COST[n.kind];
+  // TREE_POWER weakens every multiplying star (×10 at power 0.5 becomes ×3.2); adding stars (notes, luck, gold...) stay as they are.
+  const ADDS = { luck: 1, notes: 1, startGold: 1, shards: 1, keepVault: 1, keepStakes: 1, won: 1 };
+  const sig = (v) => Number(v.toPrecision(v < 1 ? 2 : 3));
+  for (const n of nodes) {
+    n.cost = TREE_COST[n.kind];
+    if (TREE_POWER === 1) continue;
+    const fx = {};
+    for (const k of Object.keys(n.fx)) {
+      const v = n.fx[k];
+      fx[k] = ADDS[k] ? v : k === 'need' ? Math.pow(10, -Math.max(1, Math.round(-Math.log10(v) * TREE_POWER))) : sig(Math.pow(v, TREE_POWER));
+    }
+    n.fx = fx;
+  }
   return { nodes, byId, size: nodes.length - 1 };
 })();
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.
