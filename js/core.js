@@ -6,7 +6,7 @@ function freshRun(s) {
   const extra = s ? (s.vault.headstart || 0) : 0;
   const bank = s ? (s.chipShop.bankroll || 0) : 0;
   return {
-    money: bank > 0 ? 100 * Math.pow(10, bank) : 0,
+    money: CONFIG.bankroll(bank),
     rows: [{ reels: Array(1 + extra).fill(1), gold: Array(1 + extra).fill(0) }],
     speedLvl: s ? 1 : 0, // 0 = the very first run, on the lever; after a cash-out autospin is on
     hand: [],             // cards drawn this round through the deck
