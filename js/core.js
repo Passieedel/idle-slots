@@ -19,6 +19,7 @@ function freshRun(s) {
     burnCount: 0,
     extraChoice: 0,
     pitSec: 0,
+    foilHand: [],         // casino cards in hand that came out as foil
     meter: 0,
     earned: 0,            // coins earned this run: chips on cash-out come from this
     chipBonus: s ? s.chipBonus : 0,
@@ -47,6 +48,7 @@ function newState() {
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal
     runs: [], // the last 10 cash-outs: { min, chips, earned, at, ch } (newest first)
+    coll: { stickers: [], stickerOn: [], backs: ['red'], back: 'red', foils: {}, misprints: {} }, // Collection (stickers, card backs, card variants)
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
@@ -267,13 +269,37 @@ const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl
 const deckWeight = () => Math.pow(1 + CONFIG.deckWeight, Math.max(0, deckCount() - deckMin()));
 const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm') - (inDeck('ward') ? 1 : 0));
 const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound() + (inDeck('idol') ? 2 * state.rounds : 0)); // jinx ids stay below SPEC
-const specUnlocked = (sp) => (sp.unlock.ch ? !!state.challenges[sp.unlock.ch] : sp.unlock.daily ? dailyTotal() >= sp.unlock.daily : sp.unlock.trophy ? (state.trophies[sp.unlock.trophy] || 0) >= sp.unlock.tier : (state.stats[sp.unlock.stat] || 0) >= sp.unlock.n);
+function specUnlocked(sp) {
+  const u = sp.unlock;
+  if (u.ch) return !!state.challenges[u.ch];
+  if (u.daily) return dailyTotal() >= u.daily;
+  if (u.trophy) return (state.trophies[u.trophy] || 0) >= u.tier;
+  if (u.ach) return !!(state.ach && state.ach[u.ach]);
+  if (u.weeks) return ((state.daily && state.daily.weeks) || 0) >= u.weeks;
+  if (u.streak) return (state.stats.bestStreak || 0) >= u.streak;
+  if (u.chWins) return chWins() >= u.chWins;
+  if (u.shop) return lvl(state[u.shop] || {}, u.id) >= u.n || (state.deckSeen || []).indexOf(sp.id) >= 0; // stays after a smelt resets the shop
+  if (u.foils) return foilKinds() >= u.foils;
+  if (u.stickers) return ((state.coll && state.coll.stickers) || []).length >= u.stickers;
+  if (u.story) return (state.story || []).includes(u.story);
+  return (state.stats[u.stat] || 0) >= u.n;
+}
+const chWins = () => Object.values(state.challenges || {}).filter((t) => t && t.done).length;
 function specUnlockText(sp) {
-  if (sp.unlock.ch) return `Play the challenge ${CHALLENGES.find((t) => t.id === sp.unlock.ch).name} once`;
-  if (sp.unlock.daily) return `Collect ${fmt(sp.unlock.daily)} daily bonuses (${fmt(dailyTotal())})`;
-  if (!sp.unlock.trophy) return `After ${fmt(sp.unlock.n)} ${sp.unlock.what} (${fmt(state.stats[sp.unlock.stat] || 0)})`;
-  const tr = TROPHIES.find((x) => x.id === sp.unlock.trophy);
-  return `Trophy ${tr.name} tier ${sp.unlock.tier}: ${fmt(tr.tiers[sp.unlock.tier - 1])} ${tr.what} (${fmt(tr.val())})`;
+  const u = sp.unlock;
+  if (u.ch) return `Play the challenge ${CHALLENGES.find((t) => t.id === u.ch).name} once`;
+  if (u.daily) return `Collect ${fmt(u.daily)} daily bonuses (${fmt(dailyTotal())})`;
+  if (u.ach) { const a = typeof ACHIEVEMENTS !== 'undefined' && ACHIEVEMENTS.find((x) => x.id === u.ach); return a ? (a.secret && !state.ach[a.id] ? 'Earn a secret achievement' : `Earn the achievement ${a.name}: ${a.desc}`) : 'Earn an achievement'; }
+  if (u.weeks) return `Claim day 7 of the daily bonus streak${u.weeks > 1 ? ` ${u.weeks} times` : ''}`;
+  if (u.streak) return `Collect the daily bonus ${u.streak} days in a row (best ${state.stats.bestStreak || 0})`;
+  if (u.chWins) return `Beat ${u.chWins} challenges (${chWins()})`;
+  if (u.shop) return `Buy ${u.what} up to level ${u.n} (${lvl(state[u.shop] || {}, u.id)})`;
+  if (u.foils) return `Collect ${u.foils} different foil cards (${foilKinds()})`;
+  if (u.stickers) return `Collect ${u.stickers} stickers (${((state.coll && state.coll.stickers) || []).length})`;
+  if (u.story) { const i = STORY.findIndex((c) => c.id === u.story); return `Read chapter ${i + 1} of the story`; }
+  if (!u.trophy) return `After ${fmt(u.n)} ${u.what} (${fmt(state.stats[u.stat] || 0)})`;
+  const tr = TROPHIES.find((x) => x.id === u.trophy);
+  return `Trophy ${tr.name} tier ${u.tier}: ${fmt(tr.tiers[u.tier - 1])} ${tr.what} (${fmt(tr.val())})`;
 }
 // Deck building (Dec 17, like the original's card decks): the deck holds at least deckMin() cards you chose, number cards
 // and casino cards together (jinx cards don't count), and has no upper limit. Take number cards out (state.cut) to make room,
@@ -429,6 +455,8 @@ function processDraws() {
 }
 function chooseCard(c) {
   if (!state.offer || !state.offer.includes(c)) return;
+  const scores = state.offer.map(cardScore);
+  if (Math.min(...scores) < Math.max(...scores) && cardScore(c) === Math.min(...scores)) feat('worst');
   state.offer = null;
   takeCard(c);
   processDraws();
@@ -441,9 +469,11 @@ function takeCard(c) {
   if (wheelOpen() && !inHand('spoke')) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
   if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
   else if (isSpec(c)) {
-    const id = specOf(c).id, text = onSpecialDraw(id);
+    const id = specOf(c).id, variant = rollVariant(c);
+    let text = onSpecialDraw(id);
+    if (variant === 'foil' && ON_DRAW.has(id)) text += ', and again (foil): ' + onSpecialDraw(id);
     if (ON_DRAW.has(id)) state.lastSpec = id;
-    hook('card', { special: true, label: cardLabel(c), text });
+    hook('card', { special: true, label: cardLabel(c), text, variant });
   }
   else {
     const isNew = !state.album.includes(c);
@@ -461,6 +491,7 @@ function finishRound() {
   state.rounds++;
   state.stats.rounds = (state.stats.rounds || 0) + 1;
   state.hand = [];
+  state.foilHand = [];
   state.burned = [];
   state.pitSec = 0;
   state.glassSec = 0;
@@ -498,6 +529,7 @@ function onSpecialDraw(id) {
     case 'pickpocket': { const n = 3 * state.hand.length; state.tokens += n; state.meter = Math.max(0, state.meter - 0.25 * cardNeed()); return `+${n} tokens, card meter −25%`; }
     case 'gamble':
       if (Math.random() < 0.5) { const v = Math.max(500, incomePerSec() * 600); earn(v); feat('gambleWin'); return `Won: +${fmt(v)} coins`; }
+      if (state.money > 1e12) flag('farm');
       state.money = state.money / 2; feat('gambleLoss'); return 'Lost: half your coins are gone';
     case 'echo': {
       const last = state.lastSpec;
@@ -505,11 +537,12 @@ function onSpecialDraw(id) {
       feat('echoes'); return `${specById(last).name} again: ${onSpecialDraw(last)}`;
     }
     case 'coffee': state.wheelSpins = Math.min(wheelCap() + 1, state.wheelSpins + 1); state.meter += 0.25 * cardNeed(); return '+1 wheel spin, card meter +25%';
-    default: return specById(id).desc;
+    default: { const sp = specById(id); return sp.gain ? applyGain(sp.gain) : sp.desc; }
   }
 }
 // Casino cards that do something when drawn (Echo can repeat these)
 const ON_DRAW = new Set(['croupier', 'chip', 'generous', 'tablecash', 'shuffle', 'burner', 'mint', 'sidebet', 'jar', 'spinner', 'encore', 'leaf', 'cutter', 'vaultdoor', 'coffee', 'pickpocket', 'gamble']);
+for (const sp of SPECIALS) if (sp.gain) ON_DRAW.add(sp.id);
 // Time-based card effects; called every tick with the seconds passed
 function tickHand(dt) {
   const d = Math.min(5, dt);
@@ -584,6 +617,7 @@ function incomeFactors() {
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
     ...deckCardFactors(),
+    ...fxCardFactors(),
     ['Gull Roost', gullMult()],
     ['Big Money', Math.pow(10, lvl(state.bank, 'bigmoney'))],
     ['Foundry Paths', pathFx('income') * pathFx('slow')],
@@ -614,7 +648,7 @@ function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
   return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed')
-    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) / (1 + achP('speed'));
+    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) * handFx().speed / (1 + achP('speed'));
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -623,7 +657,7 @@ const spinDelay = () => spinInterval() * multiK();
 function luckPoints(r) {
   const g = activeGem(r);
   return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck')
-    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + achP('luck');
+    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + achP('luck');
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -701,7 +735,7 @@ const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CH
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
 const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + chTimeTotal() + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
-  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1);
+  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter;
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 function chipsOnCashout() {
@@ -714,7 +748,7 @@ function chipsOnCashout() {
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
     * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
     * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * Math.pow(3, lvl(state.bank, 'notepress'))
-    * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1));
+    * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1) * handFx().chips);
 }
 // Regular's bonus: every daily bonus ever collected makes the daily bonus 0.1× bigger (×1.0 at the start)
 const dailyTotal = () => (state.daily && state.daily.total) || 0;
@@ -772,7 +806,7 @@ function rollReel(w) {
 const symValue = (x) => CONFIG.symbols[x].value * (x === 0 && eventOn('cherry') ? 5 : 1) * (x === 6 && inHand('seven') ? 3 : 1)
   * (1 + MASTERY.per * masteryRank(x))
   * (x === 0 && inHand('cherry') ? 5 : 1) * (x === 3 && inHand('bell') ? 4 : 1) * (x === 5 && inHand('eye') ? 3 : 1)
-  * (x === 0 && inHand('horseshoe') ? 0 : 1);
+  * (x === 0 && inHand('horseshoe') ? 0 : 1) * (handFx().sym[x] || 1);
 
 function findRun(syms, len) {
   const set = new Set(syms);
@@ -842,7 +876,8 @@ function resolveSpin(manual = false, k = 1) {
     });
     const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
     const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 ? (hasC('bandit') ? 10 : 1) * (1 + achP('first')) : 1) * (manual && hasC('lever') ? 3 : 1)
-      * (manual && inHand('grip') ? 6 : 1) * (inHand('solo') ? (r === 0 ? 5 : 0) : 1) * (inHand('plain') ? (combo.key === 'none' ? 4 : 0.75) : 1);
+      * (manual && inHand('grip') ? 6 : 1) * (inHand('solo') ? (r === 0 ? 5 : 0) : 1) * (inHand('plain') ? (combo.key === 'none' ? 4 : 0.75) : 1)
+      * (manual ? handFx().pull : 1) * (combo.key === 'none' ? handFx().plain : 1);
     total += win;
     if (def.mult >= CONFIG.combos.full.mult && inHand('houserule')) addMeterRaw(0.1 * cardNeed());
     let shards = 0;
@@ -873,8 +908,15 @@ function resolveSpin(manual = false, k = 1) {
 function feat(k, n = 1) { state.feats[k] = (state.feats[k] || 0) + n; }
 function featMax(k, v) { if (!(v <= (state.feats[k] || 0))) state.feats[k] = v; }
 function flag(k) { state.feats[k] = 1; }
+let pullTimes = [], drySpins = 0;
 function spinFeats(lines, total, scatters, manual) {
-  if (manual) feat('pulls');
+  if (manual) {
+    feat('pulls');
+    const t = Date.now(); pullTimes.push(t); pullTimes = pullTimes.filter((x) => t - x <= 10000);
+    if (pullTimes.length >= 30) flag('mash');
+  }
+  drySpins = reelCount() >= 3 && lines.every((l) => l.combo.key === 'none') ? drySpins + 1 : 0;
+  if (drySpins >= 10) flag('dry');
   let jackpots = 0;
   for (const l of lines) { flag('c_' + l.combo.key); if (l.combo.key === 'jackpot' || l.combo.key === 'mega') jackpots++; }
   if (lines.length >= 3 && lines.every((l) => l.combo.key !== 'none')) flag('fullboard');
@@ -886,7 +928,7 @@ function spinFeats(lines, total, scatters, manual) {
 }
 
 // All coin income goes through here, so a cash-out knows what the run earned
-function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; }
+function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; state.stats.lifeEarned = (state.stats.lifeEarned || 0) + v; }
 function medianRoll() {
   const a = [...state.lastRolls].sort((x, y) => x - y);
   if (!a.length) return 0;
@@ -962,6 +1004,7 @@ function collectChips() {
   const f = chipsOnCashout();
   if (f > 0) {
     if (f === 1) flag('chip1');
+    if (totalLevels() === CONFIG.cashoutMinLevels) flag('paper');
     if (state.stats.bestChips > 0 && f >= 10 * state.stats.bestChips) flag('chips10x');
     if (state.stats.cashouts > 0 && runMinutes() < 3) flag('quick');
     if (state.challenge) flag('chcash');
@@ -988,7 +1031,28 @@ function cashOut() {
   return { chips: f, frames, shards };
 }
 
-const challengeUnlocked = (t) => state.stats.cashouts >= (t.unlock.cashouts || 0) && state.stats.smelts >= (t.unlock.smelts || 0);
+// Challenge unlocks: every key in t.unlock must be reached. Most keys are lifetime stats; a few are counted here.
+const CH_UNLOCK = {
+  cashouts: ['cash-out', 'cash-outs'], smelts: ['smelt', 'smelts'], spins: ['spin', 'spins'], gilds: ['gild', 'gilds'],
+  jackpots: ['jackpot', 'jackpots'], wheelSpins: ['wheel spin', 'wheel spins'], draws: ['card draw', 'card draws'],
+  freeRounds: ['free-spin round', 'free-spin rounds'], gemsCut: ['gem cut', 'gems cut'], rounds: ['round through the deck', 'rounds through the deck'],
+  ach: ['achievement', 'achievements'], daily: ['daily bonus', 'daily bonuses'], beaten: ['challenge beaten', 'challenges beaten'], ladder: ['ladder rung', 'ladder rungs'],
+};
+function chUnlockValue(k) {
+  if (k === 'ach') return typeof achCount === 'function' ? achCount() : 0;
+  if (k === 'daily') return dailyTotal();
+  if (k === 'beaten') return CHALLENGES.filter((c) => (state.challenges[c.id] || {}).done).length;
+  if (k === 'ladder') return state.ladder;
+  return state.stats[k] || 0;
+}
+const challengeUnlocked = (t) => Object.keys(t.unlock).every((k) => chUnlockValue(k) >= t.unlock[k]);
+// What is still missing, e.g. "3 more smelts" (for the one locked challenge the list hints at)
+function challengeNeed(t) {
+  return Object.keys(t.unlock).filter((k) => chUnlockValue(k) < t.unlock[k]).map((k) => {
+    const n = t.unlock[k], w = CH_UNLOCK[k] || [k, k];
+    return `${fmt(n)} ${n === 1 ? w[0] : w[1]} (now ${fmt(Math.min(n, chUnlockValue(k)))})`;
+  }).join(' and ');
+}
 function startChallenge(id) {
   const t = CHALLENGES.find((x) => x.id === id);
   if (!t || !challengeUnlocked(t) || state.challenge) return false;
@@ -1070,6 +1134,7 @@ const findGem = (id) => state.gems.find((g) => g.id === id);
 function cutGem(type) {
   if (state.shards < FORGE.cutCost || state.gems.length >= chestSize()) return null;
   state.shards -= FORGE.cutCost;
+  state.stats.gemsCut = (state.stats.gemsCut || 0) + 1;
   const g = newGem(type);
   state.gems.push(g);
   return g;
@@ -1304,6 +1369,8 @@ function load(raw) {
     s.bank = s.bank || {}; s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
     s.roost = s.roost || {}; if (!(s.gulls >= 1)) s.gulls = 1;
     s.auto = Object.assign(newState().auto, data.auto);
+    s.coll = Object.assign(newState().coll, data.coll);
+    if (!Array.isArray(s.foilHand)) s.foilHand = [];
     // Saves from before the daily total: count the current streak as collected bonuses
     s.daily = Object.assign({ last: '', streak: 0 }, data.daily);
     if (typeof s.daily.total !== 'number') s.daily.total = s.daily.last ? Math.max(1, s.daily.streak || 0) : 0;
@@ -1408,6 +1475,7 @@ function rewardAd() {
   for (const [a, w] of CONFIG.adCrowns) { x -= w; if (x <= 0) { amount = a; break; } }
   amount = Math.round(amount * (1 + 0.25 * lvl(state.crownUps, 'adboost')));
   state.crowns += amount;
+  state.stats.adCrowns = (state.stats.adCrowns || 0) + amount;
   return amount;
 }
 // Extra ad offers: Ad Boost and doubling offline earnings. Each has its own daily limit, apart from the crown ads.
@@ -1506,7 +1574,90 @@ function buySkin(id) {
   if (!sk) return false;
   if (sk.earned && !state.skins.includes(id)) return false;
   if (!state.skins.includes(id)) { if (state.crowns < sk.cost) return false; state.crowns -= sk.cost; state.skins.push(id); }
+  if (state.skin !== id) feat('skinSwap');
   state.skin = id;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Dec 18 casino cards: effects from data (fx while in hand, gain when drawn). Copies don't stack, like most cards.
+// ---------------------------------------------------------------------------
+let fxMemo = { n: null, foils: -1, v: null };
+function handFx() {
+  const n = handCounts(), foils = foilsInHand();
+  if (fxMemo.n === n && fxMemo.foils === foils) return fxMemo.v;
+  const v = { income: 1, chips: 1, meter: 1, speed: 1, luck: 0, pull: 1, plain: 1, sym: {} };
+  for (const id in n) {
+    const sp = specById(id), f = sp && sp.fx;
+    if (!f) continue;
+    for (const k of ['income', 'chips', 'meter', 'speed', 'pull', 'plain']) if (f[k]) v[k] *= f[k];
+    if (f.luck) v.luck += f.luck;
+    if (f.sym) for (const [x, m] of f.sym) v.sym[x] = (v.sym[x] || 1) * m;
+  }
+  fxMemo = { n, foils, v };
+  return v;
+}
+function fxCardFactors() {
+  const f = [];
+  for (const id in handCounts()) { const sp = specById(id); if (sp && sp.fx && sp.fx.income) f.push([sp.name, sp.fx.income]); }
+  const foils = foilsInHand();
+  if (foils) f.push([`Foil cards (${foils})`, 1 + VARIANTS.foilIncome * foils]);
+  return f;
+}
+function applyGain(g) {
+  const out = [];
+  if (g.spins) { state.wheelSpins = Math.min(wheelCap() + g.spins, state.wheelSpins + g.spins); out.push(`+${g.spins} wheel spins`); }
+  if (g.tokens) { state.tokens += g.tokens; out.push(`+${g.tokens} tokens`); }
+  if (g.shards) { state.shards += g.shards; out.push(`+${g.shards} gem shards`); }
+  if (g.meter) { state.meter += g.meter * cardNeed(); out.push(`card meter +${Math.round(g.meter * 100)}%`); }
+  if (g.coins) { const v = Math.max(100, incomePerSec() * g.coins); earn(v); out.push(`+${fmt(v)} coins`); }
+  return out.join(', ');
+}
+
+// ---------------------------------------------------------------------------
+// Collection: card variants, stickers, card backs and earned machine looks
+// ---------------------------------------------------------------------------
+const foilKinds = () => Object.keys((state.coll && state.coll.foils) || {}).length;
+const misprintKinds = () => Object.keys((state.coll && state.coll.misprints) || {}).length;
+const foilsInHand = () => (state.foilHand || []).filter((c) => state.hand.indexOf(c) >= 0).length;
+const isFoil = (c) => (state.foilHand || []).indexOf(c) >= 0 && state.hand.indexOf(c) >= 0;
+// A casino card can come out of the deck as a foil or (rarer) a misprint
+function rollVariant(c) {
+  const id = specOf(c).id, r = Math.random(), co = state.coll;
+  if (r < VARIANTS.misprint) { co.misprints[id] = (co.misprints[id] || 0) + 1; return 'misprint'; }
+  if (r < VARIANTS.misprint + VARIANTS.foil) {
+    co.foils[id] = (co.foils[id] || 0) + 1;
+    state.foilHand.push(c);
+    featMax('foilHand', foilsInHand());
+    return 'foil';
+  }
+  return null;
+}
+// Hands out stickers, card backs and earned machine looks once their condition is met (checked with the achievements)
+function checkCollection() {
+  const co = state.coll, got = [];
+  for (const st of STICKERS) if (co.stickers.indexOf(st.id) < 0 && st.test()) {
+    co.stickers.push(st.id);
+    if (co.stickerOn.length < STICKER_SLOTS) co.stickerOn.push(st.id);
+    got.push({ kind: 'sticker', name: st.name });
+  }
+  for (const b of CARD_BACKS) if (co.backs.indexOf(b.id) < 0 && b.test()) { co.backs.push(b.id); got.push({ kind: 'card back', name: b.name }); }
+  for (const sk of SKINS) if (sk.test && state.skins.indexOf(sk.id) < 0 && sk.test()) { state.skins.push(sk.id); got.push({ kind: 'machine look', name: sk.name }); }
+  if (got.length) hook('collect', got);
+  return got;
+}
+function toggleSticker(id) {
+  const co = state.coll, i = co.stickerOn.indexOf(id);
+  if (i >= 0) { co.stickerOn.splice(i, 1); return true; }
+  if (co.stickers.indexOf(id) < 0) return false;
+  if (co.stickerOn.length >= STICKER_SLOTS) co.stickerOn.shift();
+  co.stickerOn.push(id);
+  feat('stickerMoves');
+  return true;
+}
+function pickBack(id) {
+  if (state.coll.backs.indexOf(id) < 0) return false;
+  state.coll.back = id;
   return true;
 }
 

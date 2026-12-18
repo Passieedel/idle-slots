@@ -26,8 +26,10 @@ const TABS = [
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.cashouts >= GATES.shopCashouts || state.crowns > 0 },
   { id: 'achievements', icon: '🏅', name: 'Achievements', open: () => state.stats.spins >= GATES.achSpins || state.stats.cashouts > 0 },
   { id: 'story',      icon: '✉️', name: 'Story',      open: () => (state.story || []).length > 0 },
+  { id: 'collection', icon: '🖼️', name: 'Collection', open: () => state.coll.stickers.length >= 2 || foilKinds() > 0 || misprintKinds() > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
   { id: 'settings',   icon: '⚙️', name: 'Settings',   open: () => true },
+  { id: 'stats',      icon: '📊', name: 'Stats',      open: () => true },
 ];
 
 // The bottom bar shows groups, so a phone never needs more than 6 buttons
@@ -37,10 +39,10 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'guide', 'settings'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'collection', 'guide', 'settings', 'stats'] },
 ];
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
-const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || !!state.tabsSeen[id];
+const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || id === 'stats' || !!state.tabsSeen[id];
 const lastSub = {};
 
 // ---------------------------------------------------------------------------
@@ -106,6 +108,8 @@ function renderTabs() {
 function switchTab(id) {
   tab = id;
   if (id === 'guide') state.feats.guide = 1;
+  if (id === 'story') feat('storyOpen');
+  if (id === 'shop') { const f = state.feats; if (state.crowns < (f.winC || 0)) f.window = 0; f.window = (f.window || 0) + 1; f.winC = state.crowns; }
   const n = navOf(id);
   if (n) lastSub[n.id] = id;
   state.tabsNew = state.tabsNew || {};
@@ -125,6 +129,15 @@ function tabAlert(id) {
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
   return '';
 }
+// The single most urgent alert among these tabs: something ready to collect beats something new to look at
+const ALERT_ORDER = ['cards', 'cashout', 'smelter', 'rewards', 'wheel'];
+function topAlert(ids) {
+  ids = ids || TABS.map((t) => t.id).filter((id) => tabSeen(id) && !(navOf(id) && navOf(id).tabs.includes(tab)));
+  const ready = ALERT_ORDER.filter((id) => ids.includes(id) && tabAlert(id) === 'glow');
+  if (ready.length) return { id: ready[0], a: 'glow' };
+  const fresh = ids.find((id) => tabAlert(id) === 'new');
+  return fresh ? { id: fresh, a: 'new' } : null;
+}
 // A new player should not wait for a gild to learn the prestige loop
 const firstCashoutReady = () => state.stats.cashouts === 0 && chipsOnCashout() >= rungCost(0);
 function cashoutWorthIt() {
@@ -139,9 +152,16 @@ function updateTabs() {
   for (const t of TABS) {
     if (!state.tabsSeen[t.id] && t.open()) {
       state.tabsSeen[t.id] = true;
-      if (t.id !== 'machine' && t.id !== 'guide' && t.id !== 'settings' && t.id !== 'story') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
+      if (t.id !== 'machine' && t.id !== 'guide' && t.id !== 'settings' && t.id !== 'stats' && t.id !== 'story') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
     }
   }
+  // A challenge that just opened gets announced once (older saves learn their open list silently)
+  if (!state.chOpen) state.chOpen = CHALLENGES.filter(challengeUnlocked).map((t) => t.id);
+  else if (state.tabsSeen.challenges) for (const t of CHALLENGES) {
+    if (state.chOpen.indexOf(t.id) < 0 && challengeUnlocked(t)) { state.chOpen.push(t.id); state.tabsNew.challenges = true; toast(`New challenge: ${t.name}`, '🏆'); }
+  }
+  // One alert at a time: only the most urgent tab gets a marker, so the bar never shows a row of dots
+  const top = topAlert();
   for (const n of NAV) {
     const b = document.querySelector(`.tab[data-nav="${n.id}"]`);
     if (!b) continue;
@@ -150,15 +170,18 @@ function updateTabs() {
     const on = n.tabs.includes(tab);
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on);
-    const alerts = vis.map(tabAlert);
-    b.classList.toggle('glow', alerts.includes('glow'));
-    b.classList.toggle('new', !alerts.includes('glow') && alerts.includes('new'));
+    const mine = top && n.tabs.includes(top.id) && !on;
+    b.classList.toggle('glow', !!mine && top.a === 'glow');
+    b.classList.toggle('new', !!mine && top.a === 'new');
+    const label = n.name + (mine ? (top.a === 'glow' ? ', ready' : ', new') : '');
+    if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
   }
-  // sub-tabs inside a group
+  // sub-tabs inside a group: again only the most urgent one is marked
   const n = navOf(tab), sub = $('subnav');
   const vis = n ? n.tabs.filter(tabSeen) : [];
   if (vis.length > 1) {
-    const html = vis.map((id) => { const t = TABS.find((x) => x.id === id); const a = tabAlert(id); return `<button class="sub ${id === tab ? 'active' : ''} ${a}" data-sub="${id}">${t.icon} ${t.name}</button>`; }).join('');
+    const subTop = topAlert(vis.filter((id) => id !== tab));
+    const html = vis.map((id) => { const t = TABS.find((x) => x.id === id); const a = subTop && subTop.id === id ? subTop.a : ''; return `<button class="sub ${id === tab ? 'active' : ''} ${a}" data-sub="${id}"${id === tab ? ' aria-current="page"' : ''}${a ? ` aria-label="${t.name}, ${a === 'glow' ? 'ready' : 'new'}"` : ''}>${t.icon} ${t.name}</button>`; }).join('');
     if (sub.dataset.h !== html) { sub.dataset.h = html; sub.innerHTML = ink(html); sub.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.sub))); }
     sub.classList.remove('hidden');
   } else { sub.classList.add('hidden'); sub.dataset.h = ''; }
@@ -177,8 +200,8 @@ function buildMachine() {
     const row = state.rows[r];
     const sock = state.sockets[r];
     shown[r] = shown[r] || [];
-    html += `<div class="line ${row ? '' : 'locked'}" data-row="${r}">
-      <button class="socket" data-sock="${r}" title="${sock ? esc(`${gemName(sock)}: ${GEM_TYPES[sock.type].desc(FORGE.tiers[sock.tier].lvl)}`) : 'Empty gem socket'}">${sock ? gemSvg(sock.type) : '<span class="sock-empty"></span>'}</button>
+    html += `<div class="line ${row ? '' : 'locked'}" data-row="${r}" role="group" aria-label="Payline ${r + 1}">
+      <button class="socket" data-sock="${r}" title="${sock ? esc(`${gemName(sock)}: ${GEM_TYPES[sock.type].desc(FORGE.tiers[sock.tier].lvl)}`) : 'Empty gem socket'}" aria-label="${sock ? esc(`Payline ${r + 1} gem: ${gemName(sock)}`) : `Payline ${r + 1}: empty gem socket`}">${sock ? gemSvg(sock.type) : '<span class="sock-empty"></span>'}</button>
       <div class="reels">`;
     for (let c = 0; c < CONFIG.maxReels; c++) {
       if (row && c < row.reels.length) {
@@ -296,6 +319,7 @@ function showResult(res) {
         if (reel) reel.classList.add('hit');
       } else if (s === SCATTER) { const reel = el.querySelector(`.reel[data-c="${c}"]`); if (reel) reel.classList.add('hit'); }
     });
+    el.setAttribute('aria-label', `Payline ${r + 1}: ${line.syms.map(symName).join(', ')}${def.name ? ', ' + def.name : ''}${line.win > 0 ? ', won ' + fmt(line.win) : ''}`);
     el.querySelector('.line-win').textContent = line.win > 0 ? '+' + fmt(line.win) : '';
     el.querySelector('.line-combo').textContent = def.name ? `${def.name} ×${def.mult}` : '';
     if (def.mult > 1) el.classList.add('hit');
@@ -325,10 +349,14 @@ function showResult(res) {
 // Rising "+amount" and a combo stamp over a payline
 function floatWin(el, amount, label) {
   if (!el || reducedMotion() || document.hidden || settings.floaters === false) return;
-  // At high spin speeds keep it readable: one number per payline at a time, stamps only for big combos
-  const busy = el.querySelectorAll('.float-win').length;
-  if (busy >= (label ? 2 : 1)) return;
-  if (label && spinDelay() < 400 && !/jackpot|five|royal/i.test(label) && busy) return;
+  // Never stack: one float per payline. A combo stamp replaces a plain number; anything else waits its turn,
+  // and at high spin speeds only the big combos get a stamp at all.
+  const busy = el.querySelector('.float-win');
+  if (busy) {
+    if (!label || busy.classList.contains('stamp')) return;
+    busy.remove();
+  }
+  if (label && spinDelay() < 400 && !/jackpot|five|royal/i.test(label)) label = '';
   const f = document.createElement('div');
   f.className = 'float-win' + (label ? ' stamp' : '');
   f.innerHTML = `${label ? `<b>${esc(label)}</b>` : ''}<span>+${fmt(amount)}</span>`;
@@ -422,18 +450,21 @@ function tickMoney() {
   $('money').textContent = fmt(shownMoney);
   requestAnimationFrame(tickMoney);
 }
-function pill(id, show, html) { const el = $(id); el.classList.toggle('hidden', !show); if (show && el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; } }
+function pill(id, show, html, label) {
+  const el = $(id); el.classList.toggle('hidden', !show);
+  if (show && el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; if (label) el.setAttribute('aria-label', label); }
+}
 
 function updateUI() {
   const ips = incomePerSec(), intr = interestPerSec();
   $('rate').textContent = `${fmt(ips + intr)}/s`;
   $('mult').textContent = `×${fmt(globalMult())}`;
-  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b><span class="wl"> chips</span>`);
-  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b><span class="wl"> gold</span>`);
-  pill('w-shards', state.shards > 0 || state.gems.length > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b><span class="wl"> shards</span>`);
-  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b><span class="wl"> tokens</span>`);
-  pill('w-spins', wheelOpen(), `${inkSvg('i-wheel')}<b>${state.wheelSpins}</b><span class="wl"> wheel</span><i class="pill-bar" style="width:${state.wheelSpins >= wheelCap() ? 100 : (100 * state.wheelTimer) / wheelSecs()}%"></i>`);
-  pill('w-crowns', state.tabsSeen.shop || state.crowns > 0, `${inkSvg('i-shop')}<b>${fmt(state.crowns)}</b>`);
+  // The header keeps to what you spend: wheel spins live on the Wheel tab, shards show once you have cut a gem
+  pill('w-chips', state.chips > 0 || state.stats.cashouts > 0, `${inkSvg('e-chip')}<b>${fmt(state.chips)}</b><span class="wl"> chips</span>`, `${fmt(state.chips)} chips`);
+  pill('w-gold', state.gold > 0 || state.stats.smelts > 0, `${inkSvg('e-gold')}<b>${fmt(state.gold)}</b><span class="wl"> gold</span>`, `${fmt(state.gold)} gold`);
+  pill('w-shards', state.gems.length > 0 || (state.stats.gemsCut || 0) > 0, `${inkSvg('e-shard')}<b>${fmt(state.shards)}</b><span class="wl"> shards</span>`, `${fmt(state.shards)} gem shards`);
+  pill('w-tokens', state.tokens > 0 || state.stats.wheelSpins > 0, `${inkSvg('e-ticket')}<b>${fmt(state.tokens)}</b><span class="wl"> tokens</span>`, `${fmt(state.tokens)} tokens`);
+  pill('w-crowns', state.tabsSeen.shop || state.crowns > 0, `${inkSvg('i-shop')}<b>${fmt(state.crowns)}</b>`, `${fmt(state.crowns)} crowns`);
 
   // badges
   const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
@@ -458,6 +489,7 @@ function updateUI() {
   $('meter').classList.toggle('hidden', !showMeter || (tab !== 'machine' && tab !== 'cards'));
   if (showMeter) {
     $('meter-fill').style.width = Math.min(100, (100 * state.meter) / need) + '%';
+    $('meter').setAttribute('aria-valuenow', Math.round(Math.min(100, (100 * state.meter) / need)));
     $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card!' : ''}`;
   }
   if (state.offer && Date.now() - (state.offerAt || 0) > 30000) chooseCard(state.offer[rand(state.offer.length)]);
@@ -467,14 +499,15 @@ function updateUI() {
   updateTabs();
 }
 
-// Phone dock: on the Machine tab the goal card under the slots shows the goal, so the dock only
-// floats on other tabs when a goal is hot (cash-out ready, a card to pick)
+// Goal dock: the Machine's goal card shows the goal, and other tabs stay clean (Pascal: the cash-out
+// bar belongs on the Machine only). A hot goal elsewhere shows as the one marker on the tab bar.
 function renderDock(g) {
   const d = $('dock');
-  const off = tab === 'machine' || !g.hot;
+  const off = true;
   d.classList.toggle('hidden', off);
   d.classList.toggle('hot', !!g.hot);
   document.body.classList.toggle('no-dock', off);
+  if (off) return;
   const key = g.title + '|' + (g.cta || '') + '|' + !!g.hot + '|' + (g.sub || '');
   if (d.dataset.k !== key) {
     d.dataset.k = key;
@@ -488,6 +521,7 @@ function renderDock(g) {
 const lastMs = {};
 function milestonePop(wrap, l) {
   sparkle(wrap);
+  if (wrap.querySelector('.ms-pop')) return; // one stamp per reel, never a pile
   const t = document.createElement('div'); t.className = 'ms-pop'; t.textContent = '×2!';
   wrap.appendChild(t); setTimeout(() => t.remove(), 1200);
   if (!milestonePop.quiet) { sfx('gild'); milestonePop.quiet = true; setTimeout(() => { milestonePop.quiet = false; }, 800); }
@@ -503,6 +537,7 @@ function updateMachine() {
       b.className = 'lvl gild';
       b.querySelector('.lvl-top').textContent = `Lv ${l}`;
       b.querySelector('.lvl-cost').textContent = 'Gild';
+      b.setAttribute('aria-label', `Payline ${r + 1}, reel ${c + 1}: level ${l}, ready to gild`);
       b.querySelector('.lvl-bar i').style.width = '100%';
       b.disabled = false;
       return;
@@ -519,10 +554,13 @@ function updateMachine() {
     if (lastMs[key] !== undefined && m > lastMs[key]) milestonePop(wrap, l);
     lastMs[key] = m;
     b.disabled = state.money < cost;
+    const al = `Payline ${r + 1}, reel ${c + 1}: level ${l} of ${cap}. Buy ${Math.max(1, k)} level${k > 1 ? 's' : ''} for ${fmt(cost)} coins`;
+    if (b.getAttribute('aria-label') !== al) b.setAttribute('aria-label', al);
   });
   document.querySelectorAll('.reel.buy').forEach((b) => {
     const cost = nextReelCost();
     b.querySelector('.buy-cost').textContent = isFinite(cost) ? fmt(cost) : '';
+    b.setAttribute('aria-label', isFinite(cost) ? `Buy a new reel for ${fmt(cost)} coins` : 'Buy a new reel');
     b.classList.toggle('can', state.money >= cost);
   });
   document.querySelectorAll('.line[data-row]').forEach((ln) => {
@@ -545,7 +583,7 @@ function updateMachine() {
   $('mech-btn').classList.toggle('hidden', !hasRung('autobuy'));
   $('mech-btn').textContent = state.mechanicOff ? 'Mechanic: off' : 'Mechanic: on';
   $('mech-btn').classList.toggle('on', mechanicWorking());
-  document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', String(buyMode) === b.dataset.mode));
+  document.querySelectorAll('.mode').forEach((b) => { const on = String(buyMode) === b.dataset.mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
   // goal
   const g = nextGoal();
   const gk = g.title + g.text;
@@ -573,6 +611,7 @@ function applySkin() {
   const sk = SKINS.find((x) => x.id === state.skin) || SKINS[0];
   const cab = $('cabinet');
   cab.style.setProperty('--c1', sk.c1); cab.style.setProperty('--c2', sk.c2); cab.style.setProperty('--trim', sk.trim);
+  renderStickers();
 }
 // Plays one rewarded ad. Resolves true when it was watched to the end, false when closed early,
 // and null when no ad could be loaded (offline, no ad in stock). The app plays a real ad (js/ads.js);
@@ -661,7 +700,7 @@ function shopCosmeticsHtml() {
   html += '<h3>Machine colours</h3><div class="skins">' + SKINS.map((sk) => {
     const own = state.skins.includes(sk.id), on = state.skin === sk.id;
     return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
-      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? 'Every achievement' : `${sk.cost} 👑`}</small></button>`;
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? esc(sk.how || 'Earned') : `${sk.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
   return html;
 }
@@ -715,9 +754,9 @@ function renderShop() {
 const specMono = (sp) => `<span class="pc-mono" aria-hidden="true">${sp.name.split(/\s+/).length > 1 ? sp.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('') : sp.name.slice(0, 2)}</span>`;
 function cardHtml(c, extra = '', attrs = '') {
   if (isJinx(c)) return `<div class="pcard jinx ${extra}" ${attrs}><div class="pc-mid">☠️</div><div class="pc-name">Jinx</div></div>`;
-  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${extra}" ${attrs}><div class="pc-mid">${specMono(sp)}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
+  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${isFoil(c) ? 'foil' : ''} ${extra}" ${attrs}><div class="pc-mid">${specMono(sp)}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
   const s = SUITS[cardSuit(c)];
-  return `<div class="pcard ${s.red ? 'red' : ''} ${extra}" ${attrs}><div class="pc-corner">${RANKS[c % 13]}<br>${s.icon}</div><div class="pc-mid">${s.icon}</div><div class="pc-corner br">${RANKS[c % 13]}<br>${s.icon}</div></div>`;
+  return `<div class="pcard ${s.red ? 'red' : ''} st${cardSuit(c)} ${extra}" ${attrs} role="img" aria-label="${RANKS[c % 13]} of ${s.name}"><div class="pc-corner">${RANKS[c % 13]}<br>${s.icon}</div><div class="pc-mid">${s.icon}</div><div class="pc-corner br">${RANKS[c % 13]}<br>${s.icon}</div></div>`;
 }
 function cardEffect(c) {
   if (isJinx(c)) return 'income ×0.8 until the deck comes around';
@@ -771,7 +810,7 @@ hooks.autospin = () => { sfx('gild'); flash('🎰 Autospin is on: the machine no
 hooks.milestone = (r, c) => { const w = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`); if (w && tab === 'machine') { const wrap = w.closest('.reel-wrap'); lastMs[r + ',' + c] = milestonesAt(state.rows[r].reels[c]); milestonePop(wrap); } };
 hooks.card = (e) => {
   if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
-  else if (e.special) { sfx('card'); flash(`${e.label}: ${e.text}`); }
+  else if (e.special) { sfx(e.variant ? 'big' : 'card'); flash(`${e.variant === 'foil' ? 'Foil! ' : e.variant === 'misprint' ? 'Misprint! A collector\'s card: ' : ''}${e.label}: ${e.text}`); if (e.variant) { state.tabsNew = state.tabsNew || {}; if (tabSeen('collection')) state.tabsNew.collection = true; } }
   else noteCard(e.label, e.isNew, e.hand);
   if (tab === 'cards') renderCards();
 };
@@ -818,9 +857,9 @@ function renderCards() {
   let html = `<div class="panel-head"><div><h2>Your hand: ${esc(hand.name)} <span class="accent">×${hand.mult} income</span></h2>
     <p class="muted">Round ${state.rounds + 1} through the deck · ${deckLeft().length} cards left${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
     ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
-  html += `<div class="hand">${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
+  html += `<div class="hand">${deckPileHtml()}${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
   if (state.frames > 0) html += `<div class="callout">🖼️ You have ${state.frames} frame${state.frames > 1 ? 's' : ''}. Click a card in your album to frame it: its suit bonus then applies forever.</div>`;
-  html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
+  html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''} st${i}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
   html += `<h3>Album <small class="muted">${state.album.length}/52 · +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% income per card</small></h3>`;
   if (cutMode) html += `<p class="callout small">Tap number cards to take them out of your deck or put them back. Your deck keeps at least ${deckMin()} cards.</p>`;
   html += '<div class="album">';
@@ -839,7 +878,8 @@ function renderCards() {
   const helpName = (sp) => (sp.helps ? CHALLENGES.find((t) => t.id === sp.helps).name : '');
   const specTile = (sp) => {
     const open = specUnlocked(sp), n = copiesOf(sp.id), inh = inHandN(sp.id);
-    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '');
+    const fo = state.coll.foils[sp.id] || 0;
+    const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '') + (fo ? ` <span class="tag foil-tag">foil${fo > 1 ? ' ×' + fo : ''}</span>` : '');
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !n ? 'off' : ''} ${inh ? 'on' : ''}">
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${tags}</div><div class="small">${esc(sp.desc)}</div>
       ${sp.helps ? `<div class="small muted">Helps in the challenge ${esc(helpName(sp))}</div>` : ''}
@@ -996,14 +1036,21 @@ function renderChallenges() {
     html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${state.drawsRun} · best ${rec.best} · goal ${t.goal}${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
   }
   html += '<div class="grid-cards">';
+  // Only challenges you have opened are listed; the closest locked one shows as a sealed envelope, the rest stay a surprise
+  const locked = CHALLENGES.filter((t) => !challengeUnlocked(t));
+  const closeness = (t) => Math.min.apply(null, Object.keys(t.unlock).map((k) => chUnlockValue(k) / t.unlock[k]));
+  const next = locked.slice().sort((a, b) => closeness(b) - closeness(a))[0];
   for (const t of CHALLENGES) {
     const open = challengeUnlocked(t), rec = state.challenges[t.id] || { best: 0, done: false };
-    const need = t.unlock.smelts ? `${t.unlock.smelts} smelt${t.unlock.smelts > 1 ? 's' : ''}` : `${t.unlock.cashouts} cash-out${t.unlock.cashouts > 1 ? 's' : ''}`;
-    html += `<div class="tile ${open ? '' : 'locked'} ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
+    if (!open) continue;
+    html += `<div class="tile ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
       <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws · bonus ×${chBonus(t.id).toFixed(2)}${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)} (card meter +${(chTimeBonus(t.id) * 100).toFixed(1)}%)` : ''}</div>
-      ${open ? (state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`) : `<div class="small muted">🔒 After ${need}</div>`}</div>`;
+      ${state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`}</div>`;
   }
+  if (next) html += `<div class="tile locked sealed"><div class="tile-title">🔒 A sealed challenge</div>
+      <div class="small">Opens after ${esc(challengeNeed(next))}.</div>
+      <div class="small muted">${locked.length > 1 ? `${locked.length - 1} more still hidden.` : 'The last one.'}</div></div>`;
   const p = $('panel-challenges');
   p.innerHTML = ink(html + '</div>');
   if ($('quit')) $('quit').addEventListener('click', async () => {
@@ -1323,7 +1370,7 @@ const letterHtml = (ch, n) => `<div class="letter"><div class="letter-head"><spa
   <h2 class="letter-title">${esc(ch.title)}</h2>${ch.text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
 let storyBusy = false;
 // The Pier Gazette: a new line every 12 seconds on the Machine screen (Settings can hide it)
-let gazetteAt = 0, gazetteLast = -1;
+let gazetteAt = 0, gazetteLast = -1, gazetteTaps = [];
 function gazetteTick(force) {
   const el = $('gazette');
   if (!el || typeof GAZETTE === 'undefined') return;
@@ -1345,23 +1392,92 @@ async function storyTick() {
   markStory(ch.id); save();
   sfx('card');
   if (settings.storyPopups === false) { toast(`New letter: ${ch.title} (More > Story)`, '✉️'); storyBusy = false; updateTabs(); return; }
-  await modal({ title: '', body: letterHtml(ch, STORY.indexOf(ch) + 1), ok: STORY.indexOf(ch) === 0 ? 'Pull the lever' : 'Keep playing' });
+  await modal({ title: '', body: letterHtml(ch, state.story.indexOf(ch.id) + 1), ok: ch.id === 'key' ? 'Pull the lever' : 'Keep playing' });
   storyBusy = false;
   updateTabs();
 }
 function renderStory() {
-  const seen = new Set(state.story || []);
-  let html = `<div class="hero-card slim"><div><h2>The Lucky Gull</h2><p>${seen.size} of ${STORY.length} chapters. New chapters arrive as the arcade comes back to life.</p></div></div><div class="letters">`;
-  STORY.forEach((ch, i) => {
-    html += seen.has(ch.id) ? letterHtml(ch, i + 1) : `<div class="letter locked"><div class="letter-head"><span class="letter-n">Chapter ${i + 1}</span></div><p class="muted">Not yet. Keep playing.</p></div>`;
-  });
+  // Chapters are numbered in the order you read them, so the numbers never skip
+  const read = (state.story || []).map((id) => STORY.find((c) => c.id === id)).filter(Boolean);
+  let html = `<div class="hero-card slim"><div><h2>The Lucky Gull</h2><p>${read.length} of ${STORY.length} chapters. New chapters arrive as the arcade comes back to life.</p></div></div><div class="letters">`;
+  read.forEach((ch, i) => { html += letterHtml(ch, i + 1); });
+  for (let i = read.length; i < STORY.length; i++) html += `<div class="letter locked"><div class="letter-head"><span class="letter-n">Chapter ${i + 1}</span></div><p class="muted">Not yet. Keep playing.</p></div>`;
   $('panel-story').innerHTML = ink(html + '</div>');
 }
 
-const TEXT_SIZES = [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']];
-function applyTextSize() {
-  document.documentElement.style.fontSize = { large: '112.5%', larger: '125%' }[settings.textSize] || '';
+// ---------------------------------------------------------------------------
+// Collection: stickers on the machine, card backs, foil and misprint cards, earned machine looks
+// ---------------------------------------------------------------------------
+const artSvg = (art, cls = '') => `<svg class="${cls}" viewBox="${art[0] === 's' ? '0 0 64 64' : '0 0 32 32'}" aria-hidden="true"><use href="#${art}"/></svg>`;
+const stickerHtml = (st, cls = '') => `<span class="sticker ${cls}" style="--sbg:${st.bg}">${artSvg(st.art)}</span>`;
+function renderStickers() {
+  const el = $('stickers');
+  if (!el) return;
+  el.innerHTML = (state.coll.stickerOn || []).map((id, i) => { const st = STICKERS.find((x) => x.id === id); return st ? stickerHtml(st, 'slot' + i) : ''; }).join('');
 }
+const backHtml = (id, cls = '') => `<div class="cardback cb-${id} ${cls}"><span></span></div>`;
+// The draw pile beside your hand: a few card backs and how many cards are left
+function deckPileHtml() {
+  const left = deckLeft().length;
+  return `<div class="pile" title="${left} cards left in the deck">${left > 2 ? backHtml(state.coll.back, 'sm p3') : ''}${left > 1 ? backHtml(state.coll.back, 'sm p2') : ''}${left ? backHtml(state.coll.back, 'sm') : ''}<b>${left}</b></div>`;
+}
+function renderCollection() {
+  const co = state.coll, earned = SKINS.filter((k) => k.earned);
+  let html = `<div class="hero-card slim"><div><h2>Collection</h2><p>Things you can only earn: stickers for the machine, card backs, rare card prints and machine looks you can't buy. Looks only, apart from foil cards: a foil does its draw twice and adds +${Math.round(VARIANTS.foilIncome * 100)}% income while it is in your hand.</p>
+    <p class="small muted">${co.stickers.length}/${STICKERS.length} stickers · ${co.backs.length}/${CARD_BACKS.length} card backs · ${foilKinds()} foil and ${misprintKinds()} misprint cards · ${earned.filter((k) => state.skins.includes(k.id)).length}/${earned.length} earned looks</p></div></div>`;
+  html += `<h3>Stickers <small class="muted">tap to stick one on the machine (up to ${STICKER_SLOTS})</small></h3><div class="sticker-grid">` + STICKERS.map((st) => {
+    const own = co.stickers.includes(st.id), on = co.stickerOn.includes(st.id);
+    return `<button class="sticker-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-sticker="${st.id}"` : 'disabled'}>${own ? stickerHtml(st) : '<span class="sticker blank">?</span>'}
+      <b>${own ? esc(st.name) : 'Not yet'}</b><small class="muted">${on ? 'On the machine' : esc(st.how)}</small></button>`;
+  }).join('') + '</div>';
+  html += '<h3>Card backs</h3><div class="back-grid">' + CARD_BACKS.map((b) => {
+    const own = co.backs.includes(b.id), on = co.back === b.id;
+    return `<button class="back-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-back="${b.id}"` : 'disabled'}>${own ? backHtml(b.id) : '<div class="cardback blank"><span>?</span></div>'}
+      <b>${own ? esc(b.name) : 'Not yet'}</b><small class="muted">${on ? 'In use' : esc(b.how)}</small></button>`;
+  }).join('') + '</div>';
+  html += '<h3>Machine looks you can\'t buy</h3><div class="skins">' + earned.map((sk) => {
+    const own = state.skins.includes(sk.id), on = state.skin === sk.id;
+    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${own ? '' : 'disabled'} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : esc(sk.how)}</small></button>`;
+  }).join('') + '</div>';
+  const open = SPECIALS.filter(specUnlocked);
+  html += `<h3>Rare prints <small class="muted">${Math.round(VARIANTS.foil * 100)}% of casino card draws come out foil, ${(VARIANTS.misprint * 100).toFixed(1)}% misprinted</small></h3><div class="print-grid">` + open.map((sp) => {
+    const f = co.foils[sp.id] || 0, m = co.misprints[sp.id] || 0;
+    return `<div class="print ${f ? 'has-foil' : ''} ${m ? 'has-mis' : ''}"><div class="pcard spec xs ${f ? 'foil' : ''}">${specMono(sp)}</div><span class="small">${esc(sp.name)}</span>
+      <small class="muted">${f ? `foil ×${f}` : 'no foil'}${m ? ` · misprint ×${m}` : ''}</small></div>`;
+  }).join('') + (open.length ? '' : '<p class="small muted">Unlock casino cards first.</p>') + '</div>';
+  const p = $('panel-collection');
+  p.innerHTML = ink(html);
+  p.querySelectorAll('[data-sticker]').forEach((b) => b.addEventListener('click', () => { if (toggleSticker(b.dataset.sticker)) { sfx('buy'); renderStickers(); save(); renderCollection(); } }));
+  p.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { if (pickBack(b.dataset.back)) { sfx('card'); save(); renderCollection(); } }));
+  p.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => { if (buySkin(b.dataset.skin)) { sfx('gild'); applySkin(); save(); renderCollection(); } }));
+}
+hooks.collect = (list) => {
+  sfx('gild');
+  if (list.length > 2) toast(`${list.length} new things for your Collection. See More > Collection.`, '🖼️');
+  else for (const x of list) toast(`New ${x.kind}: ${x.name}. See More > Collection.`, '🖼️');
+  state.tabsNew = state.tabsNew || {};
+  if (tabSeen('collection')) state.tabsNew.collection = true;
+  renderStickers();
+};
+
+const TEXT_SIZES = [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger'], ['largest', 'Largest']];
+function applyTextSize() {
+  document.documentElement.style.fontSize = { large: '112.5%', larger: '125%', largest: '140%' }[settings.textSize] || '';
+  document.documentElement.dataset.text = settings.textSize || 'normal';
+}
+// Theme: paper (light), night (dark) or whatever the phone uses
+const THEMES = [['light', 'Paper'], ['dark', 'Night'], ['auto', 'Match phone']];
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function applyTheme() {
+  const t = settings.theme || 'light';
+  const dark = t === 'dark' || (t === 'auto' && !!darkQuery && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0d0b09' : '#211c16');
+  document.documentElement.classList.toggle('suits4', !!settings.fourSuits);
+}
+if (darkQuery) { const onScheme = () => { if (settings.theme === 'auto') applyTheme(); }; if (darkQuery.addEventListener) darkQuery.addEventListener('change', onScheme); else if (darkQuery.addListener) darkQuery.addListener(onScheme); }
 // Screen wake lock (Chrome 84+); asked again when the game comes back to the front
 let wakeLock = null;
 function keepAwake() {
@@ -1389,7 +1505,11 @@ function renderSettings() {
     ${chk('set-welcome', settings.welcomeBack !== false, 'Welcome back summary', 'off: a short note instead of a window')}
     ${navigator.wakeLock ? chk('set-awake', !!settings.keepAwake, 'Keep the screen on', 'while the game is open') : ''}
     <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
-    <div class="set">Text size: ${TEXT_SIZES.map(([k, t]) => `<label><input type="radio" name="tsize" value="${k}" ${(settings.textSize || 'normal') === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></section>
+    </section>
+    <section class="set-group"><h2>Look and reading</h2>
+    <div class="set" role="radiogroup" aria-label="Theme">Theme: ${THEMES.map(([k, t]) => `<label><input type="radio" name="theme" value="${k}" ${(settings.theme || 'light') === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
+    <div class="set" role="radiogroup" aria-label="Text size">Text size: ${TEXT_SIZES.map(([k, t]) => `<label><input type="radio" name="tsize" value="${k}" ${(settings.textSize || 'normal') === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
+    ${chk('set-suits4', !!settings.fourSuits, 'Four-colour card suits', 'each suit its own colour and pattern, easier with colour blindness')}</section>
     <section class="set-group"><h2>Ad offers</h2><p class="small muted">Ads are always your choice and never needed to progress.</p>
     ${chk('set-offers', settings.adOffers !== false, 'Show ad offers in the game', 'boost button and double-it offer; the Shop always has them')}</section>
     <section class="set-group"><h2>Save</h2><p class="small muted">Your game saves on this device by itself. Copy your save code to back it up or move it to another device; paste a code and press Import to load it.</p>
@@ -1403,7 +1523,7 @@ function renderSettings() {
   p.innerHTML = ink(html);
   $('set-music').addEventListener('change', (e) => { settings.music = e.target.checked; saveSettings(); if (settings.music) musicStart(); else musicStop(); });
   $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
-  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
+  p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = (state.feats.track || 0) + 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
   $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
   $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
@@ -1417,6 +1537,8 @@ function renderSettings() {
   toggle('set-welcome', 'welcomeBack');
   if ($('set-awake')) toggle('set-awake', 'keepAwake', keepAwake);
   toggle('set-offers', 'adOffers', updateUI);
+  p.querySelectorAll('input[name="theme"]').forEach((r) => r.addEventListener('change', () => { settings.theme = r.value; saveSettings(); applyTheme(); }));
+  toggle('set-suits4', 'fourSuits', () => { applyTheme(); renderAll(); });
   p.querySelectorAll('input[name="tsize"]').forEach((r) => r.addEventListener('change', () => { settings.textSize = r.value; saveSettings(); applyTextSize(); }));
   p.querySelectorAll('input[name="num"]').forEach((r) => r.addEventListener('change', () => { settings.numbers = r.value; saveSettings(); renderAll(); }));
   if ($('ad-privacy')) $('ad-privacy').addEventListener('click', () => Ads.openPrivacyOptions());
@@ -1442,6 +1564,71 @@ function renderSettings() {
   });
 }
 
+// Stats: everything the game counts, in one place (More > Stats)
+function renderStats() {
+  const st = state.stats, f = state.feats || {};
+  const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  const n = (x) => fmt(x || 0);
+  const days = Math.max(1, Math.round((Date.now() - (state.created || Date.now())) / 86400000));
+  const beaten = CHALLENGES.filter((c) => (state.challenges[c.id] || {}).done).length;
+  const achN = typeof achCount === 'function' ? achCount() : 0;
+  const groups = [
+    ['Time', [
+      ['Playtime', fmtTime(st.playSec || 0)],
+      ['Playing since', `${new Date(state.created || Date.now()).toLocaleDateString()} (${days} day${days === 1 ? '' : 's'})`],
+      ['This run', fmtTime(runMinutes() * 60)],
+      ['Longest run', fmtTime((st.bestRunMin || 0) * 60)],
+      ['Daily bonuses', `${n(dailyTotal())} · best streak ${n(st.bestStreak)}`],
+    ]],
+    ['Prestige', [
+      ['Prestiges in total', n(st.cashouts + st.smelts + (st.breaks || 0))],
+      ['Cash-outs', n(st.cashouts)],
+      ['Best cash-out', `${n(st.bestChips)} chips`],
+      ['Smelts', n(st.smelts)],
+      ['Bank breaks', n(st.breaks)],
+      ['Chip ladder', `${state.ladder} rung${state.ladder === 1 ? '' : 's'}`],
+    ]],
+    ['Coins', [
+      ['Earned in total', n(Math.max(st.lifeEarned || 0, state.earned || 0))],
+      ['Earned this run', n(state.earned)],
+      ['Income now', `${n(incomePerSec() + interestPerSec())}/s`],
+      ['Income multiplier', `×${fmt(globalMult())}`],
+      ['Best single spin', n(f.bestSpin)],
+    ]],
+    ['Machine', [
+      ['Spins', n(st.spins)],
+      ['Lever pulls', n(f.pulls)],
+      ['Jackpots', n(st.jackpots)],
+      ['Free-spin rounds', n(st.freeRounds)],
+      ['Gilds', n(st.gilds)],
+      ['Most reels at once', n(st.bestReels)],
+    ]],
+    ['Cards and wheel', [
+      ['Card draws', n(st.draws)],
+      ['Rounds through the deck', n(st.rounds)],
+      ['Album', `${state.album.length} cards`],
+      ['Jinx cards burned', n(st.jinxBurned)],
+      ['Wheel spins', n(st.wheelSpins)],
+      ['Gems cut', n(st.gemsCut)],
+    ]],
+    ['Goals', [
+      ['Challenges beaten', `${beaten} of ${CHALLENGES.length}`],
+      ['Achievements', `${achN} of ${typeof ACHIEVEMENTS !== 'undefined' ? ACHIEVEMENTS.length : 0}`],
+      ['Trophy tiers', `${trophyTotal()} of ${trophyMax()}`],
+      ['Story chapters', `${(state.story || []).length} of ${STORY.length}`],
+      ['Ad Boosts watched', n(f.boosts)],
+      ['Crowns from ads', n(st.adCrowns)],
+    ]],
+  ];
+  let html = `<div class="hero-card slim"><div><h2>📊 Stats</h2><p class="small">Everything the arcade has counted since you first pulled the lever.</p></div></div><div class="stats-grid">`;
+  for (const [title, rows] of groups) html += `<section class="stats-box"><h3>${title}</h3>${rows.map(([k, v]) => row(k, v)).join('')}</section>`;
+  // every bonus that multiplies income right now
+  const fx = incomeFactors().filter(([, v]) => Math.abs(v - 1) > 1e-9);
+  html += `<section class="stats-box wide"><h3>Income bonuses now</h3>${fx.length ? fx.map(([k, v]) => row(esc(k), `×${v >= 100 ? fmt(v) : v.toFixed(2)}`)).join('') : '<p class="small muted">No bonuses yet.</p>'}</section></div>`;
+  const p = $('panel-stats'), h = ink(html);
+  if (p.dataset.h !== h) { p.dataset.h = h; p.innerHTML = h; }
+}
+
 function renderAll() {
   updateTabs();
   if (tab === 'machine') { renderMachine(); renderSpinLog(); }
@@ -1456,7 +1643,9 @@ function renderAll() {
   if (tab === 'shop') renderShop();
   if (tab === 'guide') renderGuide();
   if (tab === 'settings') renderSettings();
+  if (tab === 'stats') renderStats();
   if (tab === 'story') renderStory();
+  if (tab === 'collection') renderCollection();
   renderOffer();
   updateUI();
 }
@@ -1522,9 +1711,9 @@ function init() {
   $('gild-all').addEventListener('click', () => { const n = gildAll(); if (n) { sfx('gild'); flash(`✨ ${n} reel${n > 1 ? 's' : ''} gilded`); save(); updateUI(); } });
   if (settings.buyMode === 'next' || settings.buyMode === 'max' || +settings.buyMode > 0) buyMode = settings.buyMode === 'next' || settings.buyMode === 'max' ? settings.buyMode : +settings.buyMode;
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' || b.dataset.mode === 'next' ? b.dataset.mode : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
-  applyTextSize(); keepAwake();
+  applyTextSize(); applyTheme(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
-  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; sfx('buy'); gazetteTick(true); });
+  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1564,6 +1753,7 @@ function init() {
     const now = Date.now(), dt = (now - last) / 1000;
     last = now;
     if (document.hidden) return; // paused in the background; the time away is paid on return
+    state.stats.playSec = (state.stats.playSec || 0) + Math.min(dt, 5);
     tickWheel(dt);
     tickGulls(dt);
     state.money += interestPerSec() * dt;
@@ -1579,6 +1769,7 @@ function init() {
     if (tickMechanic(dt) && structureKey() !== machineKey && tab === 'machine') buildMachine();
     if (++ticks % 4 === 0) {
       if (tab === 'wheel') updateWheelStatus();
+      if (tab === 'stats' && panelIdle()) renderStats();
       if (panelIdle()) {
         if (tab === 'cards') renderCards();
         if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop' || tab === 'achievements') renderAll();

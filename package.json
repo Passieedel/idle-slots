@@ -8,7 +8,6 @@
     "web": "node scripts/copy-web.mjs",
     "sync": "npm run web && cap sync",
     "android": "npm run sync && cap open android",
-    "ios": "npm run sync && cap open ios",
     "assets": "capacitor-assets generate --iconBackgroundColor '#efe4cb' --splashBackgroundColor '#070b1a'"
   },
   "dependencies": {
@@ -16,7 +15,6 @@
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2"
