@@ -860,7 +860,7 @@ function spinFeats(lines, total, scatters, manual) {
 }
 
 // All coin income goes through here, so a cash-out knows what the run earned
-function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; }
+function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; state.stats.lifeEarned = (state.stats.lifeEarned || 0) + v; }
 function medianRoll() {
   const a = [...state.lastRolls].sort((x, y) => x - y);
   if (!a.length) return 0;
@@ -959,7 +959,28 @@ function cashOut() {
   return { chips: f, frames, shards };
 }
 
-const challengeUnlocked = (t) => state.stats.cashouts >= (t.unlock.cashouts || 0) && state.stats.smelts >= (t.unlock.smelts || 0);
+// Challenge unlocks: every key in t.unlock must be reached. Most keys are lifetime stats; a few are counted here.
+const CH_UNLOCK = {
+  cashouts: ['cash-out', 'cash-outs'], smelts: ['smelt', 'smelts'], spins: ['spin', 'spins'], gilds: ['gild', 'gilds'],
+  jackpots: ['jackpot', 'jackpots'], wheelSpins: ['wheel spin', 'wheel spins'], draws: ['card draw', 'card draws'],
+  freeRounds: ['free-spin round', 'free-spin rounds'], gemsCut: ['gem cut', 'gems cut'], rounds: ['round through the deck', 'rounds through the deck'],
+  ach: ['achievement', 'achievements'], daily: ['daily bonus', 'daily bonuses'], beaten: ['challenge beaten', 'challenges beaten'], ladder: ['ladder rung', 'ladder rungs'],
+};
+function chUnlockValue(k) {
+  if (k === 'ach') return typeof achCount === 'function' ? achCount() : 0;
+  if (k === 'daily') return dailyTotal();
+  if (k === 'beaten') return CHALLENGES.filter((c) => (state.challenges[c.id] || {}).done).length;
+  if (k === 'ladder') return state.ladder;
+  return state.stats[k] || 0;
+}
+const challengeUnlocked = (t) => Object.keys(t.unlock).every((k) => chUnlockValue(k) >= t.unlock[k]);
+// What is still missing, e.g. "3 more smelts" (for the one locked challenge the list hints at)
+function challengeNeed(t) {
+  return Object.keys(t.unlock).filter((k) => chUnlockValue(k) < t.unlock[k]).map((k) => {
+    const n = t.unlock[k], w = CH_UNLOCK[k] || [k, k];
+    return `${fmt(n)} ${n === 1 ? w[0] : w[1]} (now ${fmt(Math.min(n, chUnlockValue(k)))})`;
+  }).join(' and ');
+}
 function startChallenge(id) {
   const t = CHALLENGES.find((x) => x.id === id);
   if (!t || !challengeUnlocked(t) || state.challenge) return false;
@@ -1040,6 +1061,7 @@ const findGem = (id) => state.gems.find((g) => g.id === id);
 function cutGem(type) {
   if (state.shards < FORGE.cutCost || state.gems.length >= chestSize()) return null;
   state.shards -= FORGE.cutCost;
+  state.stats.gemsCut = (state.stats.gemsCut || 0) + 1;
   const g = newGem(type);
   state.gems.push(g);
   return g;
@@ -1366,6 +1388,7 @@ function rewardAd() {
   for (const [a, w] of CONFIG.adCrowns) { x -= w; if (x <= 0) { amount = a; break; } }
   amount = Math.round(amount * (1 + 0.25 * lvl(state.crownUps, 'adboost')));
   state.crowns += amount;
+  state.stats.adCrowns = (state.stats.adCrowns || 0) + amount;
   return amount;
 }
 // Extra ad offers: Ad Boost and doubling offline earnings. Each has its own daily limit, apart from the crown ads.
