@@ -85,6 +85,7 @@ for (let sec = 0; sec < hours * 3600; sec++) {
     pickPaths();
     if (deckPlay) g('syncDeck(); cutWhere((c) => cardRank(c) <= 5)'); // a deck builder trims the 2s to 5s for casino cards
     if (g('bankOpen()') && bankAt < 0) { bankAt = T(); ev('Break the Bank shown (5 smelts)'); }
+    for (let ch; (ch = g('storyNext()'));) { g(`markStory('${ch.id}')`); ev(`story: ${ch.title}`); }
   }
   g('buyCheapest(200); if (gildReady()) gildAll();');
   if (st.offer) g('chooseCard(state.offer.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)))');

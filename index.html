@@ -110,7 +110,7 @@
       pct = 1; paint(); msg.textContent = 'Ready!';
       el.classList.add('won');
       setTimeout(function () { el.classList.add('done'); }, 420);
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); document.documentElement.style.background = '#efe4cb'; }, 820);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); document.documentElement.style.background = document.documentElement.getAttribute('data-theme') === 'dark' ? '#1b1814' : '#efe4cb'; }, 820);
     }
     // A tap skips ahead: from the mark to the ticket, and from the ticket into the game once it is ready
     el.addEventListener('click', function () { if (!loadAt) toLoad(); else if (ready) end(); });
@@ -130,32 +130,32 @@
       <div class="money-row"><svg class="coin-ico" viewBox="0 0 64 64" aria-hidden="true"><use href="#s-coin"/></svg><span id="money">0</span></div>
       <div class="rate-row"><span id="rate">0/s</span> · income <span id="mult">×1</span></div>
     </div>
-    <div class="wallet">
+    <div class="wallet" role="group" aria-label="Your currencies">
       <span id="w-chips" class="wpill chips hidden" title="Chips: earned by cashing out"></span>
       <span id="w-gold" class="wpill gold hidden" title="Gold: earned by smelting"></span>
       <span id="w-shards" class="wpill shards hidden" title="Gem shards: from jackpots and the wheel"></span>
       <span id="w-tokens" class="wpill tokens hidden" title="Tokens: from the wheel, spend in the token shop"></span>
-      <span id="w-spins" class="wpill spins hidden" title="Wheel spins"></span>
       <span id="w-crowns" class="wpill crowns hidden" title="Crowns: premium currency from optional ads"></span>
     </div>
   </header>
 
-  <nav id="tabs" class="tabs" role="tablist"></nav>
-  <div id="subnav" class="subnav hidden"></div>
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Game sections"></nav>
+  <div id="subnav" class="subnav hidden" role="navigation" aria-label="Pages in this section"></div>
   <div id="badges" class="badges"></div>
   <button id="gazette" class="gazette hidden" type="button" aria-live="polite"></button>
-  <div id="meter" class="meter hidden"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
+  <div id="meter" class="meter hidden" role="progressbar" aria-label="Card meter" aria-valuemin="0" aria-valuemax="100"><div id="meter-fill" class="meter-fill"></div><span id="meter-text"></span></div>
 
   <main>
     <section id="panel-machine" class="panel active">
       <div class="machine-layout">
         <div class="machine-col">
           <div id="cabinet" class="cabinet">
+            <div id="stickers" class="stickers" aria-hidden="true"></div>
             <div class="marquee"><div class="bulbs"></div><div class="marquee-title">IDLE ★ SLOTS</div><div class="bulbs"></div></div>
             <div id="grid" class="grid"></div>
             <div class="controls">
-              <div class="modes" title="How many levels one click buys">
-                <button class="mode" data-mode="1">×1</button><button class="mode" data-mode="10">×10</button><button class="mode" data-mode="next" title="Buy up to the next ×2 milestone">Next</button><button class="mode" data-mode="max">Max</button>
+              <div class="modes" title="How many levels one click buys" role="group" aria-label="Levels per tap">
+                <button class="mode" data-mode="1" aria-label="Buy 1 level">×1</button><button class="mode" data-mode="10" aria-label="Buy 10 levels">×10</button><button class="mode" data-mode="next" title="Buy up to the next ×2 milestone">Next</button><button class="mode" data-mode="max" aria-label="Buy as many levels as you can">Max</button>
               </div>
               <button id="buy-all" class="btn primary" title="Buys the cheapest upgrades and gilds every reel that is ready (key B)">Buy all</button>
               <button id="gild-all" class="btn gold hidden" title="Key G">Gild all</button>
@@ -167,7 +167,7 @@
           </div>
         </div>
         <aside class="side-col">
-          <div id="goal" class="goal card"></div>
+          <div id="goal" class="goal card" role="region" aria-label="Next goal" aria-live="polite"></div>
           <div class="card"><h3>Recent spins</h3><div id="spin-log"></div></div>
           <div id="breakdown-box" class="card breakdown-box">
             <button id="breakdown-toggle" class="link-btn">Where does my income come from? ▾</button>
@@ -188,7 +188,9 @@
     <section id="panel-guide" class="panel"></section>
     <section id="panel-achievements" class="panel"></section>
     <section id="panel-story" class="panel"></section>
+    <section id="panel-collection" class="panel"></section>
     <section id="panel-settings" class="panel"></section>
+    <section id="panel-stats" class="panel"></section>
   </main>
 
   <div id="dock" class="dock"></div>

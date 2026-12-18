@@ -19,6 +19,8 @@ const ACH_CATS = [
   { id: 'story',    name: 'Story' },
   { id: 'loyal',    name: 'Loyalty' },
   { id: 'daily',    name: 'Regulars' },
+  { id: 'collect',  name: 'Collection' },
+  { id: 'meme',     name: 'Odd Jobs' },
   { id: 'secret',   name: 'Secrets' },
 ];
 
@@ -147,7 +149,7 @@ CONFIG.symbols.forEach((sym, i) => {
 });
 
 // --- Story -----------------------------------------------------------------
-if (typeof STORY !== 'undefined') STORY.forEach((ch, i) => achAdd('story', 'st_' + ch.id, ch.title, `Read chapter ${i + 1}`, { test: () => (state.story || []).includes(ch.id), reward: i === STORY.length - 1 ? { crowns: 25 } : null }));
+if (typeof STORY !== 'undefined') STORY.forEach((ch, i) => achAdd('story', 'st_' + ch.id, ch.title, i === STORY.length - 1 ? 'Read Wil\'s very last letter' : 'Read this chapter of the story', { test: () => (state.story || []).includes(ch.id), reward: i === STORY.length - 1 ? { crowns: 25 } : null }));
 
 // --- Loyalty ---------------------------------------------------------------
 achFamily('loyal', 'streak', ['Back Again', 'A Full Week', 'Fortnight', 'Month of Luck', 'Two Months', 'Hundred-Day Habit'], [2, 7, 14, 30, 60, 100], () => state.stats.bestStreak || 0, 'days in a row',
@@ -182,6 +184,36 @@ achAdd('secret', 'gazette25', 'Hold the Front Page', 'Tap the Pier Gazette 25 ti
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
 achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
 
+// --- Collection (Dec 18): card variants, stickers, card backs, earned machine looks ---------
+achFamily('collect', 'foil', ['Shiny!', 'Foil Collector', 'Hall of Mirrors'], [1, 10, 25], () => foilKinds(), 'different foil cards', [null, { crowns: 10 }, { gold: 5 }]);
+achAdd('collect', 'foilhand', 'Holo Hand', 'Three foil cards in your hand at once', { test: () => (state.feats.foilHand || 0) >= 3, secret: true, reward: { crowns: 15 } });
+achAdd('collect', 'misprint', 'Printer\'s Error', 'Draw a misprint card', { test: () => misprintKinds() >= 1, secret: true, reward: { crowns: 10 } });
+achFamily('collect', 'misp', ['Spot the Difference', 'Error Collector'], [3, 10], () => misprintKinds(), 'different misprint cards', [null, { crowns: 25 }]);
+achFamily('collect', 'stick', ['Sticky Fingers', 'Sticker Book', 'Every Sticker'], [1, 10, STICKERS.length], () => state.coll.stickers.length, 'stickers collected', [null, { spins: 5 }, { crowns: 25 }]);
+achFamily('collect', 'back', ['New Backs', 'Every Back'], [3, CARD_BACKS.length], () => state.coll.backs.length, 'card backs collected', [null, { crowns: 15 }]);
+achFamily('collect', 'look', ['Earned, Not Bought', 'Showroom'], [1, SKINS.filter((k) => k.test).length], () => SKINS.filter((k) => k.test && state.skins.indexOf(k.id) >= 0).length, 'machine looks earned', [null, { crowns: 25 }]);
+achAdd('collect', 'stickmove', 'Sticker Bomb', 'Move your stickers around 30 times', { val: achFv('stickerMoves'), goal: 30 });
+
+// --- Odd Jobs (Dec 18): silly, sometimes hard. Some give a casino card or a sticker, some nothing at all. ---------
+achAdd('meme', 'm_burst', 'Breaking News', 'Tap the Pier Gazette 10 times within 10 seconds', { test: achFlag('gzburst') });
+achAdd('meme', 'm_press', 'Stop the Presses', 'Tap the Pier Gazette 100 times', { val: achFv('gazette'), goal: 100, reward: { card: 'newsie' } });
+achAdd('meme', 'm_onereel', 'One Reel Wonder', 'Earn a million coins in one run with just one reel on the machine', { test: achFlag('onereel'), reward: { card: 'onereel' } });
+achAdd('meme', 'm_mash', 'Button Masher', 'Pull the lever 30 times within 10 seconds', { test: achFlag('mash'), reward: { card: 'masher' } });
+achAdd('meme', 'm_dry', 'Dry Spell', '10 spins in a row without a single combo, with 3 reels or more', { test: achFlag('dry'), reward: { card: 'dud' } });
+achAdd('meme', 'm_worst', 'Contrarian', 'Pick the weakest card of an offer 25 times', { val: achFv('worst'), goal: 25, reward: { card: 'contra' } });
+achAdd('meme', 'm_paper', 'Paper Hands', `Cash out at exactly ${CONFIG.cashoutMinLevels} levels`, { test: achFlag('paper'), secret: true });
+achAdd('meme', 'm_hoard', 'Dragon\'s Hoard', 'Sit on 500 crowns at once', { test: () => state.crowns >= 500 });
+achAdd('meme', 'm_window', 'Window Shopper', 'Open the Shop 30 times without spending a crown', { val: achFv('window'), goal: 30, secret: true });
+achAdd('meme', 'm_logo', 'Seventy-Seven', 'Tap the 7 in the logo 77 times', { val: achFv('logo'), goal: 77, secret: true, reward: { crowns: 7 } });
+achAdd('meme', 'm_dj', 'Indecisive DJ', 'Change the music track 10 times', { val: achFv('track'), goal: 10 });
+achAdd('meme', 'm_jinx5', 'Cursed Hand', 'Five jinx cards in your hand at once', { test: () => (state.feats.jinxHand || 0) >= 5, secret: true });
+achAdd('meme', 'm_speed', 'Speed Run', `${CONFIG.cashoutMinLevels} levels within 2 minutes of a new run`, { test: achFlag('speedrun') });
+achAdd('meme', 'm_book', 'Bookworm', 'Open the Story 20 times', { val: achFv('storyOpen'), goal: 20 });
+achAdd('meme', 'm_gone', 'Gone Fishing', 'Come back after three days away', { test: () => (state.feats.awayMin || 0) >= 4320, secret: true });
+achAdd('meme', 'm_farm', 'Bet the Farm', 'Lose at Double or Nothing while holding over a trillion coins', { test: achFlag('farm'), secret: true });
+achAdd('meme', 'm_mute', 'Silent Treatment', 'Play 30 minutes with the music and the sound off', { val: () => Math.floor((state.feats.muteSec || 0) / 60), goal: 30 });
+achAdd('meme', 'm_fashion', 'Fashion Victim', 'Change the machine colour 20 times', { val: achFv('skinSwap'), goal: 20 });
+
 // --- Milestones: the long goal. Counted over all other achievements; the last one gives a machine colour you can't buy.
 const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal' && !a.extra);
 const achBaseCount = () => achBase().filter((a) => state.ach[a.id]).length;
@@ -211,7 +243,7 @@ function grantAchReward(r) {
   if (r.tokens) state.tokens += r.tokens;
   if (r.gold) state.gold += r.gold;
   if (r.skin && !state.skins.includes(r.skin)) state.skins.push(r.skin);
-  // r.card: nothing to give here; the card unlocks by itself on the same daily total (see specUnlocked)
+  // r.card: nothing to give here; the card unlocks by itself (daily total or unlock: { ach }, see specUnlocked)
 }
 // Called with the trophy check. Also keeps the counters that only a look at the clock or the state can give.
 function checkAchievements() {
@@ -225,6 +257,13 @@ function checkAchievements() {
   featMax('maxCopies', Math.max(0, ...SPECIALS.map((sp) => copiesOf(sp.id))));
   featMax('riskyHand', riskyInHand());
   featMax('pennies', inHandN('penny'));
+  featMax('jinxHand', jinxInHand());
+  if (reelCount() === 1 && (state.earned || 0) >= 1e6) f.onereel = 1;
+  if (state.stats.cashouts > 0 && totalLevels() >= CONFIG.cashoutMinLevels && runMinutes() < 2) f.speedrun = 1;
+  const muteNow = Date.now();
+  if (typeof settings !== 'undefined' && !settings.sound && !settings.music && f.muteAt && muteNow - f.muteAt < 5000) f.muteSec = (f.muteSec || 0) + (muteNow - f.muteAt) / 1000;
+  f.muteAt = muteNow;
+  if (typeof checkCollection === 'function') checkCollection();
   const day = dayKey(now);
   if (f.lastDay !== day) { f.lastDay = day; f.days = (f.days || 0) + 1; }
   const h = now.getHours();
