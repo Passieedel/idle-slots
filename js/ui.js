@@ -478,7 +478,7 @@ function updateUI() {
   if (bLeft > 0) badges.push(`<span class="badge boost">⚡ Ad Boost ×${CONFIG.adBoost.mult} · ${fmtTime(Math.ceil(bLeft / 60) * 60)}</span>`);
   if (state.freeSpins > 0) badges.push(`<span class="badge free">🎟️ ${state.freeSpins} free spins · ×${state.freeMult}</span>`);
   if (state.chipBonus > 0) badges.push(`<span class="badge chip">🟡 +${Math.round(state.chipBonus * 100)}% chips next cash-out</span>`);
-  if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${state.drawsRun}/${ch.goal}</span>`);
+  if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${fmtDecks(chScore())}/${ch.goal} decks</span>`);
   // the ad offer goes last, so in the one-row strip the status badges stay in view
   if (tab === 'machine' && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
   const bh = badges.join('');
@@ -1023,20 +1023,20 @@ async function confirmCashout() {
 }
 
 function renderChallenges() {
-  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward.
+  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of decks you play through in that run, so every card in your deck counts. The harder the challenge, the more decks it asks. Hit the goal for a permanent reward.
     Every challenge also gives a chip bonus from your best score: ×${(1 + CH_BONUS.score).toFixed(2)} at the goal, up to ×${(1 + CH_BONUS.score * CH_BONUS.cap).toFixed(2)} at ${CH_BONUS.cap}× the goal.
     These bonuses multiply with each other: now <b>×${fmtMult(challengeChipMult())} chips</b> on every cash-out.
-    Reach a goal fast for a time record: each challenge gives up to +${CHALLENGE_TIME.bonus * 100}% card meter, the full bonus at ${CHALLENGE_TIME.par} minutes or faster (now +${(chTimeTotal() * 100).toFixed(1)}%).
+    Your fastest time to each goal is kept as a record.
     Starting a challenge cashes out your current run first. Beaten challenges keep their reward through smelts; smelting only resets your best scores.</p></div></div>`;
   const dc = dailyChallenge();
   if (dc) {
-    html += `<div class="callout daily-ch"><b>Daily Challenge: ${esc(dc.t.name)}</b> · reach ${dc.goal} draws today${dc.done ? ' ✓ done, a new one tomorrow' : ''}.
+    html += `<div class="callout daily-ch"><b>Daily Challenge: ${esc(dc.t.name)}</b> · play through ${dc.goal} decks today${dc.done ? ' ✓ done, a new one tomorrow' : ''}.
       Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×), and pays ${CH_BONUS.dailyCrowns} crowns.
       ${!dc.done && !state.challenge ? `<button class="btn small" data-start="${dc.t.id}">Play it</button>` : ''}</div>`;
   }
   if (state.challenge) {
     const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
-    html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${state.drawsRun} · best ${rec.best} · goal ${t.goal}${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
+    html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${fmtDecks(chScore())} · best ${fmtDecks(rec.best)} · goal ${t.goal} decks${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
   }
   html += '<div class="grid-cards">';
   // Only challenges you have opened are listed; the closest locked one shows as a sealed envelope, the rest stay a surprise
@@ -1046,9 +1046,9 @@ function renderChallenges() {
   for (const t of CHALLENGES) {
     const open = challengeUnlocked(t), rec = state.challenges[t.id] || { best: 0, done: false };
     if (!open) continue;
-    html += `<div class="tile ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
+    html += `<div class="tile ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''} <span class="tag">${CH_LEVELS[t.level].name} · ${t.goal} decks</span></div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
-      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws · bonus ×${chBonus(t.id).toFixed(2)}${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)} (card meter +${(chTimeBonus(t.id) * 100).toFixed(1)}%)` : ''}</div>
+      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${fmtDecks(rec.best)}/${t.goal} decks · bonus ×${chBonus(t.id).toFixed(2)}${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)}` : ''}</div>
       ${state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`}</div>`;
   }
   if (next) html += `<div class="tile locked sealed"><div class="tile-title">🔒 A sealed challenge</div>

@@ -268,31 +268,41 @@ const TRAITS = {
   tempo: { name: 'Quick Hands',  base: 0.02, desc: (v) => `spins ${pct(v)} faster` },
 };
 
-// Challenges: a run with a handicap. Score = card draws in that run.
+// Challenges: a run with a handicap. Score = decks played through in that run (a part-finished deck counts as a fraction),
+// so a bigger deck is a harder challenge. The goal comes from the challenge's level (Pascal, Dec 18: draws made them far too easy).
 // unlock: every key must be reached; keys are listed in CH_UNLOCK (core.js): lifetime stats, ach, daily, beaten, ladder.
 const CHALLENGES = [
-  { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 3 }, goal: 15, reward: 'All combo multipliers ×1.5 forever' },
-  { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { wheelSpins: 100 }, goal: 50, reward: 'All wheel prizes ×2 forever' },
-  { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { gilds: 5 }, goal: 18, reward: 'Payline 1 earns ×10 forever' },
-  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { draws: 150 }, goal: 30, reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
-  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { ach: 60 }, goal: 60, reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
-  { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { jackpots: 15 }, goal: 90, reward: 'Lever pulls earn ×3 forever' },
-  { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, goal: 30, reward: 'Every cash-out gives 1 gem shard' },
-  { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { freeRounds: 150 }, goal: 120, reward: '+10 luck on all paylines' },
-  { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { spins: 15000 }, goal: 120, reward: 'The machine spins 15% faster forever' },
-  { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3, ach: 100 }, goal: 100, reward: 'All gem effects ×1.5 forever' },
+  { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 3 }, level: 'easy', reward: 'All combo multipliers ×1.5 forever' },
+  { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { wheelSpins: 100 }, level: 'easy', reward: 'All wheel prizes ×2 forever' },
+  { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { gilds: 5 }, level: 'medium', reward: 'Payline 1 earns ×10 forever' },
+  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { draws: 150 }, level: 'medium', reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
+  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { ach: 60 }, level: 'medium', reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
+  { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { jackpots: 15 }, level: 'medium', reward: 'Lever pulls earn ×3 forever' },
+  { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, level: 'hard', reward: 'Every cash-out gives 1 gem shard' },
+  { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { freeRounds: 150 }, level: 'medium', reward: '+10 luck on all paylines' },
+  { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { spins: 15000 }, level: 'medium', reward: 'The machine spins 15% faster forever' },
+  { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3, ach: 100 }, level: 'hard', reward: 'All gem effects ×1.5 forever' },
   // Late-game challenges
-  { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, goal: 110, reward: 'Card meter +25% forever' },
-  { id: 'flat',    name: 'Flat Reels',         rule: 'Level milestones do nothing',                       unlock: { gilds: 1000 }, goal: 140, reward: 'Milestones give ×2.5 instead of ×2' },
-  { id: 'straight',name: 'Straight Game',      rule: 'No wilds and no scatters',                          unlock: { jackpots: 700 }, goal: 150, reward: 'Wild and scatter chance +0.5% per reel forever' },
-  { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, goal: 100,  reward: 'Gilding gives ×2.5 instead of ×2' },
-  { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { spins: 115000 }, goal: 150, reward: 'Level prices climb slower forever' },
-  { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, goal: 100, reward: 'All income ×1.5 forever' },
+  { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, level: 'hard', reward: 'Card meter +25% forever' },
+  { id: 'flat',    name: 'Flat Reels',         rule: 'Level milestones do nothing',                       unlock: { gilds: 1000 }, level: 'expert', reward: 'Milestones give ×2.5 instead of ×2' },
+  { id: 'straight',name: 'Straight Game',      rule: 'No wilds and no scatters',                          unlock: { jackpots: 700 }, level: 'expert', reward: 'Wild and scatter chance +0.5% per reel forever' },
+  { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, level: 'brutal', reward: 'Gilding gives ×2.5 instead of ×2' },
+  { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { spins: 115000 }, level: 'expert', reward: 'Level prices climb slower forever' },
+  { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, level: 'hard', reward: 'All income ×1.5 forever' },
   // Hard challenges: two or three handicaps at once. Beating one opens a new chip upgrade, kept forever (also through smelts).
-  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2, beaten: 3 }, goal: 100, reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
-  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3, beaten: 5 }, goal: 150, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
-  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5, beaten: 8 }, goal: 70, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
+  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2, beaten: 3 }, level: 'expert', reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
+  { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3, beaten: 5 }, level: 'brutal', reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
+  { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5, beaten: 8 }, level: 'brutal', reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
+// Decks to play through per challenge level
+const CH_LEVELS = {
+  easy:   { name: 'Easy',   decks: 2 },
+  medium: { name: 'Medium', decks: 3 },
+  hard:   { name: 'Hard',   decks: 5 },
+  expert: { name: 'Expert', decks: 8 },
+  brutal: { name: 'Brutal', decks: 12 },
+};
+CHALLENGES.forEach((t) => { t.goal = CH_LEVELS[t.level].decks; });
 // Challenge bonus (chips on cash-out). The bonuses of all challenges MULTIPLY (Pascal, Dec 18).
 // One challenge: 1 + score × min(cap, best ÷ goal) + daily × Daily Challenges won on it. At the goal ×1.12, at 2× the goal ×1.24.
 const CH_BONUS = { score: 0.12, cap: 2, daily: 0.02, dailyGoal: 1.25, dailyCrowns: 10 };
@@ -331,7 +341,6 @@ const TROPHIES = [
   { id: 'grand',    name: 'Grandmaster',  what: 'mastery ranks',         val: () => masteryTotal(),               tiers: [5, 20, 50, 70], boost: 'income', per: 0.05 },
 ];
 
-const CHALLENGE_TIME = { bonus: 0.05, par: 15 }; // card meter bonus per challenge time, full at par minutes
 
 // Helpers you earn by beating a challenge. They keep working through cash-outs and smelts.
 const AUTOS = {
