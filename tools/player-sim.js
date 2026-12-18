@@ -94,6 +94,11 @@ function housekeeping() {
   pickPaths();
   g('syncDeck(); cutWhere((c) => cardRank(c) <= 5)');
   if (S().gold > 0) spendShop('VAULT_SHOP', 'vault', 'gold');
+  // a full gem chest blocks smelting: merge, then break the weakest unsocketed gems
+  if (g('state.gems.length >= chestSize() - 1')) {
+    g('autoMerge()');
+    g('while (state.gems.length >= chestSize() - 1) { const free = state.gems.filter((x) => !state.sockets.includes(x.id)).sort((a, b) => traitValue(a) - traitValue(b)); if (!free.length || !breakGem(free[0].id)) break; }');
+  }
   if (S().notes > 0) spendNotes();
   spendCrowns();
   const got = g('checkAchievements().length'); if (got) mark();

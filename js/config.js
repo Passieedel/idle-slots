@@ -76,7 +76,7 @@ const CONFIG = {
   chipPower: 4.5,
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
   // Smelt (prestige 2) for gold and a forged gem
-  smeltMinChips: 3e5, // Dec 18 (Pascal: 10K felt far too close): first smelt around day 2 for an active player, day 6-7 for a casual one
+  smeltMinChips: 1e6, // Dec 18 (Pascal: 10K felt far too close): first smelt on day 1-2 for an active player, day 4-5 for a casual one (90-day sim)
   smeltGrowth: 10, // each smelt needs 10× the chips of the one before (5× until Dec 18)
   goldFor: (chips) => Math.floor(2.5 * Math.pow(chips / 500, 0.285)), // 10K chips = 5 gold, 1M = 21, 30M = 57
 
@@ -380,8 +380,8 @@ const PATHS = [
 // Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
 // Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
 // Dec 18 balance (90-day sim): 3 notes per break (an active player otherwise needs 200+ breaks), and the vault reseals for
-// BANK.cooldown hours after a break: without it an active player broke 15× a day and won in under three weeks.
-const BANK = { need: 1e36, digits: 2, growth: 10, base: 3, cooldown: 20 }; // +1 note per 2 extra digits earned past the line
+// BANK.cooldown hours (a day and a half) after a break: without it an active player broke 15× a day and won in under three weeks.
+const BANK = { need: 1e36, digits: 2, growth: 10, base: 3, cooldown: 36 }; // +1 note per 2 extra digits earned past the line
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.
