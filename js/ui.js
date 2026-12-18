@@ -20,6 +20,7 @@ const TABS = [
   { id: 'cashout',    icon: '🟡', name: 'Cash Out',   open: () => totalLevels() >= 100 || state.stats.cashouts > 0 },
   { id: 'challenges', icon: '🏆', name: 'Challenges', open: () => CHALLENGES.some(challengeUnlocked) },
   { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.cashouts >= 3 || state.stats.smelts > 0 },
+  { id: 'bank',       icon: '💰', name: 'Bank',       open: () => bankOpen() },
   { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
@@ -34,7 +35,7 @@ const NAV = [
   { id: 'machine',  icon: '🎰', name: 'Machine',  tabs: ['machine'] },
   { id: 'cards',    icon: '🃏', name: 'Cards',    tabs: ['cards'] },
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
-  { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'gems'] },
+  { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'bank', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
   { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'guide', 'settings'] },
 ];
@@ -122,6 +123,7 @@ function tabAlert(id) {
   if (id === 'cards') return state.offer ? 'glow' : '';
   if (id === 'wheel') return state.wheelSpins >= wheelCap() && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
+  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= n.cost) ? 'glow' : '';
   return '';
 }
 // A new player should not wait for a gild to learn the prestige loop
@@ -769,6 +771,7 @@ hooks.round = (e) => {
   toast(`Deck complete (round ${state.rounds})! Suit bonuses stack and income gets +${CONFIG.roundBonus * 100}%.${e.key ? ' Vault Key: +1 gold.' : ''}${jinxInDeck() ? ` ${jinxInDeck()} jinx cards are now in the deck.` : ''}`, '🃏');
 };
 hooks.offer = () => renderOffer();
+hooks.won = () => setTimeout(showWon, 600);
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
@@ -1025,13 +1028,7 @@ function renderSmelter() {
       <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>`;
     html += shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards');
   }
-  if (bankOpen()) {
-    const can = canBreak(), digits = Math.log10(Math.max(1, state.earned || 0));
-    html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(BANK.need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You keep the chip ladder, gems, mastery, the roost upgrades, foundry milestones and everything else. You get Bank Notes: 1, plus 1 for every ${BANK.digits} digits past the line.</p>
-      <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(BANK.need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(BANK.need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
-      <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
-    html += `<h3>Bank <small class="muted">bought with Bank Notes, kept forever · you have ${fmt(state.notes)}</small></h3>${shopHtml(BANK_SHOP, 'bank', 'notes', 'notes')}`;
-  }
+  if (bankOpen()) html += `<p class="small muted">💰 Break the Bank and the Bank Tree have their own tab: Prestige › Bank.</p>`;
   html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
   if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
@@ -1054,22 +1051,170 @@ function renderSmelter() {
   });
   wireShop(p, VAULT_SHOP);
   if (roostOpen()) wireShop(p, ROOST_SHOP);
-  if (bankOpen()) wireShop(p, BANK_SHOP);
-  if ($('break')) $('break').addEventListener('click', async () => {
-    if (!canBreak()) return;
-    if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, the vault, High Stakes, Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor())} Bank Note${notesFor() > 1 ? 's' : ''}</b>. The chip ladder, gems, mastery, album, trophies and achievements stay.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
-    const res = breakBank();
-    if (!res) return;
-    sfx('jackpot'); confetti(250); shown = []; machineKey = '';
-    bigWin('BANK BROKEN', `+${fmt(res.notes)} Bank Note${res.notes > 1 ? 's' : ''}`, 0);
-    save(); scheduleSpin(); renderAll();
-  });
   p.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', async () => {
     const o = pathOpts().find((x) => x.id === b.dataset.path);
     if (!o || !(await modal({ title: `Take ${o.name}?`, body: `<p>${esc(o.desc)}. This pick holds until your next smelt.</p>`, ok: 'Take it', cancel: 'Not yet' }))) return;
     if (pickPath(o.id)) { sfx('gild'); save(); renderAll(); }
   }));
   p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
+}
+
+// ---------------------------------------------------------------------------
+// Break the Bank + the Bank Tree: a star chart you drag and pinch
+// ---------------------------------------------------------------------------
+const sky = { cx: 0, cy: 0, scale: 0, sel: null, pts: {}, moved: 0, built: false };
+const TREE_KIND = { small: 'Star', notable: 'Notable star', keystone: 'Keystone', crown: 'The centre' };
+// A star polygon: n points, outer radius r, inner radius ri
+function starPath(x, y, n, r, ri) {
+  let d = '';
+  for (let i = 0; i < n * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / n, rr = i % 2 ? ri : r;
+    d += (i ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(1) + ' ' + (y + rr * Math.sin(a)).toFixed(1);
+  }
+  return d + 'Z';
+}
+const nodeShape = (n) => (n.kind === 'crown' ? starPath(n.x, n.y, 8, 34, 15) : n.kind === 'keystone' ? starPath(n.x, n.y, 6, 20, 9) : n.kind === 'notable' ? starPath(n.x, n.y, 5, 13, 6) : starPath(n.x, n.y, 4, 10, 3.5));
+const nodeColor = (n) => (n.b < 0 ? '#f6eedb' : TREE_BRANCHES[n.b].color);
+function nodeState(n) {
+  if (treeHas(n.id)) return 'own';
+  if (treeOpen(n.id)) return state.notes >= n.cost ? 'open afford' : 'open';
+  return 'locked';
+}
+function buildSky() {
+  // the backdrop: faint fixed stars, the same every time
+  let seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let bg = '';
+  for (let i = 0; i < 260; i++) bg += `<circle cx="${(r() * 1500 - 750).toFixed(0)}" cy="${(r() * 1500 - 750).toFixed(0)}" r="${(0.6 + r() * 1.4).toFixed(1)}" opacity="${(0.15 + r() * 0.5).toFixed(2)}"/>`;
+  let links = '';
+  for (const n of TREE.nodes) for (const l of n.links) if (n.id < l) { const m = TREE.byId[l]; links += `<line data-a="${n.id}" data-b="${l}" x1="${n.x.toFixed(1)}" y1="${n.y.toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${m.y.toFixed(1)}" style="--c:${nodeColor(n.b < 0 ? m : n)}"/>`; }
+  for (const n of TREE.nodes) if (n.root) links += `<line class="root" data-a="crown" data-b="${n.id}" x1="0" y1="0" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}" style="--c:${nodeColor(n)}"/>`;
+  const nodes = TREE.nodes.map((n) => `<g class="node ${n.kind}" data-node="${n.id}" style="--c:${nodeColor(n)}"><circle class="hit" cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.kind === 'crown' ? 40 : 22}"/><path d="${nodeShape(n)}"/></g>`).join('');
+  const labels = TREE_BRANCHES.map((B) => { const a = (B.angle * Math.PI) / 180, d = 690; return `<text x="${(d * Math.cos(a)).toFixed(0)}" y="${(d * Math.sin(a)).toFixed(0)}" fill="${B.color}">${esc(B.name.toUpperCase())}</text>`; }).join('');
+  $('sky').innerHTML = `<svg id="sky-svg" xmlns="http://www.w3.org/2000/svg" aria-label="Bank Tree"><g class="bgstars">${bg}</g><g class="labels">${labels}</g><g class="links">${links}</g><circle class="sel-ring" r="0" cx="0" cy="0"/><g class="nodes">${nodes}</g></svg>
+    <div class="sky-zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="fit" aria-label="Show the whole tree">◎</button></div>
+    <div class="sky-info" id="sky-info"></div>`;
+  const svg = $('sky-svg'), box = $('sky');
+  const zoomAt = (f, px, py) => {
+    const rect = box.getBoundingClientRect(), W = rect.width, H = rect.height;
+    const ux = sky.cx + (px - W / 2) / sky.scale, uy = sky.cy + (py - H / 2) / sky.scale;
+    const ns = Math.max(skyFit() * 0.8, Math.min(6, sky.scale * f));
+    sky.cx = ux - (px - W / 2) / ns; sky.cy = uy - (py - H / 2) / ns; sky.scale = ns;
+    skyView();
+  };
+  box.querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => {
+    const rect = box.getBoundingClientRect();
+    if (b.dataset.z === 'fit') { sky.cx = 0; sky.cy = 0; sky.scale = skyFit(); skyView(); } else zoomAt(b.dataset.z === 'in' ? 1.5 : 1 / 1.5, rect.width / 2, rect.height / 2);
+  }));
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); const rect = box.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top); }, { passive: false });
+  let pinch = 0;
+  svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); sky.pts[e.pointerId] = { x: e.clientX, y: e.clientY }; sky.moved = 0; const k = Object.keys(sky.pts); if (k.length === 2) { const a = sky.pts[k[0]], b = sky.pts[k[1]]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+  svg.addEventListener('pointermove', (e) => {
+    const p = sky.pts[e.pointerId];
+    if (!p) return;
+    const k = Object.keys(sky.pts);
+    if (k.length === 1) {
+      sky.cx -= (e.clientX - p.x) / sky.scale; sky.cy -= (e.clientY - p.y) / sky.scale;
+      sky.moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
+      p.x = e.clientX; p.y = e.clientY; skyView();
+    } else if (k.length === 2) {
+      p.x = e.clientX; p.y = e.clientY; sky.moved += 99;
+      const a = sky.pts[k[0]], b = sky.pts[k[1]], d = Math.hypot(a.x - b.x, a.y - b.y), rect = box.getBoundingClientRect();
+      if (pinch > 0) zoomAt(d / pinch, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
+      pinch = d;
+    }
+  });
+  const up = (e) => {
+    if (!sky.pts[e.pointerId]) return;
+    delete sky.pts[e.pointerId]; pinch = 0;
+    if (sky.moved < 8 && e.type === 'pointerup') {
+      const g = e.target.closest && e.target.closest('[data-node]');
+      if (g) { sky.sel = g.dataset.node; sfx('tick'); renderSkyState(); }
+    }
+  };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  sky.built = true;
+}
+const skyFit = () => { const b = $('sky').getBoundingClientRect(); return Math.max(0.05, Math.min(b.width, b.height) / 1420); };
+function skyView() {
+  const box = $('sky'), svg = $('sky-svg');
+  if (!svg) return;
+  const W = box.clientWidth || 300, H = box.clientHeight || 300;
+  if (!sky.scale) sky.scale = Math.max(skyFit(), Math.min(W, H) / 760); // start close enough to tap the first stars
+  const lim = 760; sky.cx = Math.max(-lim, Math.min(lim, sky.cx)); sky.cy = Math.max(-lim, Math.min(lim, sky.cy));
+  svg.setAttribute('viewBox', `${(sky.cx - W / 2 / sky.scale).toFixed(1)} ${(sky.cy - H / 2 / sky.scale).toFixed(1)} ${(W / sky.scale).toFixed(1)} ${(H / sky.scale).toFixed(1)}`);
+}
+// Colours and the info card follow the save, without rebuilding the chart (so it keeps its place)
+function renderSkyState() {
+  const svg = $('sky-svg');
+  if (!svg) return;
+  svg.querySelectorAll('[data-node]').forEach((g) => { const c = 'node ' + TREE.byId[g.dataset.node].kind + ' ' + nodeState(TREE.byId[g.dataset.node]) + (sky.sel === g.dataset.node ? ' sel' : ''); if (g.getAttribute('class') !== c) g.setAttribute('class', c); });
+  svg.querySelectorAll('line[data-a]').forEach((l) => { const a = treeHas(l.dataset.a), b = treeHas(l.dataset.b); const c = (l.classList.contains('root') ? 'root ' : '') + (a && b ? 'lit' : a || b || l.classList.contains('root') ? 'half' : ''); if (l.getAttribute('class') !== c) l.setAttribute('class', c); });
+  const ring = svg.querySelector('.sel-ring'), n = sky.sel && TREE.byId[sky.sel];
+  if (n) { ring.setAttribute('cx', n.x); ring.setAttribute('cy', n.y); ring.setAttribute('r', n.kind === 'crown' ? 44 : n.kind === 'keystone' ? 28 : n.kind === 'notable' ? 20 : 15); } else ring.setAttribute('r', 0);
+  const info = $('sky-info');
+  if (!n) { info.innerHTML = '<span class="muted">Tap a star to see what it does. Drag to move, pinch or scroll to zoom.</span>'; return; }
+  const st = nodeState(n), B = TREE_BRANCHES[n.b];
+  const why = st === 'own' ? 'Bought' : st.indexOf('open') === 0 ? '' : n.kind === 'crown' ? `Opens when all ${TREE.size} stars are bought (${treeCount()}/${TREE.size})` : 'Buy a star next to it first';
+  info.innerHTML = ink(`<div class="si-main"><div class="si-kind" style="color:${nodeColor(n)}">${TREE_KIND[n.kind]}${B ? ' · ' + esc(B.name) : ''}</div><div class="si-name">${esc(n.name)}</div><div class="si-fx">${esc(treeFxText(n.fx))}</div>${why ? `<div class="small muted">${why}</div>` : ''}</div>
+    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${n.cost} <small>note${n.cost > 1 ? 's' : ''}</small></button>`}`);
+  const b = $('sky-buy');
+  if (b) b.addEventListener('click', () => {
+    if (!buyNode(n.id)) { sfx('error'); return; }
+    sfx(n.kind === 'small' ? 'buy' : 'gild'); buzz(20);
+    if (n.kind === 'keystone') { confetti(80); toast(`Keystone: ${n.name}. ${treeFxText(n.fx)}.`, '💰'); }
+    // hop to a neighbour that just opened, so buying a chain is tap, tap, tap
+    const next = n.links.map((l) => TREE.byId[l]).find((m) => treeOpen(m.id));
+    if (next && n.kind !== 'crown') sky.sel = next.id;
+    if (treeOpen('crown')) sky.sel = 'crown';
+    save(); renderAll();
+  });
+}
+function renderBank() {
+  const p = $('panel-bank');
+  if (!p.querySelector('#sky')) { p.innerHTML = '<div class="sky-head" id="sky-head"></div><div class="sky" id="sky"></div><div id="bank-top"></div>'; sky.built = false; }
+  const can = canBreak(), need = bankNeed(), digits = Math.log10(Math.max(1, state.earned || 0));
+  const grow = Math.round(Math.log10(BANK.growth));
+  let html = '';
+  if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn big">See the ending</button></div></div>`;
+  html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: 1, plus 1 for every ${BANK.digits} digits past the line${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digits further.</p>
+    <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
+    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+  const top = $('bank-top'), inked = ink(html);
+  if (top.dataset.h !== inked) {
+    top.dataset.h = inked; top.innerHTML = inked;
+    if ($('won-again')) $('won-again').addEventListener('click', showWon);
+    $('break').addEventListener('click', async () => {
+      if (!canBreak()) return;
+      if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, ${treeFx('keepVault') ? '' : 'the vault, '}${treeFx('keepStakes') ? '' : 'High Stakes, '}Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor())} Bank Note${notesFor() > 1 ? 's' : ''}</b> for the Bank Tree. The chip ladder, gems, mastery, album, trophies and achievements stay. The next break needs ${fmt(bankNeed() * BANK.growth)} coins.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
+      const res = breakBank();
+      if (!res) return;
+      sfx('jackpot'); confetti(250); shown = []; machineKey = '';
+      bigWin('BANK BROKEN', `+${fmt(res.notes)} Bank Note${res.notes > 1 ? 's' : ''}`, 0);
+      save(); scheduleSpin(); renderAll();
+    });
+  }
+  const head = `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3><div class="sky-legend">${TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('')}</div>`;
+  if ($('sky-head').dataset.h !== head) { $('sky-head').dataset.h = head; $('sky-head').innerHTML = head; }
+  if (!sky.built) buildSky();
+  skyView();
+  renderSkyState();
+}
+// The ending: buying the centre star
+function showWon() {
+  const ov = document.createElement('div');
+  ov.className = 'won-screen';
+  const played = Math.max(0, (Date.now() - (state.created || Date.now())) / 1000);
+  const ach = typeof ACHIEVEMENTS !== 'undefined' ? ACHIEVEMENTS.filter((a) => state.ach && state.ach[a.id]).length : 0;
+  let seed = 11, stars = ''; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 160; i++) stars += `<circle cx="${(r() * 100).toFixed(1)}%" cy="${(r() * 100).toFixed(1)}%" r="${(0.5 + r() * 1.6).toFixed(1)}" fill="${r() < 0.15 ? '#e0a412' : '#dfe6ff'}" opacity="${(0.2 + r() * 0.6).toFixed(2)}"/>`;
+  ov.innerHTML = `<svg class="won-stars" aria-hidden="true">${stars}</svg>` + ink(`<div class="won-inner"><div class="won-kicker">The Lucky Gull</div><h1>YOU OWN<br>THE BANK</h1>
+    <p>Two hundred stars, one centre. The bank on the high street is yours now, vault, ledgers and all. You won the game.</p>
+    <div class="won-stats"><div><b>${fmtTime(played)}</b><small>since your first spin</small></div><div><b>${fmt(state.stats.breaks || 0)}</b><small>banks broken</small></div><div><b>${fmt(state.stats.smelts)}</b><small>smelts</small></div><div><b>${fmt(state.stats.cashouts)}</b><small>cash-outs</small></div><div><b>${fmt(state.stats.spins)}</b><small>spins</small></div>${ach ? `<div><b>${ach}</b><small>achievements</small></div>` : ''}</div>
+    <p class="small">The machine keeps spinning if you want to play on. Nothing resets.</p>
+    <button class="btn primary big" id="won-close">Keep playing</button></div>`);
+  document.body.appendChild(ov);
+  sfx('jackpot'); confetti(300); buzz(120);
+  ov.querySelector('#won-close').addEventListener('click', () => { ov.remove(); renderAll(); });
 }
 
 function gemTile(g, extra = '') {
@@ -1276,6 +1421,7 @@ function renderGuide() {
     + `<p class="small muted">A straight is a run of neighbouring symbols, like ${[0, 1, 2, 3].map(symName).join('-')}. Five of the top symbol (${symName(6)}) is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
       <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> your deck holds at least 52 cards and has no upper limit. Swap weak number cards for casino cards (also copies) on the Cards tab.<br>
+      ${bankOpen() ? '<b>Break the Bank:</b> earn the bank\'s line in one run, break it for Bank Notes and spend them on the Bank Tree. Buy all 200 stars and the centre star opens: buying it wins the game.<br>' : ''}
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
@@ -1419,6 +1565,7 @@ function renderAll() {
   if (tab === 'cashout') renderCashout();
   if (tab === 'challenges') renderChallenges();
   if (tab === 'smelter') renderSmelter();
+  if (tab === 'bank') renderBank();
   if (tab === 'gems') renderGems();
   if (tab === 'rewards') renderRewards();
   if (tab === 'achievements') renderAchievements();
@@ -1550,7 +1697,7 @@ function init() {
       if (tab === 'wheel') updateWheelStatus();
       if (panelIdle()) {
         if (tab === 'cards') renderCards();
-        if (tab === 'cashout' || tab === 'smelter' || tab === 'challenges' || tab === 'rewards' || tab === 'shop' || tab === 'achievements') renderAll();
+        if (tab === 'cashout' || tab === 'smelter' || tab === 'bank' || tab === 'challenges' || tab === 'rewards' || tab === 'shop' || tab === 'achievements') renderAll();
       }
     }
     if (ticks % 8 === 0) autoWheelTick();

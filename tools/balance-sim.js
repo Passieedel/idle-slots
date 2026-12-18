@@ -60,6 +60,14 @@ function spendShop(items, key, cur) {
 function pickPaths() {
   g('PATHS').forEach((t, i) => { if (g(`pathTierOpen(${i}) && !pathTierPick(${i})`)) { g(`pickPath('${t.opts[pathPick].id}')`); ev(`path ${i + 1}: ${t.opts[pathPick].name}`); } });
 }
+// Bank Tree: cheapest open star first, notables and keystones before plain stars of the same price
+function spendTree() {
+  for (;;) {
+    const id = g(`(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= n.cost); o.sort((a, b) => a.cost - b.cost); return o.length ? o[0].id : ''; })()`);
+    if (!id) break;
+    g(`buyNode('${id}')`);
+  }
+}
 let roostAt = -1, bankAt = -1;
 for (let sec = 0; sec < hours * 3600; sec++) {
   now += 1000;
@@ -108,8 +116,8 @@ for (let sec = 0; sec < hours * 3600; sec++) {
   // Break the Bank as soon as a run can (the player model takes the first chance)
   if (sec % 60 === 45 && g('canBreak()')) {
     const E = S().earned, r = g('breakBank()');
-    ev(`BREAK ${S().stats.breaks}: +${r.notes} notes (run earned ${E.toExponential(2)})`);
-    spendShop('BANK_SHOP', 'bank', 'notes'); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
+    ev(`BREAK ${S().stats.breaks}: +${r.notes} notes (run earned ${E.toExponential(2)}), tree ${g('treeCount()')}/200, next line ${g('bankNeed()').toExponential(0)}`);
+    spendTree(); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
     continue;
   }
 }
@@ -126,6 +134,6 @@ const first5 = cashouts.slice(0, 5);
 console.log(`first 5 cash-outs: chip-shop levels bought ${first5.map((c) => c.buys).join(', ')}`);
 console.log(`avg chip-shop levels bought per cash-out: ${(sum(cashouts.map((c) => c.buys)) / cashouts.length).toFixed(1)}`);
 console.log('chip shop now: ' + JSON.stringify(st.chipShop));
-console.log(`late systems: gulls ${st.gulls.toExponential(2)} (roost ${JSON.stringify(st.roost)}, income x${g('gullMult()').toFixed(2)}), paths ${JSON.stringify(st.paths)}, breaks ${st.stats.breaks || 0}, notes left ${st.notes}, bank ${JSON.stringify(st.bank)}, best run earned so far ${Math.max(...cashouts.map((c) => c.E)).toExponential(2)}`);
+console.log(`late systems: gulls ${st.gulls.toExponential(2)} (roost ${JSON.stringify(st.roost)}, income x${g('gullMult()').toFixed(2)}), paths ${JSON.stringify(st.paths)}, breaks ${st.stats.breaks || 0}, notes left ${st.notes}, tree ${g('treeCount()')}/200${st.won ? ' WON at ' + ((st.won - t0) / 3600000).toFixed(1) + ' h' : ''}, best run earned so far ${Math.max(...cashouts.map((c) => c.E)).toExponential(2)}`);
 console.log('income factors: ' + g('incomeFactors()').map(([k, v]) => `${k} x${v.toFixed(2)}`).join(', '));
 if (withAch) console.log(`achievements ${g('achCount()')}/${g('ACHIEVEMENTS.length')}, crowns ${st.crowns}, shards ${st.shards}, gold in vault ${JSON.stringify(st.vault)}`);

@@ -404,8 +404,34 @@ t('break the bank', () => {
   assert.ok(g('smeltNeed()') < need0 / 1000, 'smelt price starts over after a break');
   assert.ok(g('state.gold === 0 && Object.keys(state.vault).length === 0 && state.stakes === 0'), 'gold, vault and stakes reset');
   assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
-  const m = g('globalMult()'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "bigmoney")')); assert.ok(Math.abs(g('globalMult()') / m - 10) < 1e-9);
-  const need = g('smeltNeed()'); g('state.notes = 10'); assert.ok(g('buyShop("bank", BANK_SHOP, "notes", "hotfurnace")')); assert.ok(Math.abs(g('smeltNeed()') / need - 0.5) < 1e-9);
+  assert.equal(g('bankNeed()'), g('BANK.need * BANK.growth'), 'the line climbs with every break');
+  g('state.earned = 1e38'); assert.ok(!g('canBreak()'), 'the old line is not enough any more');
+});
+t('bank tree', () => {
+  g('state = newState(); syncDeck(); state.notes = 3');
+  assert.equal(g('TREE.size'), 200); assert.equal(g('TREE.nodes.length'), 201);
+  assert.equal(g('TREE.nodes.filter((n) => n.root).length'), 4, 'one starting star per branch');
+  assert.ok(g('TREE.nodes.every((n) => n.links.every((l) => TREE.byId[l].links.includes(n.id)))'), 'links go both ways');
+  assert.ok(!g('buyNode("v1")'), 'a star needs a bought neighbour');
+  const m = g('globalMult()'); assert.ok(g('buyNode("v0")')); assert.ok(Math.abs(g('globalMult()') / m - 1.5) < 1e-9, 'Interest: income x1.5');
+  assert.ok(g('treeOpen("v1")') && g('buyNode("v1")'));
+  g('state.notes = 0'); assert.ok(!g('buyNode("v2")'), 'needs notes');
+  // walk the furnace arm to Hot Furnace and check smelt price, then the vault door
+  g('state.notes = 1e4'); const need = g('smeltNeed()');
+  g('buyNode("f0"); buyNode("f1"); buyNode("f1-0"); buyNode("f1-1")'); assert.equal(g('TREE.byId["f1-1"].name'), 'Hot Furnace');
+  assert.ok(Math.abs(g('smeltNeed()') / need - 0.85 * 0.85 * 0.5) < 1e-9);
+  assert.ok(!g('treeOpen("crown")'), 'the centre waits for all 200');
+  // buy everything: the centre opens, buying it wins, and the flag stays
+  for (let i = 0; i < 30; i++) g('TREE.nodes.forEach((n) => { if (n.kind !== "crown") buyNode(n.id); })');
+  assert.equal(g('treeCount()'), 200); assert.ok(g('treeOpen("crown")'));
+  g('hooks.won = () => { this.__won = 1; }'); assert.ok(g('buyNode("crown")')); assert.ok(g('state.won > 0') && g('this.__won') === 1, 'won');
+  assert.ok(g('treeFx("keepVault") && treeFx("keepStakes")'));
+  g('state.vault = { golden: 2 }; state.stakes = 3; state.earned = 1e300; breakBank()');
+  assert.ok(g('state.vault.golden === 2 && state.stakes === 3'), 'Safe Deposit and The Mint keep vault and stakes');
+  assert.ok(g('state.gold') >= 300, 'Nest Egg and Nugget Jar start gold');
+  // old saves: notes spent in the old Bank shop come back
+  const old = g('(() => { const o = JSON.parse(JSON.stringify(newState())); delete o.tree; o.bank = { bigmoney: 2, hotfurnace: 1 }; o.notes = 1; return JSON.stringify(o); })()');
+  const l = g(`load(${JSON.stringify(old)})`); assert.equal(l.notes, 1 + 1 + 3 + 3); assert.ok(!l.bank && l.won === 0);
 });
 t('crown shop: upgrades, symbol sets and theme packs', () => {
   g('state.crowns = 5000; state.crownUps = {}; state.skins = ["classic"]; state.symSets = ["fruit"]; state.skin = "classic"; state.symSet = "fruit";');
