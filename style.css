@@ -751,3 +751,6 @@ html[data-theme="dark"] .cabinet { border-color: #0d0b09; }
 .suits4 .pcard.st2, .suits4 .suit.st2 .suit-icon { color: var(--green); }
 .suits4 .pcard.st1 { background-image: repeating-linear-gradient(45deg, transparent 0 5px, rgba(42,111,158,.12) 5px 7px); }
 .suits4 .pcard.st2 { background-image: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(46,125,79,.12) 5px 7px); }
+/* Bigger text grows the game, not the bottom bar: its six labels must still fit a 320 px phone */
+html[data-text="large"] .tab .tn, html[data-text="larger"] .tab .tn, html[data-text="largest"] .tab .tn { font-size: 10px; }
+html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-size: 20px; }
