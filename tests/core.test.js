@@ -410,7 +410,8 @@ t('foundry paths', () => {
 t('break the bank', () => {
   g('state = newState(); syncDeck(); state.stats.smelts = 6; state.gold = 500; state.vault = { golden: 3 }; state.stakes = 2; state.ladder = 4');
   g('state.earned = 1e35'); assert.ok(!g('breakBank()'));
-  g('state.earned = 1e41'); assert.equal(g('notesFor()'), 5, '3 base + 1 per 2 digits past the line');
+  g('state.earned = 1e60'); assert.equal(g('notesFor()'), 6, 'extra notes are capped at +3');
+  g('state.earned = 1e42'); assert.equal(g('notesFor()'), 5, '3 base + 1 per 3 digits past the line');
   const need0 = g('smeltNeed()');
   const r = g('breakBank()'); assert.equal(r.notes, 5);
   assert.ok(g('smeltNeed()') < need0 / 1000, 'smelt price starts over after a break');

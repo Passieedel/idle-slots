@@ -380,8 +380,9 @@ const PATHS = [
 // Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
 // Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
 // Dec 18 balance (90-day sim): 3 notes per break (an active player otherwise needs 200+ breaks), and the vault reseals for
-// BANK.cooldown hours (a day and a half) after a break: without it an active player broke 15× a day and won in under three weeks.
-const BANK = { need: 1e36, digits: 2, growth: 10, base: 3, cooldown: 36 }; // +1 note per 2 extra digits earned past the line
+// BANK.cooldown hours after a break: without it an active player broke 15× a day and won in under three weeks. Overshoot notes
+// are capped (maxExtra), or long waits just pay more per break. Sim: active wins ~day 65, casual ~day 90, offline-heavy later.
+const BANK = { need: 1e36, digits: 3, maxExtra: 3, growth: 30, base: 3, cooldown: 48 }; // +1 note per 3 extra digits past the line, at most +3
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.
