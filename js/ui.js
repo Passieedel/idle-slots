@@ -128,7 +128,7 @@ function tabAlert(id) {
   if (id === 'cards') return state.offer ? 'glow' : '';
   if (id === 'wheel') return state.wheelSpins >= wheelCap() && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
-  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= n.cost) ? 'glow' : '';
+  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= nodeCost(n)) ? 'glow' : '';
   return '';
 }
 // The single most urgent alert among these tabs: something ready to collect beats something new to look at
@@ -1151,7 +1151,7 @@ const nodeShape = (n) => (n.kind === 'crown' ? starPath(n.x, n.y, 8, 34, 15) : n
 const nodeColor = (n) => (n.b < 0 ? '#f6eedb' : TREE_BRANCHES[n.b].color);
 function nodeState(n) {
   if (treeHas(n.id)) return 'own';
-  if (treeOpen(n.id)) return state.notes >= n.cost ? 'open afford' : 'open';
+  if (treeOpen(n.id)) return state.notes >= nodeCost(n) ? 'open afford' : 'open';
   return 'locked';
 }
 function buildSky() {
@@ -1230,7 +1230,7 @@ function renderSkyState() {
   const st = nodeState(n), B = TREE_BRANCHES[n.b];
   const why = st === 'own' ? 'Bought' : st.indexOf('open') === 0 ? '' : n.kind === 'crown' ? `Opens when all ${TREE.size} stars are bought (${treeCount()}/${TREE.size})` : 'Buy a star next to it first';
   info.innerHTML = ink(`<div class="si-main"><div class="si-kind" style="color:${nodeColor(n)}">${TREE_KIND[n.kind]}${B ? ' · ' + esc(B.name) : ''}</div><div class="si-name">${esc(n.name)}</div><div class="si-fx">${esc(treeFxText(n.fx))}</div>${why ? `<div class="small muted">${why}</div>` : ''}</div>
-    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${n.cost} <small>note${n.cost > 1 ? 's' : ''}</small></button>`}`);
+    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${nodeCost(n)} <small>note${nodeCost(n) > 1 ? 's' : ''}</small></button>`}`);
   const b = $('sky-buy');
   if (b) b.addEventListener('click', () => {
     if (!buyNode(n.id)) { sfx('error'); return; }
@@ -1250,9 +1250,9 @@ function renderBank() {
   const grow = Math.round(Math.log10(BANK.growth));
   let html = '';
   if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn big">See the ending</button></div></div>`;
-  html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further${BANK.cooldown ? `, and the vault reseals for ${BANK.cooldown} hours` : ''}.</p>
+  html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further.</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
-    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : bankWait() > 0 ? `the vault reseals: ${fmtTime(bankWait())}` : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
   const top = $('bank-top'), inked = ink(html);
   if (top.dataset.h !== inked) {
     top.dataset.h = inked; top.innerHTML = inked;

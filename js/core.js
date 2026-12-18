@@ -696,16 +696,13 @@ function gemMult(r, type) {
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
-// The vault reseals for BANK.cooldown hours after each break (0 = off)
-const bankWait = () => Math.max(0, (state.lastBreak || 0) + (BANK.cooldown || 0) * 3600e3 - Date.now()) / 1000;
-const canBreak = () => bankOpen() && bankWait() <= 0 && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
+const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
 const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;
   const notes = notesFor();
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
-  state.lastBreak = Date.now();
   state.smeltsAtBreak = state.stats.smelts;
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
@@ -743,10 +740,12 @@ function treeOpen(id) {
   if (n.kind === 'crown') return treeCount() >= TREE.size;
   return !!n.root || n.links.some(treeHas);
 }
+// A star's price: its base (TREE_COST) plus 1 note for every TREE_STEP stars you already own, so the tree gets dearer as it fills.
+const nodeCost = (n) => (typeof n === 'string' ? TREE.byId[n] : n).cost + (TREE_STEP ? Math.floor(treeCount() / TREE_STEP) : 0);
 function buyNode(id) {
-  const n = TREE.byId[id];
-  if (!treeOpen(id) || state.notes < n.cost) return false;
-  state.notes -= n.cost;
+  const n = TREE.byId[id], cost = nodeCost(n);
+  if (!treeOpen(id) || state.notes < cost) return false;
+  state.notes -= cost;
   state.tree = Object.assign({}, state.tree);
   state.tree[id] = 1;
   if (n.kind === 'crown' && !state.won) { state.won = Date.now(); hook('won'); }

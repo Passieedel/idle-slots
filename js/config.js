@@ -379,10 +379,10 @@ const PATHS = [
 // Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank Tree (kept forever).
 // Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
 // Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
-// Dec 18 balance (90-day sim): 3 notes per break (an active player otherwise needs 200+ breaks), and the vault reseals for
-// BANK.cooldown hours after a break: without it an active player broke 15× a day and won in under three weeks. Overshoot notes
-// are capped (maxExtra), or long waits just pay more per break. Sim: active wins ~day 65, casual ~day 90, offline-heavy later.
-const BANK = { need: 1e36, digits: 3, maxExtra: 3, growth: 30, base: 3, cooldown: 48 }; // +1 note per 3 extra digits past the line, at most +3
+// Dec 18 balance (90-day sim): 3 notes per break, +1 per 3 digits past the line (at most +3, or huge overshoots pay too much).
+// No wait after a break (Pascal: no time gates), so more play means a faster win. The line climbs ×100 per break:
+// sim with ×100 = active (2 h/day) wins ~day 17, casual (25 min/day) ~day 145. Steeper (×300+) and casual players stall.
+const BANK = { need: 1e36, digits: 3, maxExtra: 3, growth: 100, base: 3 }; // +1 note per 3 extra digits past the line, at most +3
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.
@@ -423,6 +423,8 @@ const TREE_BRANCHES = [
       ['Lucky Feather', { luck: 15 }], ['Inside Man', { need: 0.1 }], ['Gull Whisperer', { speed: 0.85 }]],
     keystone: ["Gull's Fortune", { notes: 2, need: 0.01 }] },
 ];
+const TREE_POWER = 1; // Dec 18: Pascal chose a weaker tree to slow active players (tuned by tools/player-sim.js)
+const TREE_STEP = 0; // every TREE_STEP stars owned, each star costs 1 note more (0 = flat prices)
 const TREE_COST = { small: 1, notable: 2, keystone: 3, crown: 10 };
 const TREE_FX_TEXT = {
   income: (v) => `All income ×${v}`, chips: (v) => `Chips from cash-outs ×${v}`, gold: (v) => `Gold from smelts ×${v}`,
@@ -466,7 +468,19 @@ const TREE = (() => {
       }
     });
   });
-  for (const n of nodes) n.cost = TREE_COST[n.kind];
+  // TREE_POWER weakens every multiplying star (×10 at power 0.5 becomes ×3.2); adding stars (notes, luck, gold...) stay as they are.
+  const ADDS = { luck: 1, notes: 1, startGold: 1, shards: 1, keepVault: 1, keepStakes: 1, won: 1 };
+  const sig = (v) => Number(v.toPrecision(v < 1 ? 2 : 3));
+  for (const n of nodes) {
+    n.cost = TREE_COST[n.kind];
+    if (TREE_POWER === 1) continue;
+    const fx = {};
+    for (const k of Object.keys(n.fx)) {
+      const v = n.fx[k];
+      fx[k] = ADDS[k] ? v : k === 'need' ? Math.pow(10, -Math.max(1, Math.round(-Math.log10(v) * TREE_POWER))) : sig(Math.pow(v, TREE_POWER));
+    }
+    n.fx = fx;
+  }
   return { nodes, byId, size: nodes.length - 1 };
 })();
 // Foundry milestones: after this many smelts, a smelt no longer takes these away. Each melt-down gets quicker.

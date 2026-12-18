@@ -419,8 +419,7 @@ t('break the bank', () => {
   assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
   assert.equal(g('bankNeed()'), g('BANK.need * BANK.growth'), 'the line climbs with every break');
   g('state.earned = 1e36'); assert.ok(!g('canBreak()'), 'the old line is not enough any more');
-  g('state.earned = 1e60'); assert.ok(!g('canBreak()') && g('bankWait()') > 19 * 3600, 'the vault reseals after a break');
-  g('state.lastBreak = Date.now() - (BANK.cooldown + 1) * 3600e3'); assert.ok(g('canBreak()'));
+  g('state.earned = 1e60'); assert.ok(g('canBreak()'), 'no wait after a break (Pascal: no time gates)');
 });
 t('bank tree', () => {
   g('state = newState(); syncDeck(); state.notes = 3; state.stats.smelts = 5');
