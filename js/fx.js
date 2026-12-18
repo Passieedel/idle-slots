@@ -98,6 +98,7 @@ const SPRITE = `
 <symbol id="e-warp" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8 L15 16 L4 24Z M16 8 L27 16 L16 24Z"/><path d="M29 8 V24"/></g></symbol>
 <symbol id="e-brush" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M27 4 L15 18 L18 21 L29 7Z"/><path d="M14 19 C9 18 6 21 6 25 C6 27 5 28 3 28 C9 30 16 29 17 23Z"/></g></symbol>
 <symbol id="e-die" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M5 5 H27 V27 H5Z"/><circle cx="11" cy="11" r="1.6" fill="currentColor"/><circle cx="16" cy="16" r="1.6" fill="currentColor"/><circle cx="21" cy="21" r="1.6" fill="currentColor"/></g></symbol>
+<symbol id="e-chart" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5 V27 H28"/><path d="M10 22 V16 M16 22 V10 M22 22 V14"/></g></symbol>
 <symbol id="e-bell" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22 C9 18 8 10 16 8 C24 10 23 18 24 22Z M5 22 H27"/><circle cx="16" cy="26" r="2"/><path d="M16 5 V8"/></g></symbol>
 </svg>`;
 // ---------------------------------------------------------------------------
@@ -195,7 +196,7 @@ const INK = {
   '🔥': 'e-fire', '🎁': 'e-gift', '✉️': 'e-letter', '📜': 'e-letter', '📖': 'e-book', '⚙️': 'e-gear', '✨': 'e-spark', '🥂': 'e-spark',
   '📺': 'e-tv', '☠️': 'e-skull', '🖼️': 'e-frame', '✂️': 'e-scissors', '🔒': 'e-lock', '⚡': 'e-bolt', '🚀': 'e-bolt', '🌙': 'e-moon',
   '💰': 'e-bag', '💵': 'e-bag', '🤖': 'e-auto', '🔀': 'e-auto', '🌀': 'e-auto', '🗃️': 'e-box', '🫙': 'e-box', '🍒': 'e-cherry', '🔔': 'e-bell',
-  '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more', '⏩': 'e-warp', '⏭️': 'e-warp', '🎨': 'e-brush', '🎲': 'e-die',
+  '🎰': 'i-machine', '🃏': 'i-cards', '🎴': 'i-cards', '🎡': 'i-wheel', '👑': 'i-shop', '☰': 'i-more', '⏩': 'e-warp', '⏭️': 'e-warp', '🎨': 'e-brush', '🎲': 'e-die', '📊': 'e-chart',
 };
 const inkSvg = (id, cls = '') => `<svg class="ink ${cls}" viewBox="0 0 32 32" aria-hidden="true"><use href="#${id}"/></svg>`;
 // Older Android WebViews (before Chrome 74) don't know \p{Extended_Pictographic}: there a plain range list stands in

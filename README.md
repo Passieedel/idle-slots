@@ -4,7 +4,7 @@ An idle game built around a slot machine. Pull the lever, buy reels and levels, 
 
 Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. Served over HTTPS it installs as a phone app (web app manifest + offline service worker).
 
-**iOS and Android apps.** Capacitor wraps the same files into native apps (`android/`, `ios/`) with real rewarded ads from AdMob. `npm install`, then `npm run android` or `npm run ios`. Setup, ad IDs and the store checklist: [docs/RELEASE.md](docs/RELEASE.md).
+**Android app.** Capacitor wraps the same files into a native Android app (`android/`) with real rewarded ads from AdMob. `npm install`, then `npm run android`. Setup, ad IDs and the store checklist: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## How to play
 

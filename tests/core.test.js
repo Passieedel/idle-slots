@@ -238,8 +238,18 @@ t('ads and crowns', () => {
   assert.ok(g('buySkin("neon")')); assert.equal(g('state.skin'), 'neon');
   assert.ok(g('buyCrownUpgrade("night")')); assert.equal(g('offlineHours()'), g('CONFIG.offlineBaseHours') + 3 + 2 * g('lvl(state.chipShop, "night")'));
 });
+t('challenge unlocks vary', () => {
+  g('state = newState(); buildPocketMap();');
+  assert.equal(g('CHALLENGES.filter(challengeUnlocked).length'), 0, 'none at the start');
+  assert.ok(g('CHALLENGES.every((t) => Object.keys(t.unlock).every((k) => CH_UNLOCK[k]))'), 'every unlock key is known');
+  assert.ok(new Set(g('CHALLENGES.map((t) => Object.keys(t.unlock).join("+"))')).size >= 8, 'many kinds of unlock');
+  g('state.stats.wheelSpins = 100'); assert.ok(g('challengeUnlocked(CHALLENGES.find((x) => x.id === "closed"))'));
+  assert.match(g('challengeNeed(CHALLENGES.find((x) => x.id === "nogems"))'), /3 smelts \(now 0\) and 100 achievements/);
+});
 t('hard challenges and trophy cards', () => {
   g('state = newState(); buildPocketMap(); state.stats.smelts = 3; state.stats.cashouts = 30; state.chips = 1e9;');
+  assert.ok(!g('challengeUnlocked(CHALLENGES.find((x) => x.id === "grind"))'), 'hard challenges wait for beaten challenges');
+  g('["bare", "closed", "bandit", "sleeve", "lever"].forEach((id) => { state.challenges[id] = { best: 99, done: true }; })');
   assert.equal(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")'), false, 'locked until the challenge is beaten');
   assert.ok(g('startChallenge("grind")')); assert.ok(g('inC("tight") && inC("snail") && !inC("bare")'), 'combined rules apply');
   g('state.drawsRun = 150; trackChallenge(); quitChallenge();');
@@ -262,7 +272,7 @@ t('test pass fixes (Dec 12)', () => {
   fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); addMeterRaw(cardNeed()*2)');
   assert.equal(g('state.rounds'), 1); assert.ok(g('state.hand.length') >= 1, 'drawing goes on in round 2');
   // starting a challenge pays frames like a cash-out
-  fresh(); g('state.stats.cashouts = 1; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
+  fresh(); g('state.stats.cashouts = 3; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
   assert.equal(g('state.frames'), 2);
   // free spins keep the multi-spin count; the income median ignores turbo
   fresh(); g('state.stats.cashouts = 1; state.speedLvl = 1; state.money = 1e9; for (let i = 0; i < 4; i++) buyReel(); state.freeSpins = 1; state.freeMult = 1;');

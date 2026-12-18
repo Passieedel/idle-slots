@@ -1,4 +1,4 @@
-// Native app glue for the iOS and Android builds (Capacitor).
+// Native app glue for the Android build (Capacitor).
 // In a normal browser this file only loads the game scripts; nothing else changes.
 // Loaded after config.js and fx.js; it loads ads.js, core.js, story.js and ui.js itself,
 // because the app first restores the save backup (that step is async).
