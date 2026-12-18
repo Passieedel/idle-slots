@@ -240,11 +240,65 @@ function checkAchievements() {
       got.push(a);
     }
   }
-  if (got.length) hook('achievement', got);
+  if (got.length) { achPerkDirty(); hook('achievement', got); }
   return got;
 }
-// Achievement rows: every 10 achievements earned within one category add +1% income, kept forever
+// ---------------------------------------------------------------------------
+// Achievement bonuses (Pascal, Dec 18: achievements must feel rewarding). Every achievement gives a small
+// permanent bonus of one kind; bonuses of the same kind ADD up (+1% and +2% income = +3%), and the total per
+// kind is one factor in the game. Challenges are the opposite: their bonuses multiply (see chBonus in core.js).
+// The kind comes from the category (taking turns when a category has two), the size from how far up its
+// family the achievement is (Spinner 1, 2, 3 ...). An achievement may also name its own: perk: ['card', 0.02].
+// Every 10 achievements in one category add +1% income on top (the old achievement rows).
+// ---------------------------------------------------------------------------
+const ACH_PERKS = {
+  income:  { per: 0.01,   text: (v) => `+${pctA(v)} income` },
+  first:   { per: 0.03,   text: (v) => `+${pctA(v)} income from payline 1` },
+  chips:   { per: 0.008,  text: (v) => `+${pctA(v)} chips on cash-out` },
+  card:    { per: 0.008,  text: (v) => `card meter +${pctA(v)}` },
+  luck:    { per: 0.15,   text: (v) => `+${+v.toFixed(2)} luck` },
+  wheel:   { per: 0.025,  text: (v) => `wheel prizes +${pctA(v)}` },
+  offline: { per: 0.02,   text: (v) => `offline earnings +${pctA(v)}` },
+  speed:   { per: 0.003,  text: (v) => `spins ${pctA(v)} faster` },
+  start:   { per: 0.0004, text: (v) => `start each run with ${pctA(v)} of the last run's coins` },
+};
+const pctA = (v) => { const p = v * 100; return (p >= 10 ? Math.round(p) : p >= 1 ? +p.toFixed(1) : +p.toFixed(2)) + '%'; };
+const ACH_CAT_PERKS = {
+  goal: ['income', 'chips'], machine: ['speed', 'first'], combos: ['luck', 'first'], coins: ['income', 'start'], reels: ['first', 'income'],
+  cards: ['card', 'luck'], deck: ['card', 'chips'], wheel: ['wheel', 'card'], prestige: ['chips', 'start'], challenge: ['chips', 'card'],
+  mastery: ['income', 'luck'], story: ['start', 'offline'], loyal: ['offline', 'wheel'], daily: ['offline', 'income'], secret: ['income', 'luck'],
+};
 const ACH_ROW = { size: 10, bonus: 0.01 };
+(function assignPerks() {
+  const fam = {}, turn = {};
+  for (const a of ACHIEVEMENTS) {
+    const f = a.id.replace(/\d+$/, '');
+    const rank = fam[f] = fam[f] === undefined ? 0 : fam[f] + 1;
+    if (a.perk) continue;
+    const kinds = ACH_CAT_PERKS[a.cat] || ['income'];
+    // a family keeps one kind; families and one-offs take turns
+    let kind;
+    if (rank > 0) kind = ACHIEVEMENTS.find((x) => x.id.replace(/\d+$/, '') === f && x.perk).perk[0];
+    else { turn[a.cat] = (turn[a.cat] || 0) + 1; kind = kinds[(turn[a.cat] - 1) % kinds.length]; }
+    const size = (1 + 0.5 * Math.min(rank, 4)) * (a.secret ? 2 : 1) * (a.cat === 'goal' ? 5 : 1) * (a.extra ? 0.5 : 1);
+    a.perk = [kind, ACH_PERKS[kind].per * size];
+  }
+})();
 const achRows = (cat) => Math.floor(ACHIEVEMENTS.filter((a) => a.cat === cat && state.ach[a.id]).length / ACH_ROW.size);
 const achRowTotal = () => ACH_CATS.filter((c) => c.id !== 'goal').reduce((n, c) => n + achRows(c.id), 0);
+// Totals per kind, cached until the next achievement (or another save is loaded)
+let achPerkVer = 0, achPerkCache = { s: null, ver: -1, v: {} };
+function achPerk(kind) {
+  if (achPerkCache.s !== state || achPerkCache.ver !== achPerkVer) {
+    const v = {};
+    for (const a of ACHIEVEMENTS) if (state.ach[a.id] && a.perk) v[a.perk[0]] = (v[a.perk[0]] || 0) + a.perk[1];
+    v.income = (v.income || 0) + ACH_ROW.bonus * achRowTotal();
+    achPerkCache = { s: state, ver: achPerkVer, v };
+  }
+  return achPerkCache.v[kind] || 0;
+}
+const achPerkDirty = () => { achPerkVer++; };
+const achPerkText = (a) => (a.perk ? ACH_PERKS[a.perk[0]].text(a.perk[1]) : '');
+// The bonuses this save has, one line per kind (for the Achievements screen)
+const achPerkLines = () => Object.keys(ACH_PERKS).filter((k) => achPerk(k) > 0).map((k) => ACH_PERKS[k].text(achPerk(k)));
 const achCount = () => ACHIEVEMENTS.filter((a) => state.ach[a.id]).length;

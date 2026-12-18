@@ -76,15 +76,15 @@ const CONFIG = {
   chipPower: 4.5,
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
   // Smelt (prestige 2) for gold and a forged gem
-  smeltMinChips: 10000,
-  smeltGrowth: 5, // each smelt needs 5× the chips of the one before (was 4× until the open deck of Dec 17 made cards stronger)
+  smeltMinChips: 3e5, // Dec 18 (Pascal: 10K felt far too close): first smelt around day 2 for an active player, day 6-7 for a casual one
+  smeltGrowth: 10, // each smelt needs 10× the chips of the one before (5× until Dec 18)
   goldFor: (chips) => Math.floor(2.5 * Math.pow(chips / 500, 0.285)), // 10K chips = 5 gold, 1M = 21, 30M = 57
 
   // Cards
   cardNeed: (drawn) => 4 * Math.pow(1.05, drawn),
   albumBonus: 0.005,
   runLog: 10, // cash-outs kept in the run history
-  regularsBonus: 0.01, // permanent chips on cash-out per daily bonus ever collected
+  dailyGrow: 0.1, // every daily bonus ever claimed makes the daily bonus 0.1× bigger (Pascal, Dec 18: replaces the +1% chips per bonus)
   roundBonus: 0.25,
 
   // Prize wheel
@@ -102,8 +102,24 @@ const CONFIG = {
   adBoost: { mult: 2, secs: 3600, maxSecs: 4 * 3600, perDay: 8 },
   // Welcome back: an optional ad doubles what the machine earned while you were away
   offlineAd: { mult: 2, minSecs: 300, perDay: 5 },
+  // Cash-out: an optional ad for +50% chips on that cash-out
+  cashoutAd: { mult: 1.5, perDay: 6 },
+  // Card choice: an optional ad for one extra draw while a card offer is open
+  cardAd: { perDay: 8 },
   // Public web address of privacy.html (the stores require one). Shown in Settings when set.
   privacyUrl: 'https://passieedel.github.io/idle-slots/privacy.html',
+};
+
+// When the tabs and systems open (Dec 18: one at a time over the first hours, not all in the first minutes).
+// Smelt counts for the late systems live with those systems (ROOST.open, MASTERY.open, PATHS[i].open, bankOpen).
+const GATES = {
+  achSpins: 150,       // Achievements tab after this many spins (or the first cash-out)
+  shopCashouts: 1,     // Crown shop
+  rewardsCashouts: 1,  // Daily bonus and events
+  wheelCashouts: 2,    // Prize wheel
+  gemsCashouts: 8,     // Gem forge before the first smelt, once you also have shards for a cut
+  smelterRung: 3,      // Smelter tab after the Goldsmith rung ...
+  smelterShare: 0.1,   // ... or 10% of the way to the first smelt
 };
 
 // Crown shop: convenience and looks. Nothing here is needed to progress.
@@ -253,15 +269,15 @@ const TRAITS = {
 
 // Challenges: a run with a handicap. Score = card draws in that run.
 const CHALLENGES = [
-  { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 1 }, goal: 15, reward: 'All combo multipliers ×1.5 forever' },
-  { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { cashouts: 2 }, goal: 50, reward: 'All wheel prizes ×2 forever' },
-  { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { cashouts: 3 }, goal: 18, reward: 'Payline 1 earns ×10 forever' },
-  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 5 }, goal: 30, reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
-  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 8 }, goal: 60, reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
-  { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { cashouts: 12 }, goal: 90, reward: 'Lever pulls earn ×3 forever' },
+  { id: 'bare',    name: 'Bare Cabinet',       rule: 'Combos pay nothing extra',                          unlock: { cashouts: 3 }, goal: 15, reward: 'All combo multipliers ×1.5 forever' },
+  { id: 'closed',  name: 'Closed Wheel',       rule: 'The prize wheel is locked',                         unlock: { cashouts: 5 }, goal: 50, reward: 'All wheel prizes ×2 forever' },
+  { id: 'bandit',  name: 'One-Armed Bandit',   rule: 'You only get one payline',                          unlock: { cashouts: 8 }, goal: 18, reward: 'Payline 1 earns ×10 forever' },
+  { id: 'sleeve',  name: 'Nothing Up the Sleeve', rule: 'Cards do nothing: no suit bonuses, no poker hand', unlock: { cashouts: 12 }, goal: 30, reward: 'Every run starts with 5 random cards, and the Sweeper burns jinx cards for you' },
+  { id: 'tight',   name: 'Tight Bankroll',     rule: 'Everything on the machine costs ×10',               unlock: { cashouts: 18 }, goal: 60, reward: 'Levels cost 20% less forever, and the Night Manager can cash out for you' },
+  { id: 'lever',   name: 'Hands On',           rule: 'No autospin: pull the lever yourself',              unlock: { cashouts: 25 }, goal: 90, reward: 'Lever pulls earn ×3 forever' },
   { id: 'house',   name: 'The House Wins',     rule: 'All income ×0.01',                                  unlock: { smelts: 1 }, goal: 30, reward: 'Every cash-out gives 1 gem shard' },
   { id: 'jinx',    name: 'Bad Luck Night',     rule: 'Rare symbols land far less often',                  unlock: { smelts: 2 }, goal: 120, reward: '+10 luck on all paylines' },
-  { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { cashouts: 20 }, goal: 120, reward: 'The machine spins 15% faster forever' },
+  { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { cashouts: 35 }, goal: 120, reward: 'The machine spins 15% faster forever' },
   { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3 }, goal: 100, reward: 'All gem effects ×1.5 forever' },
   // Late-game challenges
   { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, goal: 110, reward: 'Card meter +25% forever' },
@@ -275,7 +291,9 @@ const CHALLENGES = [
   { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3 }, goal: 150, reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
   { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5 }, goal: 70, reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
-const CHALLENGE_BONUS_PER_DRAW = 0.01;
+// Challenge bonus (chips on cash-out). The bonuses of all challenges MULTIPLY (Pascal, Dec 18).
+// One challenge: 1 + score × min(cap, best ÷ goal) + daily × Daily Challenges won on it. At the goal ×1.12, at 2× the goal ×1.24.
+const CH_BONUS = { score: 0.12, cap: 2, daily: 0.02, dailyGoal: 1.25, dailyCrowns: 10 };
 
 // Trophies: milestones in tiers; every tier gives a small permanent boost
 const TROPHY_BOOSTS = {
@@ -377,15 +395,19 @@ const FOUNDRY = [
   { n: 20, name: 'Old Habits',      desc: 'Every other chip upgrade keeps half its levels',                half: true },
 ];
 
-// Daily bonus: a 7-day streak that resets when you skip a day
+// Daily bonus: a 7-day streak that resets when you skip a day. Free to claim; an optional ad doubles it.
+// Every bonus ever claimed makes the next ones bigger: ×1.0 at the start, +0.1 per claim (dailyMult in core.js).
+// give(m) / text(m) take that multiplier. Turbo time is capped so a long-time regular doesn't get a day of turbo.
+const dN = (base, m) => Math.max(1, Math.round(base * m));
+const dTurbo = (m) => Math.min(120, Math.round(15 * m));
 const DAILY = [
-  { icon: '🎡', text: '3 wheel spins',                 give: () => { state.wheelSpins = Math.min(wheelCap() + 3, state.wheelSpins + 3); } },
-  { icon: '💠', text: '2 gem shards',                  give: () => { state.shards += 2; } },
-  { icon: '🎟️', text: '25 wheel tokens',               give: () => { state.tokens += 25; } },
-  { icon: '⚡', text: '15 minutes of turbo',           give: () => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + 15 * 60 * 1000; } },
-  { icon: '🟡', text: '+25% chips on your next cash-out', give: () => { state.chipBonus += 0.25; } },
-  { icon: '💠', text: '5 gem shards',                  give: () => { state.shards += 5; } },
-  { icon: '🎰', text: '10 free spins (×5), 1 gold and 10 crowns', give: () => { state.freeSpins += 10; state.freeMult = Math.max(state.freeMult, 5); state.gold += 1; state.crowns += 10; scheduleSpin(); } },
+  { icon: '🎡', text: (m) => `${dN(3, m)} wheel spins`,             give: (m) => { state.wheelSpins = Math.min(wheelCap() + dN(3, m), state.wheelSpins + dN(3, m)); } },
+  { icon: '💠', text: (m) => `${dN(2, m)} gem shards`,              give: (m) => { state.shards += dN(2, m); } },
+  { icon: '🎟️', text: (m) => `${dN(25, m)} wheel tokens`,           give: (m) => { state.tokens += dN(25, m); } },
+  { icon: '⚡', text: (m) => `${dTurbo(m)} minutes of turbo`,        give: (m) => { state.turboUntil = Math.max(Date.now(), state.turboUntil) + dTurbo(m) * 60 * 1000; } },
+  { icon: '🟡', text: (m) => `+${Math.round(25 * m)}% chips on your next cash-out`, give: (m) => { state.chipBonus += 0.25 * m; } },
+  { icon: '💠', text: (m) => `${dN(5, m)} gem shards`,              give: (m) => { state.shards += dN(5, m); } },
+  { icon: '🎰', text: (m) => `${dN(10, m)} free spins (×5), ${dN(1, m)} gold and ${dN(10, m)} crowns`, give: (m) => { state.freeSpins += dN(10, m); state.freeMult = Math.max(state.freeMult, 5); state.gold += dN(1, m); state.crowns += dN(10, m); scheduleSpin(); } },
 ];
 
 // Daily events: one per day by date, plus one on weekends

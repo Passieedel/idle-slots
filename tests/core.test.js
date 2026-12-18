@@ -62,7 +62,7 @@ t('ladder and shop', () => {
   assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "house")'));
 });
 t('smelt and gems', () => {
-  g('state.chipsThisSmelt = 1e5'); assert.ok(g('canSmelt()'));
+  g('state.chipsThisSmelt = CONFIG.smeltMinChips'); assert.ok(g('canSmelt()'));
   const r = g('smelt()'); assert.ok(r.gold > 0 && r.gem);
   assert.equal(g('state.chips'), 0); assert.equal(g('state.ladder'), 1, 'the ladder stays through a smelt');
   g('state.shards = 100; state.gems = []; for (let i=0;i<3;i++) cutGem("ruby")');
@@ -256,13 +256,13 @@ t('test pass fixes (Dec 12)', () => {
   fresh(); g('state.crowns = 100; useCrownItem("turbo"); grantPrize("turbo", 1)');
   assert.ok(g('state.turboUntil - Date.now()') > 29 * 60e3, 'crown turbo kept');
   // beaten challenges survive a smelt, best scores reset
-  fresh(); g('state.challenges = { tight: { best: 15, done: true }, bare: { best: 9, done: false } }; state.chipsThisSmelt = 1e5; smelt()');
+  fresh(); g('state.challenges = { tight: { best: 15, done: true }, bare: { best: 9, done: false } }; state.chipsThisSmelt = CONFIG.smeltMinChips; smelt()');
   assert.ok(g('hasC("tight")')); assert.equal(g('state.challenges.tight.best'), 0); assert.equal(g('state.challenges.bare'), undefined);
   // taking the last undrawn casino card out of the deck still ends the round
   fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); addMeterRaw(cardNeed()*2)');
   assert.equal(g('state.rounds'), 1); assert.ok(g('state.hand.length') >= 1, 'drawing goes on in round 2');
   // starting a challenge pays frames like a cash-out
-  fresh(); g('state.stats.cashouts = 1; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
+  fresh(); g('state.stats.cashouts = 3; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
   assert.equal(g('state.frames'), 2);
   // free spins keep the multi-spin count; the income median ignores turbo
   fresh(); g('state.stats.cashouts = 1; state.speedLvl = 1; state.money = 1e9; for (let i = 0; i < 4; i++) buyReel(); state.freeSpins = 1; state.freeMult = 1;');
@@ -294,12 +294,12 @@ t('regulars', () => {
   g('state.earned = 1e12');
   const before = g('chipsOnCashout()'); assert.ok(before > 100, 'chips ' + before);
   g('state.daily.last = ""; claimDaily()'); assert.equal(g('dailyTotal()'), 1);
-  g('state.daily.total = 50'); assert.ok(Math.abs(g('chipsOnCashout()') / before - 1.5) < 0.02, 'every daily bonus adds 1% chips');
+  g('state.daily.total = 50'); assert.equal(g('chipsOnCashout()'), before, 'daily bonuses no longer add chips (Dec 18)');
+  assert.ok(Math.abs(g('dailyMult()') - 6) < 1e-9, '×1.0 +0.1 per daily bonus claimed');
   g('state.daily.total = 6'); assert.ok(!g('specUnlocked(specById("coffee"))'));
   g('state.daily.total = 7; checkAchievements(); syncDeck()');
   assert.ok(g('!!state.ach.dtot3 && specUnlocked(specById("coffee")) && state.deckSeen.includes("coffee")'), '7 bonuses: achievement + Morning Coffee');
   assert.ok(g('achRewardText(ACHIEVEMENTS.find((a) => a.id === "dtot3").reward)').includes('Morning Coffee'));
-  assert.equal(g('ACHIEVEMENTS.filter((a) => a.cat === "daily").filter((a) => a.reward && !a.reward.card).length'), 0, 'regulars give only vanity and cards');
   assert.equal(g('ACHIEVEMENTS.find((a) => a.id === "dtot1").desc'), 'Collect your first daily bonus');
   // a save from before the total counted its streak
   const old = g('(() => { const s = newState(); s.daily = { last: "2026-12-16", streak: 5 }; return JSON.stringify(s); })()');
@@ -357,7 +357,9 @@ t('achievement rows', () => {
   g('ACHIEVEMENTS.filter((a) => a.cat === "machine").slice(0, 10).forEach((a) => { state.ach[a.id] = 1; })');
   g('ACHIEVEMENTS.filter((a) => a.cat === "coins").slice(0, 9).forEach((a) => { state.ach[a.id] = 1; })');
   assert.equal(g('achRowTotal()'), 1, '10 in one category = 1 row; 9 is not');
-  assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievement rows" && Math.abs(v - 1.01) < 1e-9)'));
+  g('achPerkDirty()');
+  const own = g('ACHIEVEMENTS.filter((a) => state.ach[a.id] && a.perk[0] === "income").reduce((x, a) => x + a.perk[1], 0)');
+  assert.ok(Math.abs(g('achPerk("income")') - own - 0.01) < 1e-9, 'a row adds +1% income to the achievement bonus');
 });
 t('buy to next milestone', () => {
   g('state = newState(); state.money = 1e30; state.rows[0].reels[0] = 3');
@@ -428,5 +430,52 @@ t('crown shop: upgrades, symbol sets and theme packs', () => {
   const old = g('(() => { const o = JSON.parse(JSON.stringify(state)); delete o.symSets; delete o.symSet; return JSON.stringify(o); })()');
   assert.deepEqual(g(`load(${JSON.stringify(old)}).symSets`), ['fruit']);
   g('state.crowns = 0');
+});
+t('daily bonus: free, ad doubles, grows ×0.1 per claim (Dec 18)', () => {
+  g('state = newState(); state.daily.total = 10; state.daily.streak = 1; state.daily.last = dayKey(new Date(Date.now() - 864e5))');
+  assert.ok(Math.abs(g('dailyMult()') - 2) < 1e-9);
+  const sh = g('state.shards'); const r = g('claimDaily()');
+  assert.equal(r.day, 1); assert.equal(g('state.shards') - sh, 4, 'day 2: 2 shards ×2');
+  assert.ok(g('dailyDoubleReady()')); g('doubleDaily()'); assert.equal(g('state.shards') - sh, 8, 'the ad gives it again');
+  assert.ok(!g('dailyDoubleReady()') && g('doubleDaily()') === null, 'once a day');
+  assert.ok(Math.abs(g('dailyMult()') - 2.1) < 1e-9);
+  assert.ok(g('DAILY[3].text(50)').startsWith('120 '), 'turbo time is capped at 2 hours');
+});
+t('cash-out and card ads (Dec 18)', () => {
+  g('state = newState(); syncDeck(); state.stats.cashouts = 1');
+  for (let i = 0; i < 40 && g('totalLevels()') < g('CONFIG.cashoutMinLevels'); i++) g('state.money = 1e300; gildAll(); buyCheapest(5000);');
+  g('state.earned = 1e12'); const f = g('chipsOnCashout()'); const c0 = g('state.chips');
+  const res = g('cashOutWithAd()'); assert.ok(res.ad);
+  assert.ok(Math.abs(g('state.chips') - c0 - Math.floor(f * 1.5)) <= 1, '+50% chips'); assert.ok(!g('state.cashAd'));
+  assert.equal(g('adUses().cash'), 1);
+  g('state.offer = [0, 1]; state.pendingDraws = 0'); assert.ok(g('cardAdReady()')); assert.ok(g('adExtraDraw()'));
+  assert.equal(g('state.pendingDraws'), 1); g('adUses().card = CONFIG.cardAd.perDay'); assert.ok(!g('cardAdReady()'));
+});
+t('challenge bonuses multiply, daily challenge adds (Dec 18)', () => {
+  g('state = newState()');
+  assert.equal(g('challengeChipMult()'), 1);
+  g('state.challenges.bare = { best: 15, done: true }; state.challenges.closed = { best: 100, done: true }');
+  const a = 1 + 0.12, b = 1 + 0.12 * 2;
+  assert.ok(Math.abs(g('challengeChipMult()') - a * b) < 1e-9, 'product, capped at 2× the goal');
+  g('state.stats.cashouts = 99; state.stats.smelts = 99');
+  const dc = g('dailyChallenge()'); assert.ok(dc && dc.goal > dc.t.goal);
+  const before = g(`chBonus("${dc.t.id}")`);
+  g(`state.challenge = "${dc.t.id}"; state.challenges["${dc.t.id}"] = state.challenges["${dc.t.id}"] || { best: 0, done: false }; state.drawsRun = ${dc.goal}; trackChallenge()`);
+  assert.ok(g('dailyChallenge().done'));
+  assert.ok(g(`chBonus("${dc.t.id}")`) > before + 0.019, 'a daily win adds +0.02 for good');
+  g('smelt === smelt'); g(`state.chipsThisSmelt = 1e30; state.challenge = null`);
+  assert.equal(g(`state.chDaily["${dc.t.id}"]`), 1);
+});
+t('achievement bonuses add up (Dec 18)', () => {
+  g('state = newState()');
+  assert.equal(g('achPerk("income")'), 0);
+  assert.ok(g('ACHIEVEMENTS.every((a) => a.perk && ACH_PERKS[a.perk[0]] && a.perk[1] > 0)'), 'every achievement has a bonus');
+  const inc = g('ACHIEVEMENTS.filter((a) => a.perk[0] === "income").slice(0, 3)');
+  g(`${JSON.stringify(inc.map((a) => a.id))}.forEach((id) => { state.ach[id] = 1; }); achPerkDirty()`);
+  const sum = inc.reduce((x, a) => x + a.perk[1], 0);
+  assert.ok(Math.abs(g('achPerk("income")') - sum) < 1e-12, 'additive');
+  assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievements" && Math.abs(v - (1 + ' + sum + ')) < 1e-9)'));
+  g('for (const a of ACHIEVEMENTS) state.ach[a.id] = 1; achPerkDirty()');
+  assert.ok(g('achPerk("income")') < 2.5 && g('achPerk("chips")') < 1, 'not too strong with everything');
 });
 console.log(n, 'checks passed');
