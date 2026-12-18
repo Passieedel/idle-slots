@@ -64,6 +64,17 @@ function spendShop(items, key, cur) {
     g(`buyShop('${key}', ${items}, '${cur}', '${opts[0][0]}')`);
   }
 }
+// Bank Notes: the skill tree (cheapest open star first, the centre when it opens), or the old Bank shop
+function spendNotes() {
+  if (g('typeof buyNode === "function"')) {
+    for (;;) {
+      const id = g('(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= n.cost); o.sort((a, b) => a.cost - b.cost); return o.length ? o[0].id : ""; })()');
+      if (!id) break;
+      g(`buyNode('${id}')`); mark();
+      if (S().won) first('won', 'WON: the centre node is bought');
+    }
+  } else if (g('typeof BANK_SHOP !== "undefined"')) spendShop('BANK_SHOP', 'bank', 'notes');
+}
 function spendCrowns() {
   // Crown upgrades first (kept forever), cheapest first
   spendShop('CROWN_UPGRADES', 'crownUps', 'crowns');
@@ -78,7 +89,7 @@ function housekeeping() {
   pickPaths();
   g('syncDeck(); cutWhere((c) => cardRank(c) <= 5)');
   if (S().gold > 0) spendShop('VAULT_SHOP', 'vault', 'gold');
-  if (S().notes > 0) spendShop('BANK_SHOP', 'bank', 'notes');
+  if (S().notes > 0) spendNotes();
   spendCrowns();
   const got = g('checkAchievements().length'); if (got) mark();
 }
@@ -127,7 +138,7 @@ function second() {
   if (activeSec % 60 === 30) housekeeping();
   if (g('typeof canBreak === "function" && canBreak()') && activeSec % 60 === 45) {
     const r = g('breakBank()'); ev(`BREAK ${S().stats.breaks}: +${r && r.notes} notes`); mark(); first('break' + S().stats.breaks);
-    spendShop('BANK_SHOP', 'bank', 'notes'); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
+    spendNotes(); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
     return;
   }
   // Challenge runs: play to the goal (or the Daily Challenge goal), give up after 25 minutes
@@ -188,7 +199,7 @@ for (let d = 0; d < days; d++) {
     const st = S();
     snapshots[d + 1] = { smelts: st.stats.smelts, breaks: st.stats.breaks || 0, ladder: st.ladder, stakes: st.stakes || 0, cashouts: st.stats.cashouts,
       ach: g('achCount()'), chDone: g('Object.values(state.challenges).filter((t) => t.done).length'), cards: g('SPECIALS.filter(specUnlocked).length'),
-      gold: Math.round(st.gold), notes: st.notes || 0, perm: g('typeof skillOwned === "function" ? skillOwned() : null'), won: !!(st.won || (st.stats && st.stats.won)) };
+      gold: Math.round(st.gold), notes: st.notes || 0, tree: g('typeof treeCount === "function" ? treeCount() : null'), won: !!(st.won || (st.stats && st.stats.won)) };
   }
 }
 
