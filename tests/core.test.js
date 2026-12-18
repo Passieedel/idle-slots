@@ -393,7 +393,7 @@ t('challenges are scored in decks, goals by level (Dec 18)', () => {
   g('state = newState(); syncDeck(); state.stats.gilds = 5');
   assert.ok(g('CHALLENGES.every((t) => CH_LEVELS[t.level] && t.goal === CH_LEVELS[t.level].decks)'));
   assert.ok(g('CHALLENGES.find((t) => t.id === "bandit").goal') >= 3, 'One-Armed Bandit asks several decks');
-  assert.ok(g('CHALLENGES.filter((t) => t.hard).every((t) => t.goal >= 8)'), 'hard challenges ask the most');
+  assert.ok(g('CHALLENGES.filter((t) => t.hard).every((t) => t.goal >= 5)'), 'hard challenges ask many decks');
   g('startChallenge("bandit")');
   g('state.drawsRun = 500; trackChallenge()'); assert.equal(g('state.challenges.bandit.done'), false, 'draws alone no longer count');
   const n = g('deckIds().length');

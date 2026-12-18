@@ -290,7 +290,7 @@ const CHALLENGES = [
   { id: 'heavy',   name: 'Heavy Reels',        rule: 'Level prices climb much faster',                    unlock: { spins: 115000 }, level: 'expert', reward: 'Level prices climb slower forever' },
   { id: 'rush',    name: 'Rush Hour',          rule: 'Income ×3, but the card meter fills 4× slower',     unlock: { smelts: 10 }, level: 'hard', reward: 'All income ×1.5 forever' },
   // Hard challenges: two or three handicaps at once. Beating one opens a new chip upgrade, kept forever (also through smelts).
-  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2, beaten: 3 }, level: 'expert', reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
+  { id: 'cold',    name: 'Cold Table',         rule: 'The wheel is locked and the card meter fills 3× slower', rules: ['closed', 'fog'], hard: true, unlock: { smelts: 2, beaten: 3 }, level: 'hard', reward: 'Opens the chip upgrade Hot Streak', perk: 'hot' },
   { id: 'grind',   name: 'The Grind',          rule: 'Everything costs ×10 and the machine spins 4× slower', rules: ['tight', 'snail'], hard: true, unlock: { smelts: 3, beaten: 5 }, level: 'brutal', reward: 'Opens the chip upgrade VIP Table', perk: 'vip' },
   { id: 'blind',   name: 'Blind Dealer',       rule: 'One payline, combos pay nothing extra, cards do nothing', rules: ['bandit', 'bare', 'sleeve'], hard: true, unlock: { smelts: 5, beaten: 8 }, level: 'brutal', reward: "Opens the chip upgrade Croupier's Cut", perk: 'cut' },
 ];
