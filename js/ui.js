@@ -853,12 +853,19 @@ hooks.won = () => setTimeout(showWon, 600);
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
-  if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
+  if (list.length > 3) {
+    // a batch (often right after an update adds new achievements) still says what it paid
+    const sum = {};
+    for (const a of list) for (const k of Object.keys(a.reward || {})) if (typeof a.reward[k] === 'number') sum[k] = (sum[k] || 0) + a.reward[k];
+    const paid = achRewardText(sum);
+    toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}! See More > Achievements.`, '🏅');
+    return;
+  }
   for (const a of list) toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
 };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
 hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
-hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good, +${CH_BONUS.dailyCrowns} crowns.`, '🏆'); };
+hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good.`, '🏆'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -1065,7 +1072,7 @@ function renderChallenges() {
   const dc = dailyChallenge();
   if (dc) {
     html += `<div class="callout daily-ch"><b>Daily Challenge: ${esc(dc.t.name)}</b> · reach ${dc.goal} draws today${dc.done ? ' ✓ done, a new one tomorrow' : ''}.
-      Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×), and pays ${CH_BONUS.dailyCrowns} crowns.
+      Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×).
       ${!dc.done && !state.challenge ? `<button class="btn small" data-start="${dc.t.id}">Play it</button>` : ''}</div>`;
   }
   if (state.challenge) {

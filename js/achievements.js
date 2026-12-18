@@ -1,7 +1,7 @@
 'use strict';
 // ===========================================================================
 // Achievements: a long list of one-time feats, apart from the trophies (which give boosts).
-// Some pay a small reward (crowns, gem shards, wheel spins, tokens or gold); many are just for show.
+// Some pay a small reward (gem shards, wheel spins, tokens or gold); many are just for show.
 // Counters and flags they read live in state.feats (see feat/flag/spinFeats in core.js).
 // ===========================================================================
 const ACH_CATS = [
@@ -38,11 +38,11 @@ const fmtGoal = (n) => (typeof fmt === 'function' ? fmt(n) : String(n));
 // --- Machine ---------------------------------------------------------------
 achFamily('machine', 'spin', ['First Spin', 'Warming Up', 'Regular Customer', 'Creature of Habit', 'Spin Doctor', 'Ten Thousand Turns', 'Reel Tired', 'Six Digits', 'Half a Million', 'The Millionth Spin', 'Perpetual Motion'],
   [1, 100, 500, 1000, 5000, 1e4, 5e4, 1e5, 5e5, 1e6, 5e6], () => state.stats.spins, 'spins',
-  [null, null, { crowns: 5 }, null, { spins: 3 }, { crowns: 10 }, null, { shards: 3 }, null, { crowns: 25 }, { gold: 5 }]);
+  [null, null, null, null, { spins: 3 }, null, null, { shards: 3 }, null, null, { gold: 5 }]);
 achFamily('machine', 'pull', ['Hands On', 'Lever Arm', 'Tennis Elbow', 'Iron Grip'], [10, 100, 500, 2000], achFv('pulls'), 'spins by hand',
-  [null, null, { crowns: 5 }, { crowns: 10 }]);
-achFamily('machine', 'free', ['On the House', 'Free Lunch', 'Bonus Round Regular'], [1, 25, 250], () => state.stats.freeRounds || 0, 'free-spin rounds', [null, { spins: 3 }, { crowns: 10 }]);
-achAdd('machine', 'scat5', 'Ticket Storm', 'Five scatters in one spin', { test: achFlag('scat5'), reward: { crowns: 10 } });
+  [null, null, null, null]);
+achFamily('machine', 'free', ['On the House', 'Free Lunch', 'Bonus Round Regular'], [1, 25, 250], () => state.stats.freeRounds || 0, 'free-spin rounds', [null, { spins: 3 }, null]);
+achAdd('machine', 'scat5', 'Ticket Storm', 'Five scatters in one spin', { test: achFlag('scat5'), reward: null });
 achAdd('machine', 'skin', 'New Paint', 'Give the machine a new colour', { test: () => state.skins.length > 1 });
 achAdd('machine', 'skins', 'Full Wardrobe', 'Buy every machine colour', { test: () => SKINS.every((k) => k.earned || state.skins.includes(k.id)) });
 achAdd('machine', 'symset', 'Fresh Prints', 'Put new symbols on the reels', { test: () => (state.symSets || []).length > 1 });
@@ -53,112 +53,112 @@ achAdd('machine', 'mech', 'Hired Help', 'Hire the Mechanic', { test: () => state
 // --- Combos ----------------------------------------------------------------
 [['pair', 'Seeing Double'], ['twopair', 'Two by Two'], ['three', 'Third Time Lucky'], ['straight4', 'Small Steps'], ['straight5', 'The Long Road'],
   ['full', 'Full House'], ['four', 'Four on the Floor'], ['jackpot', 'Ding Ding Ding'], ['mega', 'Seven Heaven']].forEach(([k, name], i) =>
-  achAdd('combos', 'c_' + k, name, `Hit a ${CONFIG.combos[k].name.toLowerCase()}`, { test: achFlag('c_' + k), reward: i >= 7 ? { crowns: i === 8 ? 25 : 10 } : i >= 5 ? { shards: 1 } : null }));
+  achAdd('combos', 'c_' + k, name, `Hit a ${CONFIG.combos[k].name.toLowerCase()}`, { test: achFlag('c_' + k), reward: i >= 5 ? { shards: 1 } : null }));
 achFamily('combos', 'jack', ['Lucky Streak', 'Hot Machine', 'Jackpot Junkie', 'The House Weeps', 'Rigged? Never'], [5, 25, 100, 500, 2500], () => state.stats.jackpots, 'jackpots',
-  [null, { shards: 2 }, { crowns: 10 }, { shards: 5 }, { gold: 5 }]);
-achAdd('combos', 'jj', 'Double Trouble', 'Two jackpots in a single spin', { test: achFlag('jj'), reward: { crowns: 15 } });
+  [null, { shards: 2 }, null, { shards: 5 }, { gold: 5 }]);
+achAdd('combos', 'jj', 'Double Trouble', 'Two jackpots in a single spin', { test: achFlag('jj'), reward: null });
 achAdd('combos', 'fullboard', 'Full Board', 'Every payline hits a combo in one spin (3+ paylines)', { test: achFlag('fullboard'), reward: { spins: 5 } });
 achAdd('combos', 'nearly', 'One Off', 'Four of a kind with the fifth reel just wrong', { test: achFlag('nearly') });
 
 // --- Coins -----------------------------------------------------------------
 achFamily('coins', 'money', ['Pocket Money', 'Rainy Day Fund', 'Millionaire Row', 'Billionaire Bay', 'Trillion Club', 'Quadrillionaire', 'Quintillions', 'Sextillions', 'Septillions', 'Octillions', 'Nonillions', 'Decillionaire'],
   [1e3, 1e5, 1e6, 1e9, 1e12, 1e15, 1e18, 1e21, 1e24, 1e27, 1e30, 1e33], () => state.stats.bestMoney || 0, 'coins at once',
-  [null, null, null, { spins: 2 }, { crowns: 5 }, null, { shards: 3 }, null, { crowns: 10 }, null, { gold: 3 }, { crowns: 25 }]);
+  [null, null, null, { spins: 2 }, null, null, { shards: 3 }, null, null, null, { gold: 3 }, null]);
 achFamily('coins', 'ips', ['Trickle', 'Steady Stream', 'Gushing', 'Firehose', 'Flood', 'Tidal Wave'], [100, 1e4, 1e6, 1e9, 1e12, 1e15], achFv('bestIps'), 'coins per second',
-  [null, null, { crowns: 5 }, null, { crowns: 10 }, { gold: 3 }]);
+  [null, null, null, null, null, { gold: 3 }]);
 achFamily('coins', 'bigspin', ['Nice Spin', 'Big Spin', 'Huge Spin', 'Absurd Spin', 'Unreasonable Spin'], [1e4, 1e7, 1e10, 1e15, 1e20], achFv('bestSpin'), 'coins from one spin',
-  [null, null, { spins: 3 }, { crowns: 10 }, { shards: 5 }]);
+  [null, null, { spins: 3 }, null, { shards: 5 }]);
 
 // --- Reels -----------------------------------------------------------------
 achFamily('reels', 'reel', ['Three Wide', 'Five Wide', 'Second Line', 'Ten Reels', 'Fifteen Reels', 'Twenty Reels', 'The Whole Cabinet'], [3, 5, 6, 10, 15, 20, 25], () => state.stats.bestReels || 0, 'reels on one machine',
-  [null, null, null, { spins: 3 }, null, { crowns: 10 }, { crowns: 25 }]);
+  [null, null, null, { spins: 3 }, null, null, null]);
 achFamily('reels', 'lvl', ['Getting Somewhere', 'Level Headed', 'Two Thousand', 'Five Thousand', 'Ten Thousand Levels'], [50, 500, 2000, 5000, 10000], () => state.stats.bestLevels || 0, 'levels in one run',
-  [null, null, { crowns: 5 }, { shards: 3 }, { crowns: 15 }]);
+  [null, null, null, { shards: 3 }, null]);
 achFamily('reels', 'gild', ['Gold Leaf', 'Gilded Age', 'Goldsmith\'s Apprentice', 'Midas Touch', 'Everything Gold', 'Gold Mine'], [1, 25, 100, 500, 2500, 10000], () => state.stats.gilds, 'reels gilded',
-  [null, null, { crowns: 5 }, null, { crowns: 10 }, { gold: 5 }]);
-achFamily('reels', 'gold1', ['Thrice Gilded', 'Five Coats', 'Ten Coats'], [3, 5, 10], () => Math.max(0, ...state.rows.flatMap((r) => r.gold)), 'gilds on one reel', [null, null, { crowns: 10 }]);
+  [null, null, null, null, null, { gold: 5 }]);
+achFamily('reels', 'gold1', ['Thrice Gilded', 'Five Coats', 'Ten Coats'], [3, 5, 10], () => Math.max(0, ...state.rows.flatMap((r) => r.gold)), 'gilds on one reel', [null, null, null]);
 
 // --- Cards -----------------------------------------------------------------
-achFamily('cards', 'draw', ['First Card', 'Card Counter', 'Dealer\'s Friend', 'Ten Thousand Cards'], [10, 100, 1000, 10000], () => state.stats.draws || 0, 'cards drawn', [null, null, { crowns: 5 }, { crowns: 15 }]);
-achFamily('cards', 'album', ['Scrapbook', 'Half a Deck', 'Thirty Cards', 'Forty Cards', 'The Full Album'], [10, 26, 30, 40, 52], () => state.album.length, 'cards in your album', [null, null, null, null, { crowns: 15 }]);
-HANDS.filter((h) => h.id !== 'high').forEach((h, i) => achAdd('cards', 'h_' + h.id, h.name === 'Pair' ? 'Pocket Pair' : h.name, `Hold a ${h.name.toLowerCase()} in your hand`, { test: achFlag('h_' + h.id), reward: h.id === 'royal' ? { crowns: 25 } : h.id === 'sflush' ? { crowns: 10 } : i >= 5 ? { shards: 2 } : null }));
-achFamily('cards', 'round', ['Around the Deck', 'Shuffle Master', 'Fifty Rounds'], [3, 10, 50], () => state.stats.rounds || 0, 'rounds through the deck', [null, null, { crowns: 10 }]);
-achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.filter((sp) => !(sp.unlock.daily > 100)).length], () => SPECIALS.filter(specUnlocked).length, 'casino cards unlocked', [null, null, { crowns: 10 }, { gold: 5 }]);
-achFamily('cards', 'jinx', ['Bad Luck Be Gone', 'Jinx Sweeper', 'Curse Breaker'], [3, 25, 100], () => state.stats.jinxBurned || 0, 'jinx cards burned', [null, null, { crowns: 10 }]);
+achFamily('cards', 'draw', ['First Card', 'Card Counter', 'Dealer\'s Friend', 'Ten Thousand Cards'], [10, 100, 1000, 10000], () => state.stats.draws || 0, 'cards drawn', [null, null, null, null]);
+achFamily('cards', 'album', ['Scrapbook', 'Half a Deck', 'Thirty Cards', 'Forty Cards', 'The Full Album'], [10, 26, 30, 40, 52], () => state.album.length, 'cards in your album', [null, null, null, null, null]);
+HANDS.filter((h) => h.id !== 'high').forEach((h, i) => achAdd('cards', 'h_' + h.id, h.name === 'Pair' ? 'Pocket Pair' : h.name, `Hold a ${h.name.toLowerCase()} in your hand`, { test: achFlag('h_' + h.id), reward: h.id === 'royal' ? null : h.id === 'sflush' ? null : i >= 5 ? { shards: 2 } : null }));
+achFamily('cards', 'round', ['Around the Deck', 'Shuffle Master', 'Fifty Rounds'], [3, 10, 50], () => state.stats.rounds || 0, 'rounds through the deck', [null, null, null]);
+achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.filter((sp) => !(sp.unlock.daily > 100)).length], () => SPECIALS.filter(specUnlocked).length, 'casino cards unlocked', [null, null, null, { gold: 5 }]);
+achFamily('cards', 'jinx', ['Bad Luck Be Gone', 'Jinx Sweeper', 'Curse Breaker'], [3, 25, 100], () => state.stats.jinxBurned || 0, 'jinx cards burned', [null, null, null]);
 ['Hearts', 'Diamonds', 'Clubs', 'Spades'].forEach((suit, s) =>
   achAdd('cards', 'suit' + s, `All the ${suit}`, `All 13 ${suit.toLowerCase()} in your album`, { val: () => state.album.filter((c) => cardSuit(c) === s).length, goal: 13 }));
 
 
 // --- Deck Building (Dec 17: a deck of at least 52 cards, no upper limit) ---
 achFamily('deck', 'big', ['Thick Deck', 'Brick of Cards', 'Card Tower', 'Deck of Doom', 'Bottomless Deck'], [60, 75, 100, 150, 250], achFv('bestDeck'), 'cards in your deck',
-  [null, { spins: 3 }, { crowns: 10 }, { shards: 5 }, { crowns: 25 }]);
-achFamily('deck', 'cut', ['Trim the Fat', 'Lean Deck', 'Bare Bones'], [4, 13, 26], achFv('mostCut'), 'number cards taken out of your deck', [null, null, { crowns: 5 }]);
-achAdd('deck', 'nonum', 'No Numbers', 'A deck without a single number card', { test: () => state.cut.length >= 52, reward: { crowns: 15 } });
-achFamily('deck', 'copy', ['Seeing Doubles', 'Full Set', 'Photocopier'], [2, 4, 8], achFv('maxCopies'), 'copies of one casino card in your deck', [null, { shards: 2 }, { crowns: 10 }]);
-achFamily('deck', 'risky', ['Walk on the Wild Side', 'Playing with Fire', 'Devil May Care'], [1, 3, 5], achFv('riskyHand'), 'mixed cards in your hand at once', [null, { spins: 3 }, { crowns: 10 }]);
-achFamily('deck', 'penny', ['Spare Change', 'Penny Jar'], [3, 6], achFv('pennies'), 'Lucky Pennies in your hand at once', [null, { crowns: 5 }]);
-achAdd('deck', 'cheat', 'Cheat Sheet', "Reach a challenge's goal with the card that helps it in your hand", { test: achFlag('cheat'), reward: { crowns: 10 } });
+  [null, { spins: 3 }, null, { shards: 5 }, null]);
+achFamily('deck', 'cut', ['Trim the Fat', 'Lean Deck', 'Bare Bones'], [4, 13, 26], achFv('mostCut'), 'number cards taken out of your deck', [null, null, null]);
+achAdd('deck', 'nonum', 'No Numbers', 'A deck without a single number card', { test: () => state.cut.length >= 52, reward: null });
+achFamily('deck', 'copy', ['Seeing Doubles', 'Full Set', 'Photocopier'], [2, 4, 8], achFv('maxCopies'), 'copies of one casino card in your deck', [null, { shards: 2 }, null]);
+achFamily('deck', 'risky', ['Walk on the Wild Side', 'Playing with Fire', 'Devil May Care'], [1, 3, 5], achFv('riskyHand'), 'mixed cards in your hand at once', [null, { spins: 3 }, null]);
+achFamily('deck', 'penny', ['Spare Change', 'Penny Jar'], [3, 6], achFv('pennies'), 'Lucky Pennies in your hand at once', [null, null]);
+achAdd('deck', 'cheat', 'Cheat Sheet', "Reach a challenge's goal with the card that helps it in your hand", { test: achFlag('cheat'), reward: null });
 achFamily('deck', 'helper', ['Study Guide', 'Tutor', 'Every Trick in the Book'], [3, 7, SPECIALS.filter((sp) => sp.helps).length], () => SPECIALS.filter((sp) => sp.helps && specUnlocked(sp)).length, 'challenge helper cards unlocked',
   [null, { shards: 3 }, { gold: 3 }]);
 achFamily('deck', 'mixed', ['Two-Faced', 'Mixed Bag', 'Every Shade of Grey'], [3, 10, SPECIALS.filter((sp) => sp.risky).length], () => SPECIALS.filter((sp) => sp.risky && specUnlocked(sp)).length, 'mixed cards unlocked',
-  [null, { crowns: 5 }, { gold: 3 }]);
-achFamily('deck', 'gwin', ['Beginner\'s Luck', 'Let It Ride'], [1, 10], achFv('gambleWin'), 'wins at Double or Nothing', [null, { crowns: 5 }]);
+  [null, null, { gold: 3 }]);
+achFamily('deck', 'gwin', ['Beginner\'s Luck', 'Let It Ride'], [1, 10], achFv('gambleWin'), 'wins at Double or Nothing', [null, null]);
 achAdd('deck', 'gloss', 'Easy Come, Easy Go', 'Lose at Double or Nothing', { test: () => (state.feats.gambleLoss || 0) > 0 });
 achFamily('deck', 'echo', ['Say That Again', 'Echo Chamber'], [1, 25], achFv('echoes'), 'casino cards repeated by Echo', [null, { spins: 5 }]);
-achFamily('deck', 'finale', ['Curtain Call', 'Standing Ovation'], [1, 20], achFv('finales'), 'rounds finished with Grand Finale in hand', [null, { crowns: 10 }]);
+achFamily('deck', 'finale', ['Curtain Call', 'Standing Ovation'], [1, 20], achFv('finales'), 'rounds finished with Grand Finale in hand', [null, null]);
 
 // --- Wheel -----------------------------------------------------------------
-achFamily('wheel', 'wspin', ['First Turn', 'Round and Round', 'Dizzy', 'Wheel Wizard'], [1, 50, 500, 5000], () => state.stats.wheelSpins || 0, 'wheel spins', [null, null, { crowns: 10 }, { gold: 3 }]);
+achFamily('wheel', 'wspin', ['First Turn', 'Round and Round', 'Dizzy', 'Wheel Wizard'], [1, 50, 500, 5000], () => state.stats.wheelSpins || 0, 'wheel spins', [null, null, null, { gold: 3 }]);
 PRIZES.forEach((p) => achAdd('wheel', 'w_' + p.id, `${p.name} Pocket`, `Land on a ${p.name.toLowerCase()} pocket`, { test: achFlag('w_' + p.id) }));
 achAdd('wheel', 'w_zero', 'Green Zero', 'Land on the 0 pocket', { test: achFlag('w_zero'), reward: { shards: 2 } });
-achAdd('wheel', 'wsame', 'Same Again', 'The wheel stops on the same number twice in a row', { test: achFlag('wsame'), reward: { crowns: 10 } });
+achAdd('wheel', 'wsame', 'Same Again', 'The wheel stops on the same number twice in a row', { test: achFlag('wsame'), reward: null });
 achFamily('wheel', 'tok', ['Token Jar', 'Token Vault'], [100, 1000], achFv('bestTokens'), 'tokens at once', [null, { spins: 5 }]);
 
 // --- Prestige --------------------------------------------------------------
 achFamily('prestige', 'cash', ['Paid Out', 'Repeat Customer', 'Cash Cow', 'Cash-Out King', 'A Thousand Exits'], [2, 10, 50, 250, 1000], () => state.stats.cashouts, 'cash-outs',
-  [null, { crowns: 5 }, { crowns: 10 }, { shards: 5 }, { gold: 10 }]);
+  [null, null, null, { shards: 5 }, { gold: 10 }]);
 achFamily('prestige', 'bigc', ['A Handful', 'Pocketful', 'Bucketful', 'Barrowful', 'Truckload', 'Warehouse', 'Fort Knox'], [10, 50, 500, 5000, 5e4, 5e5, 5e6], () => state.stats.bestChips || 0, 'chips in one cash-out',
-  [null, null, { crowns: 5 }, null, { crowns: 10 }, null, { gold: 5 }]);
-LADDER.forEach((r, i) => achAdd('prestige', 'rung' + i, `Rung ${i + 1}: ${r.name}`, `Unlock ${r.name} on the chip ladder`, { test: () => state.ladder > i, reward: i === LADDER.length - 1 ? { crowns: 15 } : null }));
-achFamily('prestige', 'stake', ['Raising the Stakes', 'High Roller Table', 'Back Room', 'No Limit'], [1, 5, 10, 25], () => state.stats.stakes || 0, 'rungs of High Stakes', [null, { crowns: 10 }, null, { gold: 10 }]);
+  [null, null, null, null, null, null, { gold: 5 }]);
+LADDER.forEach((r, i) => achAdd('prestige', 'rung' + i, `Rung ${i + 1}: ${r.name}`, `Unlock ${r.name} on the chip ladder`, { test: () => state.ladder > i, reward: i === LADDER.length - 1 ? null : null }));
+achFamily('prestige', 'stake', ['Raising the Stakes', 'High Roller Table', 'Back Room', 'No Limit'], [1, 5, 10, 25], () => state.stats.stakes || 0, 'rungs of High Stakes', [null, null, null, { gold: 10 }]);
 achFamily('prestige', 'smelt', ['Into the Fire', 'Second Melt', 'Foundry Regular', 'Fifteen Smelts', 'Furnace Heart'], [1, 2, 5, 15, 50], () => state.stats.smelts, 'smelts',
-  [{ shards: 3 }, null, { crowns: 10 }, null, { gold: 10 }]);
-FORGE.tiers.slice(1).forEach((t, i) => achAdd('prestige', 'gem' + i, `${t.name} Gem`, `Forge a ${t.name.toLowerCase()} gem`, { test: () => bestGemTier() >= i + 1, reward: i >= 2 ? { crowns: 10 } : null }));
-achFamily('prestige', 'brk', ['Broke the Bank', 'Serial Safecracker', 'The Bank Gave Up'], [1, 5, 25], () => state.stats.breaks || 0, 'times breaking the bank', [{ crowns: 25 }, null, { crowns: 50 }]);
-achFamily('prestige', 'tree', ['First Star', 'Stargazer', 'Constellation', 'Half the Sky', 'Night Chart', 'Every Star'], [1, 10, 25, 100, 150, 200], () => (typeof treeCount === 'function' ? treeCount() : 0), 'stars in the Bank Tree', [null, null, { crowns: 10 }, { crowns: 25 }, null, { crowns: 50 }]);
+  [{ shards: 3 }, null, null, null, { gold: 10 }]);
+FORGE.tiers.slice(1).forEach((t, i) => achAdd('prestige', 'gem' + i, `${t.name} Gem`, `Forge a ${t.name.toLowerCase()} gem`, { test: () => bestGemTier() >= i + 1, reward: i >= 2 ? null : null }));
+achFamily('prestige', 'brk', ['Broke the Bank', 'Serial Safecracker', 'The Bank Gave Up'], [1, 5, 25], () => state.stats.breaks || 0, 'times breaking the bank', [null, null, null]);
+achFamily('prestige', 'tree', ['First Star', 'Stargazer', 'Constellation', 'Half the Sky', 'Night Chart', 'Every Star'], [1, 10, 25, 100, 150, 200], () => (typeof treeCount === 'function' ? treeCount() : 0), 'stars in the Bank Tree', [null, null, null, null, null, null]);
 achAdd('prestige', 'keystone', 'Keystone', 'Buy a keystone at the end of a Bank Tree branch', { test: () => ['vK', 'pK', 'fK', 'lK'].some((id) => state.tree && state.tree[id]) });
-achAdd('prestige', 'won', 'Own the Bank', 'Buy the centre star of the Bank Tree and win the game', { test: () => !!state.won, reward: { crowns: 100 } });
+achAdd('prestige', 'won', 'Own the Bank', 'Buy the centre star of the Bank Tree and win the game', { test: () => !!state.won, reward: null });
 achFamily('prestige', 'roost', ['A Few Gulls', 'A Flock', 'The Sky Goes Dark'], [100, 1e6, 1e12], achFv('bestGulls'), 'gulls in the roost at once');
 achFamily('prestige', 'paths', ['Fork in the Road', 'Pathfinder'], [1, 4], () => (state.paths || []).length, 'Foundry Paths picked since a smelt');
-achFamily('prestige', 'goldh', ['Gold Nugget', 'Gold Bar', 'Gold Reserve'], [10, 100, 1000], achFv('bestGold'), 'gold at once', [null, null, { crowns: 15 }]);
-achAdd('prestige', 'chips10x', 'Tenfold', 'Cash out for 10× your best cash-out so far', { test: achFlag('chips10x'), reward: { crowns: 10 } });
+achFamily('prestige', 'goldh', ['Gold Nugget', 'Gold Bar', 'Gold Reserve'], [10, 100, 1000], achFv('bestGold'), 'gold at once', [null, null, null]);
+achAdd('prestige', 'chips10x', 'Tenfold', 'Cash out for 10× your best cash-out so far', { test: achFlag('chips10x'), reward: null });
 achAdd('prestige', 'chip1', 'Pocket Lint', 'Cash out for exactly 1 chip', { test: achFlag('chip1'), secret: true });
 achAdd('prestige', 'quick', 'In and Out', 'Cash out less than 3 minutes into a run', { test: achFlag('quick') });
 
 // --- Challenges ------------------------------------------------------------
 CHALLENGES.forEach((t) => achAdd('challenge', 'ch_' + t.id, t.name, `Beat the challenge ${t.name}`, { test: () => !!(state.challenges[t.id] && state.challenges[t.id].done), reward: t.hard ? { gold: 5 } : null }));
-achAdd('challenge', 'chall', 'Gauntlet Runner', 'Beat every challenge', { test: () => CHALLENGES.every((t) => state.challenges[t.id] && state.challenges[t.id].done), reward: { crowns: 25 } });
-achAdd('challenge', 'chtwice', 'Overachiever', 'Score twice the goal in a challenge', { test: () => CHALLENGES.some((t) => state.challenges[t.id] && state.challenges[t.id].best >= 2 * t.goal), reward: { crowns: 10 } });
+achAdd('challenge', 'chall', 'Gauntlet Runner', 'Beat every challenge', { test: () => CHALLENGES.every((t) => state.challenges[t.id] && state.challenges[t.id].done), reward: null });
+achAdd('challenge', 'chtwice', 'Overachiever', 'Score twice the goal in a challenge', { test: () => CHALLENGES.some((t) => state.challenges[t.id] && state.challenges[t.id].best >= 2 * t.goal), reward: null });
 achAdd('challenge', 'chcash', 'Handicap Payday', 'Cash out from inside a challenge', { test: achFlag('chcash') });
 
 // --- Mastery ---------------------------------------------------------------
 CONFIG.symbols.forEach((sym, i) => {
   achAdd('mastery', `m${i}a`, `${sym.name} Student`, `Mastery rank 1 for ${sym.name}`, { test: () => masteryLvl(i) >= 1 });
   achAdd('mastery', `m${i}b`, `${sym.name} Expert`, `Mastery rank 5 for ${sym.name}`, { test: () => masteryLvl(i) >= 5 });
-  achAdd('mastery', `m${i}c`, `${sym.name} Master`, `Mastery rank ${MASTERY.max} for ${sym.name}`, { test: () => masteryLvl(i) >= MASTERY.max, reward: { crowns: 5 } });
+  achAdd('mastery', `m${i}c`, `${sym.name} Master`, `Mastery rank ${MASTERY.max} for ${sym.name}`, { test: () => masteryLvl(i) >= MASTERY.max, reward: null });
 });
 
 // --- Story -----------------------------------------------------------------
-if (typeof STORY !== 'undefined') STORY.forEach((ch, i) => achAdd('story', 'st_' + ch.id, ch.title, i === STORY.length - 1 ? 'Read Wil\'s very last letter' : 'Read this chapter of the story', { test: () => (state.story || []).includes(ch.id), reward: i === STORY.length - 1 ? { crowns: 25 } : null }));
+if (typeof STORY !== 'undefined') STORY.forEach((ch, i) => achAdd('story', 'st_' + ch.id, ch.title, i === STORY.length - 1 ? 'Read Wil\'s very last letter' : 'Read this chapter of the story', { test: () => (state.story || []).includes(ch.id), reward: i === STORY.length - 1 ? null : null }));
 
 // --- Loyalty ---------------------------------------------------------------
 achFamily('loyal', 'streak', ['Back Again', 'A Full Week', 'Fortnight', 'Month of Luck', 'Two Months', 'Hundred-Day Habit'], [2, 7, 14, 30, 60, 100], () => state.stats.bestStreak || 0, 'days in a row',
-  [null, { crowns: 10 }, null, { crowns: 25 }, null, { gold: 10 }]);
-achFamily('loyal', 'days', ['A Week of Visits', 'Thirty Days', 'Hundred Days', 'A Year at the Gull'], [7, 30, 100, 365], achFv('days'), 'days played', [null, { crowns: 10 }, null, { crowns: 25 }]);
+  [null, null, null, null, null, { gold: 10 }]);
+achFamily('loyal', 'days', ['A Week of Visits', 'Thirty Days', 'Hundred Days', 'A Year at the Gull'], [7, 30, 100, 365], achFv('days'), 'days played', [null, null, null, null]);
 EVENTS.concat([WEEKEND_EVENT]).forEach((e) => achAdd('loyal', 'e_' + e.id, e.name, `Play during a ${e.name}`, { test: achFlag('e_' + e.id) }));
 achAdd('loyal', 'away1', 'Coffee Break', 'Come back after an hour away', { test: () => (state.feats.awayMin || 0) >= 60 });
 achAdd('loyal', 'away8', 'Good Night\'s Sleep', 'Come back after 8 hours away', { test: () => (state.feats.awayMin || 0) >= 480, reward: { spins: 3 } });
-achFamily('loyal', 'run', ['Long Shift', 'Double Shift', 'All-Nighter'], [120, 300, 1440], () => state.stats.bestRunMin || 0, 'minutes in one run', [null, null, { crowns: 10 }]);
+achFamily('loyal', 'run', ['Long Shift', 'Double Shift', 'All-Nighter'], [120, 300, 1440], () => state.stats.bestRunMin || 0, 'minutes in one run', [null, null, null]);
 
 // --- Regulars: daily bonuses collected in total. Only for show, apart from the four that announce a new casino card.
 achFamily('daily', 'dtot', ['First Visit', 'Three Visits', 'Familiar Face', 'Two Weeks Running', 'Saved a Stool', 'Known by Name', 'Fifty Mornings',
@@ -171,7 +171,7 @@ ACHIEVEMENTS.find((a) => a.id === 'dtot1').desc = 'Collect your first daily bonu
 ACHIEVEMENTS.filter((a) => (a.id.indexOf('dtot') === 0 && a.goal > 365) || a.id === 'dweek4').forEach((a) => { a.extra = true; });
 
 // --- Secrets (hidden until earned) -----------------------------------------
-achAdd('secret', 'logo', 'Lucky Number', 'Tap the 7 seven times', { test: () => (state.feats.logo || 0) >= 7, secret: true, reward: { crowns: 7 } });
+achAdd('secret', 'logo', 'Lucky Number', 'Tap the 7 seven times', { test: () => (state.feats.logo || 0) >= 7, secret: true, reward: null });
 achAdd('secret', 'night', 'Night Owl', 'Play between midnight and 4 in the morning', { test: achFlag('night'), secret: true });
 achAdd('secret', 'early', 'Early Bird', 'Play between 5 and 7 in the morning', { test: achFlag('early'), secret: true });
 achAdd('secret', 'quietjack', 'Silent Jackpot', 'Hit a jackpot with the sound off', { test: achFlag('quietjack'), secret: true });
@@ -182,16 +182,16 @@ achAdd('secret', 'guide', 'Read the Manual', 'Open the guide', { test: achFlag('
 achAdd('secret', 'gazette', 'Read All About It', 'Tap the Pier Gazette for the next headline', { test: () => (state.feats.gazette || 0) >= 1, secret: true });
 achAdd('secret', 'gazette25', 'Hold the Front Page', 'Tap the Pier Gazette 25 times', { test: () => (state.feats.gazette || 0) >= 25, secret: true });
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
-achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: { crowns: 25 } });
+achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: null });
 
 // --- Collection (Dec 18): card variants, stickers, card backs, earned machine looks ---------
-achFamily('collect', 'foil', ['Shiny!', 'Foil Collector', 'Hall of Mirrors'], [1, 10, 25], () => foilKinds(), 'different foil cards', [null, { crowns: 10 }, { gold: 5 }]);
-achAdd('collect', 'foilhand', 'Holo Hand', 'Three foil cards in your hand at once', { test: () => (state.feats.foilHand || 0) >= 3, secret: true, reward: { crowns: 15 } });
-achAdd('collect', 'misprint', 'Printer\'s Error', 'Draw a misprint card', { test: () => misprintKinds() >= 1, secret: true, reward: { crowns: 10 } });
-achFamily('collect', 'misp', ['Spot the Difference', 'Error Collector'], [3, 10], () => misprintKinds(), 'different misprint cards', [null, { crowns: 25 }]);
-achFamily('collect', 'stick', ['Sticky Fingers', 'Sticker Book', 'Every Sticker'], [1, 10, STICKERS.length], () => state.coll.stickers.length, 'stickers collected', [null, { spins: 5 }, { crowns: 25 }]);
-achFamily('collect', 'back', ['New Backs', 'Every Back'], [3, CARD_BACKS.length], () => state.coll.backs.length, 'card backs collected', [null, { crowns: 15 }]);
-achFamily('collect', 'look', ['Earned, Not Bought', 'Showroom'], [1, SKINS.filter((k) => k.test).length], () => SKINS.filter((k) => k.test && state.skins.indexOf(k.id) >= 0).length, 'machine looks earned', [null, { crowns: 25 }]);
+achFamily('collect', 'foil', ['Shiny!', 'Foil Collector', 'Hall of Mirrors'], [1, 10, 25], () => foilKinds(), 'different foil cards', [null, null, { gold: 5 }]);
+achAdd('collect', 'foilhand', 'Holo Hand', 'Three foil cards in your hand at once', { test: () => (state.feats.foilHand || 0) >= 3, secret: true, reward: null });
+achAdd('collect', 'misprint', 'Printer\'s Error', 'Draw a misprint card', { test: () => misprintKinds() >= 1, secret: true, reward: null });
+achFamily('collect', 'misp', ['Spot the Difference', 'Error Collector'], [3, 10], () => misprintKinds(), 'different misprint cards', [null, null]);
+achFamily('collect', 'stick', ['Sticky Fingers', 'Sticker Book', 'Every Sticker'], [1, 10, STICKERS.length], () => state.coll.stickers.length, 'stickers collected', [null, { spins: 5 }, null]);
+achFamily('collect', 'back', ['New Backs', 'Every Back'], [3, CARD_BACKS.length], () => state.coll.backs.length, 'card backs collected', [null, null]);
+achFamily('collect', 'look', ['Earned, Not Bought', 'Showroom'], [1, SKINS.filter((k) => k.test).length], () => SKINS.filter((k) => k.test && state.skins.indexOf(k.id) >= 0).length, 'machine looks earned', [null, null]);
 achAdd('collect', 'stickmove', 'Sticker Bomb', 'Move your stickers around 30 times', { val: achFv('stickerMoves'), goal: 30 });
 
 // --- Odd Jobs (Dec 18): silly, sometimes hard. Some give a casino card or a sticker, some nothing at all. ---------
@@ -204,7 +204,7 @@ achAdd('meme', 'm_worst', 'Contrarian', 'Pick the weakest card of an offer 25 ti
 achAdd('meme', 'm_paper', 'Paper Hands', `Cash out at exactly ${CONFIG.cashoutMinLevels} levels`, { test: achFlag('paper'), secret: true });
 achAdd('meme', 'm_hoard', 'Dragon\'s Hoard', 'Sit on 500 crowns at once', { test: () => state.crowns >= 500 });
 achAdd('meme', 'm_window', 'Window Shopper', 'Open the Shop 30 times without spending a crown', { val: achFv('window'), goal: 30, secret: true });
-achAdd('meme', 'm_logo', 'Seventy-Seven', 'Tap the 7 in the logo 77 times', { val: achFv('logo'), goal: 77, secret: true, reward: { crowns: 7 } });
+achAdd('meme', 'm_logo', 'Seventy-Seven', 'Tap the 7 in the logo 77 times', { val: achFv('logo'), goal: 77, secret: true, reward: null });
 achAdd('meme', 'm_dj', 'Indecisive DJ', 'Change the music track 10 times', { val: achFv('track'), goal: 10 });
 achAdd('meme', 'm_jinx5', 'Cursed Hand', 'Five jinx cards in your hand at once', { test: () => (state.feats.jinxHand || 0) >= 5, secret: true });
 achAdd('meme', 'm_speed', 'Speed Run', `${CONFIG.cashoutMinLevels} levels within 2 minutes of a new run`, { test: achFlag('speedrun') });
@@ -217,9 +217,9 @@ achAdd('meme', 'm_fashion', 'Fashion Victim', 'Change the machine colour 20 time
 // --- Milestones: the long goal. Counted over all other achievements; the last one gives a machine colour you can't buy.
 const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal' && !a.extra);
 const achBaseCount = () => achBase().filter((a) => state.ach[a.id]).length;
-[[50, 'Getting Noticed', { crowns: 10 }], [100, 'Local Legend', { crowns: 20 }], [150, 'Talk of the Pier', { crowns: 30 }], [200, 'Hall of Fame', { crowns: 50 }]].forEach(([n, name, reward], i) =>
+[[50, 'Getting Noticed', null], [100, 'Local Legend', null], [150, 'Talk of the Pier', null], [200, 'Hall of Fame', null]].forEach(([n, name, reward], i) =>
   achAdd('goal', 'goal' + (i + 1), name, `Earn ${n} achievements`, { val: achBaseCount, goal: n, reward }));
-achAdd('goal', 'goalall', 'The Gilded Gull', 'Earn every achievement', { val: achBaseCount, goal: 0, reward: { crowns: 100, skin: 'gull' } });
+achAdd('goal', 'goalall', 'The Gilded Gull', 'Earn every achievement', { val: achBaseCount, goal: 0, reward: { skin: 'gull' } });
 ACHIEVEMENTS[ACHIEVEMENTS.length - 1].goal = achBase().length;
 
 // ---------------------------------------------------------------------------
@@ -237,7 +237,7 @@ function achRewardText(r) {
 }
 function grantAchReward(r) {
   if (!r) return;
-  if (r.crowns) state.crowns += r.crowns;
+  // no crowns here: crowns only come from ads and the daily bonus (Pascal, Dec 18)
   if (r.shards) state.shards += r.shards;
   if (r.spins) state.wheelSpins += r.spins;
   if (r.tokens) state.tokens += r.tokens;
