@@ -87,6 +87,7 @@ function fmt(n) {
   const scaled = n / Math.pow(1000, tier);
   return scaled.toFixed(scaled < 10 ? 2 : scaled < 100 ? 1 : 0) + SUFFIXES[tier];
 }
+const fmtMult = (v) => (v < 100 ? v.toFixed(2) : fmt(v));
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
 const lvl = (shop, id) => (shop && shop[id]) || 0;
@@ -94,6 +95,8 @@ const lvl = (shop, id) => (shop && shop[id]) || 0;
 const CH_RULES = Object.fromEntries(CHALLENGES.filter((t) => t.rules).map((t) => [t.id, t.rules]));
 const inC = (id) => state.challenge === id || (!!state.challenge && !!CH_RULES[state.challenge] && CH_RULES[state.challenge].includes(id));
 // Perks from hard challenges are kept forever, also through smelts
+// Achievement bonuses (js/achievements.js): additive per kind; 0 when that file isn't loaded
+const achP = (k) => (typeof achPerk === 'function' ? achPerk(k) : 0);
 const hasPerk = (id) => !!(state.perks && state.perks[id]);
 const hasC = (id) => !!(state.challenges[id] && state.challenges[id].done);
 const rand = (n) => Math.floor(Math.random() * n);
@@ -306,7 +309,16 @@ const copyCap = () => CONFIG.deckCopies + lvl(state.chipShop, 'sleeves') + lvl(s
 const specById = (id) => SPECIALS.find((x) => x.id === id);
 const copiesOf = (id) => (state.deck || []).filter((x) => x === id).length;
 const inDeck = (id) => (state.deck || []).includes(id);
+// Cached briefly: card draws ask for the deck size on every spin, and late decks hold hundreds of cards
+let specMemo = { deck: null, n: -1, at: 0, out: null, last: null };
 function specsInDeck() {
+  const d = state.deck || [], now = Date.now();
+  if (specMemo.deck === d && specMemo.n === d.length && specMemo.last === d[d.length - 1] && now - specMemo.at < 500 && now >= specMemo.at) return specMemo.out;
+  const out = specsInDeckNow();
+  specMemo = { deck: d, n: d.length, at: now, out, last: d[d.length - 1] };
+  return out;
+}
+function specsInDeckNow() {
   const seen = {}, out = [];
   for (const id of state.deck || []) {
     const sp = specById(id);
@@ -618,7 +630,7 @@ function incomeFactors() {
     ['Gull Roost', gullMult()],
     ['Bank Tree', treeFx('income')],
     ['Foundry Paths', pathFx('income') * pathFx('slow')],
-    ['Achievement rows', typeof achRowTotal === 'function' ? 1 + ACH_ROW.bonus * achRowTotal() : 1],
+    ['Achievements', 1 + achP('income')],
   ];
   return f.filter(([, v]) => Math.abs(v - 1) > 1e-9);
 }
@@ -645,7 +657,7 @@ function spinInterval() {
   const base = CONFIG.speedInterval(speedLevel()) * Math.pow(0.99, suitSum(2)) * (hasC('snail') ? 0.85 : 1);
   const tempo = 1 / (1 + traitSum('tempo'));
   return Math.max(CONFIG.minInterval * (hasC('snail') ? 0.85 : 1), base) * tempo * (inC('snail') ? 4 : 1) * (inHand('clock') ? 0.85 : 1) * pathFx('speed')
-    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) * handFx().speed * treeFx('speed');
+    * (inHand('overtime') ? 1.3 : 1) * (inHand('grip') ? 1.5 : 1) * (inHand('oil') ? 0.6 : 1) * handFx().speed * treeFx('speed') / (1 + achP('speed'));
 }
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
@@ -654,7 +666,7 @@ const spinDelay = () => spinInterval() * multiK();
 function luckPoints(r) {
   const g = activeGem(r);
   return luckLevel() + 0.1 * suitSum(1) + (g && g.type === 'sapphire' ? 3 * g.lvl : 0) + (hasC('jinx') ? 10 : 0) + trophyBoost('luck') + (inHand('clover') ? 10 : 0) + (inHand('medal') ? 8 : 0) + (inHand('regular') ? 5 : 0) + pathFx('luck')
-    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + treeFx('luck');
+    + (inHand('blackcat') ? 20 : 0) + (inHand('horseshoe') ? 30 : 0) + handFx().luck + treeFx('luck') + achP('luck');
 }
 const luckFactor = (pts) => 1 + 2 * (1 - Math.pow(CONFIG.luckDecay, pts));
 function rowWeights(r) {
@@ -684,13 +696,16 @@ function gemMult(r, type) {
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
-const canBreak = () => (state.earned || 0) >= bankNeed();
-const notesFor = () => (canBreak() ? 1 + Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits) + treeFx('notes') : 0);
+// The vault reseals for BANK.cooldown hours after each break (0 = off)
+const bankWait = () => Math.max(0, (state.lastBreak || 0) + (BANK.cooldown || 0) * 3600e3 - Date.now()) / 1000;
+const canBreak = () => bankOpen() && bankWait() <= 0 && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
+const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;
   const notes = notesFor();
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
+  state.lastBreak = Date.now();
   state.smeltsAtBreak = state.stats.smelts;
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
@@ -769,7 +784,7 @@ function tickGulls(dt) {
 // Challenge times: each challenge with a time gives up to +5% card meter, the full 5% at 15 minutes or faster
 const chTimeBonus = (id) => { const m = (state.chTimes || {})[id]; return m ? CHALLENGE_TIME.bonus * Math.min(1, CHALLENGE_TIME.par / m) : 0; };
 const chTimeTotal = () => CHALLENGES.reduce((a, t) => a + chTimeBonus(t.id), 0);
-const meterMult = () => (1 + chTimeTotal()) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
+const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + chTimeTotal() + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
   * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter * treeFx('meter');
 
@@ -782,20 +797,43 @@ function chipsOnCashout() {
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
-    * regularsBonus() * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
-    * pathFx('chips') * pathFx('quick') * treeFx('chips')
+    * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
+    * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * treeFx('chips')
     * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1) * handFx().chips);
 }
-// Regular's bonus: every daily bonus ever collected adds a permanent +1% chips on cash-out (survives smelts)
+// Regular's bonus: every daily bonus ever collected makes the daily bonus 0.1× bigger (×1.0 at the start)
 const dailyTotal = () => (state.daily && state.daily.total) || 0;
-const regularsBonus = () => 1 + CONFIG.regularsBonus * dailyTotal();
+const dailyMult = (n = dailyTotal()) => 1 + CONFIG.dailyGrow * n;
 const punchBonus = () => Math.min(0.5, 0.01 * dailyTotal());
 // Total coins this run must reach for 10% more chips than now
 const nextChipCoins = () => Math.pow(Math.max(10, state.earned || 0), Math.pow(1.1, 1 / CONFIG.chipPower));
-function challengeChipMult() {
-  let bonus = 0;
-  for (const t of CHALLENGES) { const r = state.challenges[t.id]; if (r) bonus += Math.max(0, r.best - 5) * CHALLENGE_BONUS_PER_DRAW; }
-  return 1 + bonus;
+// Challenge bonuses multiply (Pascal, Dec 18): total = 1 × challenge A × challenge B × ...
+// Each challenge: 1 + CH_BONUS.score × (best score / goal, up to CH_BONUS.cap), plus CH_BONUS.daily for every Daily Challenge won on it.
+// Best scores start over at a smelt; Daily Challenge wins are kept forever.
+function chBonus(id) {
+  const t = CHALLENGES.find((x) => x.id === id), r = state.challenges[id];
+  const score = r && t ? CH_BONUS.score * Math.min(CH_BONUS.cap, r.best / t.goal) : 0;
+  return 1 + score + CH_BONUS.daily * ((state.chDaily && state.chDaily[id]) || 0);
+}
+const challengeChipMult = () => CHALLENGES.reduce((a, t) => a * chBonus(t.id), 1);
+
+// Daily Challenge: one unlocked challenge a day (same for everyone on that date) with a higher goal.
+// Reaching it adds CH_BONUS.daily to that challenge's bonus for good, and pays a few crowns.
+function dailyChallenge(d = new Date()) {
+  const open = CHALLENGES.filter((t) => challengeUnlocked(t));
+  if (!open.length) return null;
+  const n = dayNumber(d), t = open[(n * 7 + 3) % open.length];
+  return { t, goal: Math.ceil(t.goal * CH_BONUS.dailyGoal), day: dayKey(d), done: !!(state.dailyCh && state.dailyCh.day === dayKey(d) && state.dailyCh.done) };
+}
+function trackDailyChallenge() {
+  const dc = dailyChallenge();
+  if (!dc || dc.done || state.challenge !== dc.t.id || state.drawsRun < dc.goal) return;
+  state.dailyCh = { day: dc.day, done: true };
+  state.chDaily = state.chDaily || {};
+  state.chDaily[dc.t.id] = (state.chDaily[dc.t.id] || 0) + 1;
+  state.crowns += CH_BONUS.dailyCrowns;
+  state.stats.dailyChs = (state.stats.dailyChs || 0) + 1;
+  hook('dailyChallenge', dc);
 }
 
 // ---------------------------------------------------------------------------
@@ -888,7 +926,7 @@ function resolveSpin(manual = false, k = 1) {
       base += v * reelPower(r, c);
     });
     const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
-    const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 && hasC('bandit') ? 10 : 1) * (manual && hasC('lever') ? 3 : 1)
+    const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 ? (hasC('bandit') ? 10 : 1) * (1 + achP('first')) : 1) * (manual && hasC('lever') ? 3 : 1)
       * (manual && inHand('grip') ? 6 : 1) * (inHand('solo') ? (r === 0 ? 5 : 0) : 1) * (inHand('plain') ? (combo.key === 'none' ? 4 : 0.75) : 1)
       * (manual ? handFx().pull : 1) * (combo.key === 'none' ? handFx().plain : 1);
     total += win;
@@ -1004,7 +1042,10 @@ function startingCards() {
   return all.slice(0, 5);
 }
 function newRun() {
+  const last = state.earned || 0;
   Object.assign(state, freshRun(state));
+  // Achievement bonus "head start": begin with a share of what the last run earned
+  if (achP('start') > 0) state.money += last * Math.min(0.05, achP('start'));
   state.chipBonus = 0;
   state.lastRolls = [];
   state.hand = startingCards();
@@ -1092,6 +1133,7 @@ function trackChallenge() {
     const min = +Math.max(0.05, runMinutes()).toFixed(2), old = state.chTimes[t.id];
     if (!old || min < old) { state.chTimes[t.id] = min; if (old) hook('challengeRecord', { t, min, old }); }
   }
+  trackDailyChallenge();
   if (!rec.done && state.drawsRun >= t.goal) { rec.done = true; if (t.hard) { state.perks = state.perks || {}; state.perks[t.id] = true; } hook('challengeDone', t); }
 }
 
@@ -1100,7 +1142,9 @@ const smeltTier = () => Math.max(0, Math.min(FORGE.tiers.length - 1, Math.floor(
 // The smelt price climbs with the smelts since the last break of the bank (a break starts the climb over)
 const smeltNeed = () => CONFIG.smeltMinChips * Math.pow(CONFIG.smeltGrowth, state.stats.smelts - (state.smeltsAtBreak || 0)) * treeFx('smelt');
 const smeltGold = () => CONFIG.goldFor(state.chipsThisSmelt) * treeFx('gold');
-const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && state.gems.length < chestSize();
+// A full gem chest no longer blocks a smelt when three alike gems can be merged first (the sim found players stuck there)
+const canAutoMerge = () => { const n = {}; return state.gems.some((g) => g.tier < FORGE.tiers.length - 1 && (n[g.type + g.tier] = (n[g.type + g.tier] || 0) + 1) >= FORGE.mergeCount); };
+const canSmelt = () => state.chipsThisSmelt >= smeltNeed() && (state.gems.length < chestSize() || canAutoMerge());
 // What the foundry milestones let you keep (milestones count the smelts done before this one)
 const foundryOn = () => FOUNDRY.filter((m) => state.stats.smelts >= m.n);
 function foundryKeep(melted) {
@@ -1115,6 +1159,7 @@ function foundryKeep(melted) {
 }
 function smelt() {
   if (!canSmelt()) return null;
+  if (state.gems.length >= chestSize()) autoMerge();
   const gold = smeltGold(), tier = smeltTier();
   const types = Object.keys(GEM_TYPES);
   const g = newGem(types[rand(types.length)], tier);
@@ -1210,7 +1255,7 @@ function bestGemTier() {
 // ---------------------------------------------------------------------------
 const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1) * treeFx('wheel');
 const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray') + 3 * lvl(state.crownUps, 'tray');
-const wheelOpen = () => !inC('closed') && (state.rows.length >= 2 || state.stats.cashouts > 0);
+const wheelOpen = () => !inC('closed') && state.stats.cashouts >= GATES.wheelCashouts;
 function tickWheel(dt) {
   if (!wheelOpen() || inHand('spoke')) return;
   if (state.wheelSpins >= wheelCap()) { state.wheelTimer = 0; return; }
@@ -1239,7 +1284,7 @@ function buildPocketMap() {
   }
   pocketMap = [null, ...list];
 }
-const wheelMult = () => Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
+const wheelMult = () => (1 + achP('wheel')) * Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
 const prizeStrength = (id) => Math.pow(1.5, lvl(state.tokenShop, 'power_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.tokenShop, 'power_turbo');
 const spinsPerTurn = () => 1 + lvl(state.tokenShop, 'multi');
@@ -1319,8 +1364,8 @@ function eventsOn(d = new Date()) {
 }
 let evCache = { key: '', ids: new Set() };
 function eventOn(id) {
-  const k = dayKey();
-  if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsOn().map((e) => e.id)) };
+  const m = Math.floor(Date.now() / 30000); // the date is looked up at most every 30 seconds, not on every spin
+  if (evCache.m !== m) { const k = dayKey(); if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsOn().map((e) => e.id)) }; evCache.m = m; }
   return evCache.ids.has(id);
 }
 const dailyReady = () => state.daily.last !== dayKey();
@@ -1330,14 +1375,26 @@ function dailyStreakDay() {
 }
 function claimDaily() {
   if (!dailyReady()) return null;
-  const i = dailyStreakDay();
-  DAILY[i].give();
+  const i = dailyStreakDay(), m = dailyMult();
+  DAILY[i].give(m);
+  state.daily.dbl = { day: dayKey(), i, m }; // an optional ad can give the same bonus once more today
   state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
   state.stats.bestStreak = Math.max(state.stats.bestStreak || 0, state.daily.streak);
   state.daily.last = dayKey();
   state.daily.total = (state.daily.total || 0) + 1;
   if (i === DAILY.length - 1) state.daily.weeks = (state.daily.weeks || 0) + 1;
-  return { day: i, reward: DAILY[i] };
+  return { day: i, reward: DAILY[i], m, text: DAILY[i].text(m) };
+}
+// What the next claim gives (for the Rewards screen)
+const dailyNextText = () => DAILY[dailyStreakDay()].text(dailyMult());
+const dailyDoubleReady = () => !!(state.daily.dbl && state.daily.dbl.day === dayKey());
+function doubleDaily() {
+  if (!dailyDoubleReady()) return null;
+  const { i, m } = state.daily.dbl;
+  state.daily.dbl = null;
+  DAILY[i].give(m);
+  feat('dailyDoubled');
+  return DAILY[i].text(m);
 }
 
 // ---------------------------------------------------------------------------
@@ -1403,7 +1460,7 @@ function applyOffline() {
   // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
   const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - state.lastSeen) / 1000));
   const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
-  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat'));
+  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline'));
   earn(earned);
   // Whole-away earnings an ad can double (once, see doubleOffline)
   state.offlinePending = secs >= CONFIG.offlineAd.minSecs ? earned : 0;
@@ -1485,8 +1542,28 @@ function rewardAd() {
 }
 // Extra ad offers: Ad Boost and doubling offline earnings. Each has its own daily limit, apart from the crown ads.
 function adUses() {
-  if (!state.adUses || state.adUses.day !== dayKey()) state.adUses = { day: dayKey(), boost: 0, offline: 0 };
+  if (!state.adUses || state.adUses.day !== dayKey()) state.adUses = { day: dayKey(), boost: 0, offline: 0, cash: 0, card: 0 };
   return state.adUses;
+}
+// Cash-out ad: +50% chips on this cash-out (a few times a day)
+const cashAdReady = () => (adUses().cash || 0) < CONFIG.cashoutAd.perDay && chipsOnCashout() > 0;
+function cashOutWithAd() {
+  if (!cashAdReady()) return cashOut();
+  adUses().cash = (adUses().cash || 0) + 1;
+  state.cashAd = true;
+  const res = cashOut();
+  state.cashAd = false;
+  if (res) { res.ad = true; feat('cashAds'); }
+  return res;
+}
+// Card ad: while a card offer is open, one more draw on top (it doesn't count as a challenge draw)
+const cardAdReady = () => !!state.offer && (adUses().card || 0) < CONFIG.cardAd.perDay;
+function adExtraDraw() {
+  if (!cardAdReady()) return false;
+  adUses().card = (adUses().card || 0) + 1;
+  state.pendingDraws++;
+  feat('cardAds');
+  return true;
 }
 const boostLeft = () => Math.max(0, ((state.boostUntil || 0) - Date.now()) / 1000);
 const boostAdsLeft = () => Math.max(0, CONFIG.adBoost.perDay - adUses().boost);

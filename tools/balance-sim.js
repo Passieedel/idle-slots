@@ -18,7 +18,9 @@ const src = ['config', 'core', 'story'].concat(withAch ? ['achievements'] : []).
   + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);
+if (process.env.SET) g(process.env.SET); // try other numbers: SET='CONFIG.smeltMinChips = 1e5' node tools/balance-sim.js
 g('state = newState(); state.runStart = Date.now(); buildPocketMap();');
+if (process.env.BOOST) g('state.boostUntil = 1e15'); // BOOST=1: the Ad Boost runs all the time
 const S = () => g('state');
 
 const log = [], cashouts = [], buys = [];

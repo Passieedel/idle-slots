@@ -19,12 +19,13 @@ const TABS = [
   { id: 'wheel',      icon: '🎡', name: 'Wheel',      open: () => wheelOpen() },
   { id: 'cashout',    icon: '🟡', name: 'Cash Out',   open: () => totalLevels() >= 100 || state.stats.cashouts > 0 },
   { id: 'challenges', icon: '🏆', name: 'Challenges', open: () => CHALLENGES.some(challengeUnlocked) },
-  { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.cashouts >= 3 || state.stats.smelts > 0 },
+  // Dec 18 (Pascal: new features came in too fast): tabs open one by one over the first hours instead of all in the first minutes
+  { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.smelts > 0 || state.ladder >= GATES.smelterRung || state.chipsThisSmelt >= GATES.smelterShare * smeltNeed() },
   { id: 'bank',       icon: '💰', name: 'Bank',       open: () => bankOpen() },
-  { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.shards >= FORGE.cutCost || state.gems.length > 0 || state.stats.smelts > 0 },
-  { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.spins >= 40 || state.stats.cashouts > 0 },
-  { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.spins >= 30 || state.crowns > 0 },
-  { id: 'achievements', icon: '🏅', name: 'Achievements', open: () => state.stats.spins >= 10 },
+  { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.gems.length > 0 || state.stats.smelts > 0 || (state.stats.cashouts >= GATES.gemsCashouts && state.shards >= FORGE.cutCost) },
+  { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.cashouts >= GATES.rewardsCashouts || state.daily.total > 0 },
+  { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.cashouts >= GATES.shopCashouts || state.crowns > 0 },
+  { id: 'achievements', icon: '🏅', name: 'Achievements', open: () => state.stats.spins >= GATES.achSpins || state.stats.cashouts > 0 },
   { id: 'story',      icon: '✉️', name: 'Story',      open: () => (state.story || []).length > 0 },
   { id: 'collection', icon: '🖼️', name: 'Collection', open: () => state.coll.stickers.length >= 2 || foilKinds() > 0 || misprintKinds() > 0 },
   { id: 'guide',      icon: '📖', name: 'Guide',      open: () => true },
@@ -665,7 +666,7 @@ const crownBtn = (attr, id, cost, can, label) => `<button class="btn buy" ${attr
 function shopBoostsHtml() {
   const bLeft = boostLeft(), bReady = boostReady();
   let html = `<h3>Free with an ad</h3><div class="shop"><div class="item"><div class="item-main"><div class="item-name">⚡ Ad Boost</div>
-    <div class="item-desc">Income ×${CONFIG.adBoost.mult} for 1 hour per ad, stacks up to ${boostMax() / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
+    <div class="item-desc">Income ×${CONFIG.adBoost.mult}, card meter ×${CONFIG.adBoost.meter} and +${Math.round((CONFIG.adBoost.chips - 1) * 100)}% chips on cash-outs for 1 hour per ad, stacks up to ${boostMax() / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
     <button class="btn buy" id="boost-ad" ${bReady ? '' : 'disabled'}>${bReady ? '📺 Watch' : boostAdsLeft() ? 'Full' : 'Tomorrow'}</button></div>
     <div class="item"><div class="item-main"><div class="item-name">💰 Double offline earnings</div>
     <div class="item-desc">When you come back after ${Math.round(CONFIG.offlineAd.minSecs / 60)} minutes or more, the Welcome back screen offers an ad that doubles what the machine earned while you were away. ${Math.max(0, CONFIG.offlineAd.perDay - adUses().offline)} of ${CONFIG.offlineAd.perDay} left today.</div></div></div></div>`;
@@ -768,13 +769,22 @@ function cardEffect(c) {
 function renderOffer() {
   const el = $('offer');
   if (!state.offer) { el.classList.remove('show'); el.innerHTML = ''; el.dataset.k = ''; return; }
-  const key = state.offer.join(',') + '|' + state.pendingDraws;
+  const adOk = settings.adOffers !== false && cardAdReady();
+  const key = state.offer.join(',') + '|' + state.pendingDraws + '|' + adOk;
   if (el.dataset.k === key && el.classList.contains('show')) return; // rebuilding would swallow a tap
   el.dataset.k = key;
   el.innerHTML = ink(`<div class="offer-card"><div class="offer-title">Pick a card${state.pendingDraws ? ` <small>(${state.pendingDraws} more to draw)</small>` : ''}</div><div class="offer-cards">`
     + state.offer.map((c) => `<button class="offer-pick" data-card="${c}">${cardHtml(c, 'big')}<small>${esc(cardEffect(c))}</small></button>`).join('')
-    + '</div><div class="small muted">The croupier picks for you after 30 seconds.</div></div>');
+    + `</div>${adOk ? `<button class="btn ad-offer" id="card-ad">📺 Watch an ad: draw 1 extra card <small>(${CONFIG.cardAd.perDay - (adUses().card || 0)} left today)</small></button>` : ''}<div class="small muted">The croupier picks for you after 30 seconds.</div></div>`);
   el.classList.add('show');
+  const ad = el.querySelector('#card-ad');
+  if (ad) ad.addEventListener('click', async () => {
+    state.offerAt = Date.now() + 60000; // no auto-pick while the ad plays
+    const watched = await playAd('the extra card');
+    state.offerAt = Date.now();
+    if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
+    if (watched && adExtraDraw()) { sfx('card'); flash('🃏 One extra card on its way after this pick'); el.dataset.k = ''; save(); renderOffer(); }
+  });
   el.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { sfx('card'); chooseCard(+b.dataset.card); save(); }));
 }
 
@@ -815,10 +825,11 @@ hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New ca
 hooks.achievement = (list) => {
   sfx('gild');
   if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
-  for (const a of list) toast(`Achievement: ${a.name}${a.reward ? ` (${achRewardText(a.reward)})` : ''}`, '🏅');
+  for (const a of list) toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
 };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
 hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
+hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good, +${CH_BONUS.dailyCrowns} crowns.`, '🏆'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -991,22 +1002,38 @@ async function confirmCashout() {
   const f = chipsOnCashout();
   if (f <= 0) return;
   const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>`, ok: 'Cash out', cancel: 'Keep playing' });
+  const adOk = settings.adOffers !== false && cashAdReady();
+  let viaAd = false;
+  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>
+    ${adOk ? `<button class="btn ad-offer wide" id="cash-ad">📺 Watch an ad: cash out for ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><p class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today.</p>` : ''}`,
+  ok: 'Cash out', cancel: 'Keep playing', onOpen: (m) => { const b = m.querySelector('#cash-ad'); if (b) b.addEventListener('click', () => { viaAd = true; m.querySelector('.btn.primary').click(); }); } });
   if (!ok) return;
-  const res = cashOut();
+  let watched = false;
+  if (viaAd) {
+    watched = await playAd('the extra chips');
+    if (watched === null) flash('No ad available right now. Cashing out as normal.');
+  }
+  const res = watched ? cashOutWithAd() : cashOut();
   if (!res) return;
   sfx('cash'); confetti(90);
   shown = []; machineKey = '';
-  bigWin('CASHED OUT', `+${fmt(res.chips)} chips`, 0);
+  bigWin('CASHED OUT', `+${fmt(res.chips)} chips${res.ad ? ` (+${Math.round((CONFIG.cashoutAd.mult - 1) * 100)}% from the ad)` : ''}`, 0);
   if (res.frames) toast(`${res.frames} frame${res.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
   save(); scheduleSpin(); switchTab('machine');
 }
 
 function renderChallenges() {
-  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward;
-    your best score in each challenge also gives +${CHALLENGE_BONUS_PER_DRAW * 100}% chips per draw above 5 (now ×${challengeChipMult().toFixed(2)}).
+  let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of card draws in that run. Hit the goal for a permanent reward.
+    Every challenge also gives a chip bonus from your best score: ×${(1 + CH_BONUS.score).toFixed(2)} at the goal, up to ×${(1 + CH_BONUS.score * CH_BONUS.cap).toFixed(2)} at ${CH_BONUS.cap}× the goal.
+    These bonuses multiply with each other: now <b>×${fmtMult(challengeChipMult())} chips</b> on every cash-out.
     Reach a goal fast for a time record: each challenge gives up to +${CHALLENGE_TIME.bonus * 100}% card meter, the full bonus at ${CHALLENGE_TIME.par} minutes or faster (now +${(chTimeTotal() * 100).toFixed(1)}%).
     Starting a challenge cashes out your current run first. Beaten challenges keep their reward through smelts; smelting only resets your best scores.</p></div></div>`;
+  const dc = dailyChallenge();
+  if (dc) {
+    html += `<div class="callout daily-ch"><b>Daily Challenge: ${esc(dc.t.name)}</b> · reach ${dc.goal} draws today${dc.done ? ' ✓ done, a new one tomorrow' : ''}.
+      Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×), and pays ${CH_BONUS.dailyCrowns} crowns.
+      ${!dc.done && !state.challenge ? `<button class="btn small" data-start="${dc.t.id}">Play it</button>` : ''}</div>`;
+  }
   if (state.challenge) {
     const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
     html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${state.drawsRun} · best ${rec.best} · goal ${t.goal}${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
@@ -1021,7 +1048,7 @@ function renderChallenges() {
     if (!open) continue;
     html += `<div class="tile ${rec.done ? 'on' : ''}"><div class="tile-title">${rec.done || (t.hard && hasPerk(t.id)) ? '🏆 ' : ''}${esc(t.name)}${t.hard ? ' <span class="tag hard">hard</span>' : ''}</div>
       <div class="small"><b>Rule:</b> ${esc(t.rule)}</div><div class="small"><b>Reward:</b> ${esc(t.reward)}</div>
-      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)} (card meter +${(chTimeBonus(t.id) * 100).toFixed(1)}%)` : ''}</div>
+      <div class="progress"><i style="width:${Math.min(100, (100 * rec.best) / t.goal)}%"></i></div><div class="small muted">Best ${rec.best}/${t.goal} draws · bonus ×${chBonus(t.id).toFixed(2)}${state.chTimes[t.id] ? ` · fastest ${fmtTime(state.chTimes[t.id] * 60)} (card meter +${(chTimeBonus(t.id) * 100).toFixed(1)}%)` : ''}</div>
       ${state.challenge === t.id ? '<span class="tag">playing</span>' : `<button class="btn small" data-start="${t.id}" ${state.challenge ? 'disabled' : ''}>Start</button>`}</div>`;
   }
   if (next) html += `<div class="tile locked sealed"><div class="tile-title">🔒 A sealed challenge</div>
@@ -1223,9 +1250,9 @@ function renderBank() {
   const grow = Math.round(Math.log10(BANK.growth));
   let html = '';
   if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn big">See the ending</button></div></div>`;
-  html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: 1, plus 1 for every ${BANK.digits} digits past the line${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digits further.</p>
+  html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further${BANK.cooldown ? `, and the vault reseals for ${BANK.cooldown} hours` : ''}.</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
-    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : bankWait() > 0 ? `the vault reseals: ${fmtTime(bankWait())}` : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
   const top = $('bank-top'), inked = ink(html);
   if (top.dataset.h !== inked) {
     top.dataset.h = inked; top.innerHTML = inked;
@@ -1389,8 +1416,8 @@ function regularsHtml() {
   const next = ACHIEVEMENTS.find((a) => a.cat === 'daily' && a.id.indexOf('dtot') === 0 && !state.ach[a.id]);
   const card = SPECIALS.find((sp) => sp.unlock.daily && !specUnlocked(sp));
   const pct = next ? Math.min(100, (100 * n) / next.goal) : 100;
-  return `<div class="tile regulars"><div class="tile-title">Regular's bonus <b>+${Math.round((regularsBonus() - 1) * 100)}% chips</b></div>
-    <div class="small">${fmt(n)} daily bonus${n === 1 ? '' : 'es'} collected in total · ${fmt((state.daily && state.daily.weeks) || 0)} full week${(state.daily && state.daily.weeks) === 1 ? '' : 's'}. Each one adds +${Math.round(CONFIG.regularsBonus * 100)}% chips on every cash-out, for good: it stays through cash-outs and smelts.</div>
+  return `<div class="tile regulars"><div class="tile-title">Regular's bonus <b>daily bonus ×${dailyMult().toFixed(1)}</b></div>
+    <div class="small">${fmt(n)} daily bonus${n === 1 ? '' : 'es'} collected in total · ${fmt((state.daily && state.daily.weeks) || 0)} full week${(state.daily && state.daily.weeks) === 1 ? '' : 's'}. Every bonus you claim makes the next ones ${CONFIG.dailyGrow}× bigger, for good: it stays through every reset.</div>
     ${next ? `<div class="progress"><i style="width:${pct.toFixed(1)}%"></i></div><div class="small muted">Next: ${esc(next.name)} at ${fmt(next.goal)}${next.reward && next.reward.card ? ` · unlocks the casino card ${esc(specById(next.reward.card).name)}` : ''}</div>` : '<div class="small muted">Every Regulars achievement earned.</div>'}
     ${card && !(next && next.reward && next.reward.card === card.id) ? `<div class="small muted">Next casino card: ${esc(card.name)} at ${fmt(card.unlock.daily)}</div>` : ''}</div>`;
 }
@@ -1398,9 +1425,11 @@ function regularsHtml() {
 function renderRewards() {
   const ready = dailyReady();
   const today = ready ? dailyStreakDay() : (state.daily.streak - 1) % DAILY.length;
-  let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>Claim a bonus every day by watching one short ad (it doesn't use up your crown ads). Consecutive days get better; skip a day and the streak starts over. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
-    <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text)}</div></div>`).join('')}</div>
-    <button id="claim" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? `📺 Watch ad to claim: ${esc(DAILY[today].text)}` : 'Come back tomorrow'}</button></div></div>`;
+  let html = `<div class="hero-card slim"><div><h2>Daily bonus</h2><p>A free bonus every day, ×${dailyMult().toFixed(1)} from your Regular's bonus. Consecutive days get better; skip a day and the streak starts over. After claiming, an optional ad doubles it. Streak: ${state.daily.streak} day${state.daily.streak === 1 ? '' : 's'}.</p>
+    <div class="daily">${DAILY.map((d, i) => `<div class="day ${i < today || (!ready && i === today) ? 'got' : i === today ? 'now' : ''}"><div class="small muted">Day ${i + 1}</div><div class="day-icon">${d.icon}</div><div class="small">${esc(d.text(dailyMult()))}</div></div>`).join('')}</div>
+    ${ready ? `<button id="claim" class="btn primary big">Claim: ${esc(dailyNextText())}</button>`
+    : dailyDoubleReady() && settings.adOffers !== false ? `<button id="claim-dbl" class="btn primary big">📺 Watch an ad to get it again: ${esc(DAILY[state.daily.dbl.i].text(state.daily.dbl.m))}</button>`
+    : '<button class="btn primary big" disabled>Come back tomorrow</button>'}</div></div>`;
   html += regularsHtml();
   html += '<h3>Events</h3><div class="grid-cards">';
   for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
@@ -1419,13 +1448,14 @@ function renderRewards() {
   }
   const p = $('panel-rewards');
   p.innerHTML = ink(html + '</div>');
-  $('claim').addEventListener('click', async () => {
-    if (!dailyReady()) return;
-    // No ad in stock (offline, or a new app that ads don't fill yet): the bonus is free today, so the streak never breaks on our side
-    const watched = await playAd('your daily bonus');
-    if (watched === false) return;
-    if (watched === null) flash('No ad available, so this one is on the house.');
-    const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.reward.text}`); save(); renderAll(); } });
+  if ($('claim')) $('claim').addEventListener('click', () => {
+    const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.text}`); save(); renderAll(); } });
+  if ($('claim-dbl')) $('claim-dbl').addEventListener('click', async () => {
+    if (!dailyDoubleReady()) return;
+    const watched = await playAd('the second bonus');
+    if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
+    if (!watched) return;
+    const text = doubleDaily(); if (text) { sfx('jackpot'); confetti(80); buzz(60); bigWin('DOUBLED!', text, 0); save(); renderAll(); } });
 }
 
 // Achievements: one-time feats in categories; some pay a small reward, many are just for show
@@ -1439,7 +1469,8 @@ function renderAchievements() {
     return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
   });
   const rows = achRowTotal();
-  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Some pay a little extra, most are for bragging rights. Secret ones show once you find them. Every ${ACH_ROW.size} you earn within one category is a full row: +${Math.round(ACH_ROW.bonus * 100)}% income, for good.</p>
+  let html = `<div class="hero-card slim"><div><h2>Achievements</h2><p>One-time feats from every corner of the arcade. Every achievement gives a small bonus for good, through every reset; bonuses of the same kind add up. Secret ones show once you find them and give double. Every ${ACH_ROW.size} you earn within one category is a full row: +${Math.round(ACH_ROW.bonus * 100)}% income on top.</p>
+    ${achPerkLines().length ? `<p class="small ach-totals"><b>Your bonuses:</b> ${achPerkLines().map(esc).join(' · ')}</p>` : ''}
     <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned · ${rows} full row${rows === 1 ? '' : 's'}: income +${Math.round(rows * ACH_ROW.bonus * 100)}%${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
     <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}${c.id !== 'goal' && c.n >= ACH_ROW.size ? ` <b>+${Math.floor(c.n / ACH_ROW.size)}%</b>` : ''}</button>`).join('')}</div>`;
   const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
@@ -1451,7 +1482,7 @@ function renderAchievements() {
     const bar = a.val && !got ? `<div class="progress thin"><i style="width:${Math.max(2, (100 * cur) / a.goal)}%"></i></div><div class="small muted">${fmt(cur)} / ${fmt(a.goal)}</div>` : '';
     return `<div class="ach ${got ? 'got' : ''} ${hidden ? 'hidden-ach' : ''}"><div class="ach-mark">${got ? '✓' : hidden ? '?' : ''}</div>
       <div class="ach-main"><div class="ach-name">${hidden ? 'Secret achievement' : esc(a.name)}</div><div class="small">${hidden ? 'Keep playing to find it.' : esc(a.desc)}</div>${hidden ? '' : bar}</div>
-      ${a.reward && !hidden ? `<div class="ach-reward small">${esc(achRewardText(a.reward))}</div>` : ''}</div>`;
+      ${!hidden ? `<div class="ach-reward small">${esc([achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(' + '))}</div>` : ''}</div>`;
   }).join('') + '</div>';
   const p = $('panel-achievements');
   p.innerHTML = html;
