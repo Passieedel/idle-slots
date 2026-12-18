@@ -250,7 +250,7 @@ t('ads and crowns', () => {
   g('state.crowns = 0; state.ads = { day: "", n: 0, last: 0 }');
   const n = g('rewardAd()'); assert.ok(n >= 5 && n <= 40); assert.ok(!g('adReady()'), 'cooldown after an ad');
   g('state.ads.last = 0'); assert.ok(g('adReady()'));
-  g('state.crowns = 1000; state.speedLvl = 5; state.lastRolls = [10, 10, 10]');
+  g('state.crowns = 5000; state.speedLvl = 5; state.lastRolls = [10, 10, 10]');
   const m0 = g('state.money'); assert.ok(g('useCrownItem("warp1")')); assert.ok(g('state.money') > m0);
   assert.ok(g('buySkin("neon")')); assert.equal(g('state.skin'), 'neon');
   assert.ok(g('buyCrownUpgrade("night")')); assert.equal(g('offlineHours()'), g('CONFIG.offlineBaseHours') + 3 + 2 * g('lvl(state.chipShop, "night")'));
@@ -496,7 +496,7 @@ t('crown shop: upgrades, symbol sets and theme packs', () => {
   // packs: discount on what you don't own yet
   const full = g('SKINS.find((x) => x.id === "harbour").cost + SYMBOL_SETS.find((x) => x.id === "pier").cost');
   assert.ok(g('packCost("pierpack")') < full);
-  g('state.crowns = 1000'); assert.ok(g('buySymbolSet("pier")')); assert.equal(g('state.symSet'), 'pier');
+  g('state.crowns = 5000'); assert.ok(g('buySymbolSet("pier")')); assert.equal(g('state.symSet'), 'pier');
   assert.ok(g('packCost("pierpack")') < g('SKINS.find((x) => x.id === "harbour").cost'), 'owned set is not charged again');
   assert.ok(g('buyPack("pierpack")') && g('packOwned("pierpack")') && g('state.skin') === 'harbour');
   assert.equal(g('packCost("pierpack")'), 0);
@@ -588,6 +588,15 @@ t('collection: variants, stickers, backs, looks', () => {
   g('state.stats.rounds = 25; checkCollection()'); assert.ok(g('state.coll.backs.includes("ink") && pickBack("ink")')); assert.ok(!g('pickBack("wil")'));
   g('state.stats.breaks = 1; checkCollection()'); assert.ok(g('state.skins.includes("vaultgreen") && buySkin("vaultgreen")'));
   assert.ok(!g('buySkin("pierlights")'), 'an earned look cannot be bought');
+  // crown shop: stickers and backs for crowns, kept through a smelt
+  assert.ok(g('LOOK_SHOP.length') >= 15 && g('LOOK_SHOP.every((l, i, a) => !i || a[i - 1].it.cost <= l.it.cost)'), 'shop sorted by price');
+  g("state.crowns = 10"); assert.ok(!g("buyLook(\"sticker\", \"snake\")"), "too expensive");
+  g('state.crowns = 1500'); assert.ok(g('buyLook("sticker", "snake")')); assert.equal(g('state.crowns'), 500);
+  assert.equal(g('state.coll.stickerOn[state.coll.stickerOn.length - 1]'), 'snake'); assert.ok(g('state.coll.stickerOn.length') <= g('STICKER_SLOTS'));
+  assert.ok(!g('buyLook("sticker", "snake")'), 'only once'); assert.ok(!g('buyLook("sticker", "gull")'), 'earned stickers are not for sale');
+  g('state.crowns = 2000; buyLook("back", "stripe")'); assert.equal(g('state.coll.back'), 'stripe');
+  g('checkCollection()'); assert.ok(!g('state.coll.backs.includes("vane")'), 'shop items are never handed out');
+  g("state.chipsThisSmelt = smeltNeed(); state.gems = []"); assert.ok(g("canSmelt()")); { g("smelt()"); assert.ok(g("state.coll.backs.includes(\"stripe\") && state.coll.stickers.includes(\"snake\")"), "kept through a smelt"); }
   // old saves get an empty collection
   const old = g('(() => { const o = JSON.parse(JSON.stringify(state)); delete o.coll; return JSON.stringify(o); })()');
   assert.deepEqual(g(`load(${JSON.stringify(old)}).coll.backs`), ['red']);

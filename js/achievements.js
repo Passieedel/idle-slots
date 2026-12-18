@@ -192,6 +192,7 @@ achFamily('collect', 'misp', ['Spot the Difference', 'Error Collector'], [3, 10]
 achFamily('collect', 'stick', ['Sticky Fingers', 'Sticker Book', 'Every Sticker'], [1, 10, STICKERS.length], () => state.coll.stickers.length, 'stickers collected', [null, { spins: 5 }, null]);
 achFamily('collect', 'back', ['New Backs', 'Every Back'], [3, CARD_BACKS.length], () => state.coll.backs.length, 'card backs collected', [null, null]);
 achFamily('collect', 'look', ['Earned, Not Bought', 'Showroom'], [1, SKINS.filter((k) => k.test).length], () => SKINS.filter((k) => k.test && state.skins.indexOf(k.id) >= 0).length, 'machine looks earned', [null, null]);
+achAdd('collect', 'lookbuy', 'Window Shopping', 'Buy a sticker or card back in the Crown shop', { val: achFv('looksBought'), goal: 1 });
 achAdd('collect', 'stickmove', 'Sticker Bomb', 'Move your stickers around 30 times', { val: achFv('stickerMoves'), goal: 30 });
 
 // --- Odd Jobs (Dec 18): silly, sometimes hard. Some give a casino card or a sticker, some nothing at all. ---------

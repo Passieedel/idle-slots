@@ -1743,12 +1743,12 @@ function rollVariant(c) {
 // Hands out stickers, card backs and earned machine looks once their condition is met (checked with the achievements)
 function checkCollection() {
   const co = state.coll, got = [];
-  for (const st of STICKERS) if (co.stickers.indexOf(st.id) < 0 && st.test()) {
+  for (const st of STICKERS) if (st.test && co.stickers.indexOf(st.id) < 0 && st.test()) {
     co.stickers.push(st.id);
     if (co.stickerOn.length < STICKER_SLOTS) co.stickerOn.push(st.id);
     got.push({ kind: 'sticker', name: st.name });
   }
-  for (const b of CARD_BACKS) if (co.backs.indexOf(b.id) < 0 && b.test()) { co.backs.push(b.id); got.push({ kind: 'card back', name: b.name }); }
+  for (const b of CARD_BACKS) if (b.test && co.backs.indexOf(b.id) < 0 && b.test()) { co.backs.push(b.id); got.push({ kind: 'card back', name: b.name }); }
   for (const sk of SKINS) if (sk.test && state.skins.indexOf(sk.id) < 0 && sk.test()) { state.skins.push(sk.id); got.push({ kind: 'machine look', name: sk.name }); }
   if (got.length) hook('collect', got);
   return got;
@@ -1760,6 +1760,18 @@ function toggleSticker(id) {
   if (co.stickerOn.length >= STICKER_SLOTS) co.stickerOn.shift();
   co.stickerOn.push(id);
   feat('stickerMoves');
+  return true;
+}
+// Crown shop: buy a sticker or card back with crowns. It goes on the machine (or onto your deck) right away.
+function buyLook(kind, id) {
+  const co = state.coll, own = kind === 'back' ? co.backs : co.stickers;
+  const it = (kind === 'back' ? CARD_BACKS : STICKERS).find((x) => x.id === id);
+  if (!it || !it.cost || own.indexOf(id) >= 0 || state.crowns < it.cost) return false;
+  state.crowns -= it.cost;
+  own.push(id);
+  if (kind === 'back') co.back = id;
+  else { if (co.stickerOn.length >= STICKER_SLOTS) co.stickerOn.shift(); co.stickerOn.push(id); }
+  feat('looksBought');
   return true;
 }
 function pickBack(id) {

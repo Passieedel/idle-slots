@@ -152,13 +152,13 @@ const CROWN_UPGRADES = [
 // Machine colours (the cabinet)
 const SKINS = [
   { id: 'classic', name: 'Tomato Red',   cost: 0,   c1: '#c8402a', c2: '#8f2a1c', trim: '#e0a412' },
-  { id: 'emerald', name: 'Card Table',   cost: 60,  c1: '#2e6b4f', c2: '#1d4634', trim: '#e0a412' },
-  { id: 'neon',    name: 'Plum Press',   cost: 100, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
-  { id: 'royal',   name: 'Ink Blue',     cost: 100, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
-  { id: 'harbour', name: 'Harbour Teal', cost: 120, c1: '#2f6f73', c2: '#1f4b4e', trim: '#efe4cb' },
-  { id: 'iron',    name: 'Cast Iron',    cost: 120, c1: '#4a4640', c2: '#2f2c28', trim: '#c97a3a' },
-  { id: 'midnight', name: 'Midnight',    cost: 150, c1: '#26304f', c2: '#171d33', trim: '#e0a412' },
-  { id: 'gold',    name: 'Newsprint',    cost: 200, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
+  { id: 'emerald', name: 'Card Table',   cost: 1000,  c1: '#2e6b4f', c2: '#1d4634', trim: '#e0a412' },
+  { id: 'neon',    name: 'Plum Press',   cost: 1500, c1: '#6e3f7a', c2: '#4a2853', trim: '#e8873a' },
+  { id: 'royal',   name: 'Ink Blue',     cost: 1500, c1: '#2a5f8a', c2: '#1b3f5e', trim: '#f0c419' },
+  { id: 'harbour', name: 'Harbour Teal', cost: 1800, c1: '#2f6f73', c2: '#1f4b4e', trim: '#efe4cb' },
+  { id: 'iron',    name: 'Cast Iron',    cost: 1800, c1: '#4a4640', c2: '#2f2c28', trim: '#c97a3a' },
+  { id: 'midnight', name: 'Midnight',    cost: 2200, c1: '#26304f', c2: '#171d33', trim: '#e0a412' },
+  { id: 'gold',    name: 'Newsprint',    cost: 3000, c1: '#cfc2a4', c2: '#a8997a', trim: '#211c16' },
   // Not for sale: earned by getting every achievement
   { id: 'gull',    name: 'Gilded Gull',  cost: 0, earned: true, c1: '#e0a412', c2: '#a8760a', trim: '#211c16' },
 ];
@@ -166,10 +166,10 @@ const SKINS = [
 // names follow CONFIG.symbols (lowest to highest value). Art lives in fx.js (REEL_ART), ids s-<set>-<slot>.
 const SYMBOL_SETS = [
   { id: 'fruit',   name: 'Fruit Stand', cost: 0,   desc: 'The classic print',                names: ['Cherry', 'Lemon', 'Grapes', 'Bell', 'Star', 'Diamond', 'Seven'] },
-  { id: 'dice',    name: 'Dice Den',    cost: 150, desc: 'Six faces and a lucky pair',        names: ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Lucky Pair'] },
-  { id: 'pier',    name: 'The Pier',    cost: 180, desc: 'Shells, buoys and the Lucky Gull',  names: ['Shell', 'Starfish', 'Fish', 'Buoy', 'Anchor', 'Pearl', 'Lucky Gull'] },
-  { id: 'cards',   name: 'Card Room',   cost: 180, desc: 'Four suits and the court',          names: ['Club', 'Diamond', 'Heart', 'Spade', 'Jack', 'Queen', 'King'] },
-  { id: 'foundry', name: 'Foundry',     cost: 220, desc: 'Nuts, bolts and a gold bar',        names: ['Nut', 'Bolt', 'Gear', 'Wrench', 'Hammer', 'Anvil', 'Gold Bar'] },
+  { id: 'dice',    name: 'Dice Den',    cost: 2000, desc: 'Six faces and a lucky pair',        names: ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Lucky Pair'] },
+  { id: 'pier',    name: 'The Pier',    cost: 2500, desc: 'Shells, buoys and the Lucky Gull',  names: ['Shell', 'Starfish', 'Fish', 'Buoy', 'Anchor', 'Pearl', 'Lucky Gull'] },
+  { id: 'cards',   name: 'Card Room',   cost: 2500, desc: 'Four suits and the court',          names: ['Club', 'Diamond', 'Heart', 'Spade', 'Jack', 'Queen', 'King'] },
+  { id: 'foundry', name: 'Foundry',     cost: 3000, desc: 'Nuts, bolts and a gold bar',        names: ['Nut', 'Bolt', 'Gear', 'Wrench', 'Hammer', 'Anvil', 'Gold Bar'] },
 ];
 // Theme packs: a machine colour and a matching symbol set together, for less than the two apart.
 // The price only counts the parts you don't own yet.
@@ -729,6 +729,19 @@ const STICKERS = [
   { id: 'pearl',   name: 'Pearl',         art: 's-pier-diamond',  bg: '#5fb3c9', how: 'Collect a misprint card',             test: () => misprintKinds() >= 1 },
   { id: 'nest',    name: 'Full Nest',     art: 's-pier-seven',    bg: '#9aa3a8', how: 'A million gulls in the roost',        test: () => (state.feats.bestGulls || 0) >= 1e6 },
   { id: 'vault',   name: 'Cracked Vault', art: 'e-lock',          bg: '#2e6b4f', how: 'Break the bank',                      test: () => (state.stats.breaks || 0) >= 1 },
+  // Crown shop (Dec 18): stickers you buy with crowns under Shop > Cosmetics. Yours for good, through every reset.
+  { id: 'lemon',   name: 'Sour Luck',     art: 's-lemon',         bg: '#e0a412', cost: 1000 },
+  { id: 'snake',   name: 'Snake Eyes',    art: 's-dice-cherry',   bg: '#efe4cb', cost: 1000 },
+  { id: 'bell',    name: 'Last Call',     art: 's-bell',          bg: '#c8402a', cost: 1100 },
+  { id: 'shell',   name: 'Seashell',      art: 's-pier-cherry',   bg: '#e98f7a', cost: 1100 },
+  { id: 'ticket',  name: 'Pier Ticket',   art: 'e-ticket',        bg: '#e0a412', cost: 1200 },
+  { id: 'spade',   name: 'Black Spade',   art: 's-cards-bell',    bg: '#9aa3a8', cost: 1300 },
+  { id: 'buoy',    name: 'Buoy',          art: 's-pier-bell',     bg: '#5fb3c9', cost: 1300 },
+  { id: 'wrench',  name: 'Teo\'s Wrench', art: 's-foundry-bell',  bg: '#cfc2a4', cost: 1400 },
+  { id: 'queen',   name: 'The Queen',     art: 's-cards-diamond', bg: '#e98f7a', cost: 1500 },
+  { id: 'boxcars', name: 'Boxcars',       art: 's-dice-diamond',  bg: '#c8402a', cost: 1600 },
+  { id: 'chip',    name: 'High Roller',   art: 'e-chip',          bg: '#2e6b4f', cost: 1800 },
+  { id: 'ice',     name: 'Ice Cold',      art: 's-diamond',       bg: '#26304f', cost: 2000 },
 ];
 
 // Card backs: the back of every card in your deck (Cards tab and the deck pile)
@@ -741,7 +754,18 @@ const CARD_BACKS = [
   { id: 'smudge',  name: 'Black Smudge',   how: 'Burn 50 jinx cards',                   test: () => (state.stats.jinxBurned || 0) >= 50 },
   { id: 'leaf',    name: 'Gold Leaf',      how: 'Gild 1,000 reels',                     test: () => state.stats.gilds >= 1000 },
   { id: 'wil',     name: 'Wil\'s Monogram', how: 'Finish the story',                     test: () => !!state.won },
+  // Crown shop (Dec 18): bought with crowns under Shop > Cosmetics
+  { id: 'stripe',  name: 'Candy Stripe',   cost: 1500 },
+  { id: 'dots',    name: 'Mustard Dots',   cost: 1800 },
+  { id: 'waves',   name: 'Pier Waves',     cost: 2000 },
+  { id: 'plaid',   name: 'Foundry Plaid',  cost: 2500 },
+  { id: 'sunburst', name: 'Sunburst',      cost: 3000 },
+  { id: 'vane',    name: 'Vane Stripes',   cost: 4000 },
 ];
+// Stickers and card backs for sale in the Crown shop, cheapest first
+const LOOK_SHOP = STICKERS.filter((x) => x.cost).map((x) => ({ kind: 'sticker', it: x }))
+  .concat(CARD_BACKS.filter((x) => x.cost).map((x) => ({ kind: 'back', it: x })))
+  .sort((a, b) => a.it.cost - b.it.cost);
 
 // Machine looks you can't buy: each one is earned (see also the Gilded Gull for every achievement)
 SKINS.push(

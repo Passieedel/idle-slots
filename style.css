@@ -760,6 +760,26 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
 .cb-leaf { background-color: #a06c00; background-image: repeating-linear-gradient(60deg, rgba(240,196,25,.6) 0 3px, transparent 3px 8px); }
 .cb-wil { background-color: #1b3f5e; background-image: radial-gradient(circle, #f0c419 0 1.5px, transparent 2px); background-size: 9px 9px; }
 .cb-wil span::before { content: 'W'; font-family: Rockwell, 'Roboto Slab', Georgia, serif; color: #f0c419; font-size: 1.4rem; }
+/* Prestige shop backs (Dec 18) */
+.cb-stripe { background-color: #c8402a; background-image: repeating-linear-gradient(90deg, #f7efdc 0 4px, transparent 4px 10px); }
+.cb-dots { background-color: #e0a412; background-image: radial-gradient(circle, #211c16 0 2px, transparent 2.5px), radial-gradient(circle, #211c16 0 2px, transparent 2.5px); background-size: 10px 10px; background-position: 0 0, 5px 5px; }
+.cb-waves { background-color: #2a7ab0; background-image: radial-gradient(circle at 50% 0, transparent 0 4px, rgba(247,239,220,.55) 4px 5.5px, transparent 6px); background-size: 12px 7px; }
+.cb-plaid { background-color: #2e6b4f; background-image: repeating-linear-gradient(0deg, rgba(224,164,18,.45) 0 3px, transparent 3px 13px), repeating-linear-gradient(90deg, rgba(33,28,22,.4) 0 6px, transparent 6px 13px), repeating-linear-gradient(90deg, transparent 0 9px, rgba(200,64,42,.7) 9px 10px, transparent 10px 13px); }
+.cb-sunburst { background-color: #e0a412; background-image: repeating-conic-gradient(from 0deg at 50% 50%, #c8402a 0 10deg, #e0a412 10deg 20deg); }
+.cb-sunburst span::before { content: ''; width: 12px; height: 12px; background: #f7efdc; border: 1.5px solid #211c16; border-radius: 50%; }
+.cb-vane { background-color: #211c16; background-image: repeating-linear-gradient(135deg, #f0c419 0 2px, transparent 2px 8px); }
+.cb-vane span { border-color: #f0c419; }
+.cb-vane span::before { content: 'V'; font-family: Rockwell, 'Roboto Slab', Georgia, serif; color: #f0c419; font-size: 1.3rem; background: #211c16; padding: 0 3px; }
+.look-shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr)); gap: 10px; }
+.look-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 12px 8px 10px; background: var(--sheet); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); color: var(--ink); text-align: center; }
+.look-tile:nth-child(odd) .sticker { transform: rotate(-4deg); }
+.look-tile:nth-child(even) .sticker { transform: rotate(5deg); }
+.look-tile .sticker, .look-tile .cardback { margin: 4px 0; }
+.look-tile b { font-size: .9rem; line-height: 1.15; }
+.look-tile small { font-size: .72rem; }
+.look-tile .btn { margin-top: auto; white-space: nowrap; padding: 6px 10px; }
+.look-tile.owned { box-shadow: none; opacity: .8; }
+.look-tile .check { margin-top: auto; font-size: .8rem; font-weight: 700; }
 .cardback.sm { width: 34px; height: 48px; }
 .cardback.sm span { top: 3px; left: 3px; right: 3px; bottom: 3px; }
 .pile { position: relative; display: inline-flex; align-items: flex-end; width: 50px; height: 58px; margin-right: 6px; flex: none; }

@@ -687,6 +687,16 @@ function shopUpgradesHtml() {
   }).join('') + '</div>';
 }
 const setStrip = (set, n = 7) => `<span class="set-strip">${[0, 1, 2, 3, 4, 5, 6, 7, 8].slice(0, n).map((i) => symSvg(i, set)).join('')}</span>`;
+// Stickers and card backs for crowns (Dec 18), kept through every reset
+const lookHow = (x) => x.cost ? `Crown shop · ${x.cost} crowns` : x.how;
+function lookShopHtml() {
+  const co = state.coll, ownedN = LOOK_SHOP.filter((l) => (l.kind === 'back' ? co.backs : co.stickers).includes(l.it.id)).length;
+  return `<h3>Stickers and card backs <small class="muted">yours for good · swap them in More › Collection · ${ownedN}/${LOOK_SHOP.length} owned</small></h3><div class="look-shop">` + LOOK_SHOP.map(({ kind, it }) => {
+    const own = (kind === 'back' ? co.backs : co.stickers).includes(it.id);
+    return `<div class="look-tile ${own ? 'owned' : ''}">${kind === 'back' ? backHtml(it.id) : stickerHtml(it)}<b>${esc(it.name)}</b><small class="muted">${kind === 'back' ? 'Card back' : 'Sticker'}</small>
+      ${own ? '<span class="check">✓ Owned</span>' : crownBtn(`data-look="${kind}" data-id`, it.id, it.cost, state.crowns >= it.cost)}</div>`;
+  }).join('') + '</div>';
+}
 function shopCosmeticsHtml() {
   let html = '<h3>Theme packs <small class="muted">a cabinet and matching reels, cheaper together</small></h3><div class="packs">' + THEME_PACKS.map((pk) => {
     const sk = SKINS.find((x) => x.id === pk.skin), owned = packOwned(pk.id), cost = packCost(pk.id), full = sk.cost + SYMBOL_SETS.find((x) => x.id === pk.set).cost;
@@ -705,7 +715,7 @@ function shopCosmeticsHtml() {
     return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
       <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? esc(sk.how || 'Earned') : `${sk.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
-  return html;
+  return html + lookShopHtml();
 }
 // New looks: repaint the cabinet and redraw the reels with the new symbols
 function applyLooks() { applySkin(); buildMachine(); }
@@ -747,6 +757,13 @@ function renderShop() {
     if (packOwned(pk.id)) { state.skin = pk.skin; state.symSet = pk.set; }
     else { if (!(await confirmCosmetic(pk.name, packCost(pk.id)))) return; if (!buyPack(pk.id)) return; sfx('gild'); confetti(40); }
     applyLooks(); save(); renderShop();
+  }));
+  p.querySelectorAll('[data-look]').forEach((b) => b.addEventListener('click', async () => {
+    const kind = b.dataset.look, it = (kind === 'back' ? CARD_BACKS : STICKERS).find((x) => x.id === b.dataset.id);
+    if (!(await confirmCosmetic(it.name + (kind === 'back' ? ' card back' : ' sticker'), it.cost))) return;
+    if (!buyLook(kind, it.id)) { sfx('error'); return; }
+    sfx('gild'); flash(`${it.name} is yours: ${kind === 'back' ? 'it is on your deck now' : 'it is on the machine now'}`);
+    renderStickers(); save(); renderAll();
   }));
 }
 
@@ -1587,17 +1604,17 @@ function deckPileHtml() {
 }
 function renderCollection() {
   const co = state.coll, earned = SKINS.filter((k) => k.earned);
-  let html = `<div class="hero-card slim"><div><h2>Collection</h2><p>Things you can only earn: stickers for the machine, card backs, rare card prints and machine looks you can't buy. Looks only, apart from foil cards: a foil does its draw twice and adds +${Math.round(VARIANTS.foilIncome * 100)}% income while it is in your hand.</p>
+  let html = `<div class="hero-card slim"><div><h2>Collection</h2><p>Stickers for the machine, card backs, rare card prints and machine looks you can't buy. Most are earned; some stickers and card backs are sold for crowns in Shop › Cosmetics. Looks only, apart from foil cards: a foil does its draw twice and adds +${Math.round(VARIANTS.foilIncome * 100)}% income while it is in your hand.</p>
     <p class="small muted">${co.stickers.length}/${STICKERS.length} stickers · ${co.backs.length}/${CARD_BACKS.length} card backs · ${foilKinds()} foil and ${misprintKinds()} misprint cards · ${earned.filter((k) => state.skins.includes(k.id)).length}/${earned.length} earned looks</p></div></div>`;
   html += `<h3>Stickers <small class="muted">tap to stick one on the machine (up to ${STICKER_SLOTS})</small></h3><div class="sticker-grid">` + STICKERS.map((st) => {
     const own = co.stickers.includes(st.id), on = co.stickerOn.includes(st.id);
-    return `<button class="sticker-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-sticker="${st.id}"` : 'disabled'}>${own ? stickerHtml(st) : '<span class="sticker blank">?</span>'}
-      <b>${own ? esc(st.name) : 'Not yet'}</b><small class="muted">${on ? 'On the machine' : esc(st.how)}</small></button>`;
+    return `<button class="sticker-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-sticker="${st.id}"` : 'disabled'}>${own || st.cost ? stickerHtml(st) : '<span class="sticker blank">?</span>'}
+      <b>${own || st.cost ? esc(st.name) : 'Not yet'}</b><small class="muted">${on ? 'On the machine' : esc(lookHow(st))}</small></button>`;
   }).join('') + '</div>';
   html += '<h3>Card backs</h3><div class="back-grid">' + CARD_BACKS.map((b) => {
     const own = co.backs.includes(b.id), on = co.back === b.id;
-    return `<button class="back-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-back="${b.id}"` : 'disabled'}>${own ? backHtml(b.id) : '<div class="cardback blank"><span>?</span></div>'}
-      <b>${own ? esc(b.name) : 'Not yet'}</b><small class="muted">${on ? 'In use' : esc(b.how)}</small></button>`;
+    return `<button class="back-tile ${own ? '' : 'locked'} ${on ? 'on' : ''}" ${own ? `data-back="${b.id}"` : 'disabled'}>${own || b.cost ? backHtml(b.id) : '<div class="cardback blank"><span>?</span></div>'}
+      <b>${own || b.cost ? esc(b.name) : 'Not yet'}</b><small class="muted">${on ? 'In use' : esc(lookHow(b))}</small></button>`;
   }).join('') + '</div>';
   html += '<h3>Machine looks you can\'t buy</h3><div class="skins">' + earned.map((sk) => {
     const own = state.skins.includes(sk.id), on = state.skin === sk.id;
