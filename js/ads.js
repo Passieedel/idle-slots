@@ -1,7 +1,7 @@
 // Rewarded ads behind one small interface. The game only calls:
 //   Ads.init()            start consent + ad SDK (the app calls it on start; safe to call again)
 //   Ads.show()            play one rewarded ad, resolves 'rewarded' | 'cancelled' | 'unavailable'
-//   Ads.real              true in the iOS/Android app (AdMob), false in a browser (placeholder)
+//   Ads.real              true in the Android app (AdMob), false in a browser (placeholder)
 //   Ads.privacyOptions    true when the player must be able to change their ad consent (EEA/UK)
 //   Ads.openPrivacyOptions()
 // To swap ad networks later, only this file changes.
@@ -9,18 +9,16 @@
 // ---------------------------------------------------------------------------
 // Ad setup. Before release: set testMode to false and fill in your own ad unit IDs
 // (AdMob > Apps > your app > Ad units, format "Rewarded"). Ad unit IDs contain a "/".
-// The app IDs (with a "~") go in android/.../strings.xml and ios/App/App/Info.plist.
+// The app ID (with a "~") goes in android/.../strings.xml.
 // ---------------------------------------------------------------------------
 const AD_SETUP = {
   testMode: false,
   rewarded: {
     android: 'ca-app-pub-3151782348693965/2197580934', // AdMob unit "Crowns reward"
-    ios: 'ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN',
   },
   // Google's own demo units; they always serve test ads and are safe to tap
   testRewarded: {
     android: 'ca-app-pub-3940256099942544/5224354917',
-    ios: 'ca-app-pub-3940256099942544/1712485313',
   },
   loadTimeoutMs: 10000,
 };
@@ -29,7 +27,7 @@ const Ads = (() => {
   const real = typeof Native !== 'undefined' && Native.isApp;
   const AdMob = real ? Native.plugin('AdMob') : null;
   const unitId = () => {
-    const p = Native.platform === 'ios' ? 'ios' : 'android';
+    const p = 'android'; // Android only: there is no iOS build
     const id = AD_SETUP.testMode ? AD_SETUP.testRewarded[p] : AD_SETUP.rewarded[p];
     return /X{6}/.test(id) ? AD_SETUP.testRewarded[p] : id; // never request a placeholder ID
   };
@@ -46,10 +44,6 @@ const Ads = (() => {
   async function start() {
     // If the consent check fails (offline, or no privacy message set up in AdMob yet), only test ads may load
     try { canRequest = await consent(); } catch (e) { canRequest = AD_SETUP.testMode; }
-    if (Native.platform === 'ios') {
-      // If an IDFA message is set up in AdMob, UMP already asked; otherwise ask once here
-      try { const t = await AdMob.trackingAuthorizationStatus(); if (t.status === 'notDetermined') await AdMob.requestTrackingAuthorization(); } catch (e) { /* iOS < 14 */ }
-    }
     if (!canRequest) { started = null; return; } // ask again at the next ad
     await AdMob.initialize({ initializeForTesting: AD_SETUP.testMode, maxAdContentRating: 'Teen' });
     preload();
