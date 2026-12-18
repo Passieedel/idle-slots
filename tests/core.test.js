@@ -147,25 +147,35 @@ t('deck building', () => {
   assert.equal(g('state.deck.length'), g('SPECIALS.filter((sp) => specUnlocked(sp) && !sp.risky).length'), 'every unlocked card that is not mixed joins the deck');
   assert.ok(!g('state.deck.some((id) => specById(id).risky)'), 'mixed cards never join by themselves');
   assert.equal(g('deckMin()'), 52); assert.equal(g('deckCount()'), 52 + g('state.deck.length'));
-  // copies: up to copyCap(), each copy is its own card in the deck
+  // copies: up to copyCap(), each copy is its own card in the deck. Edits go to the planned deck (nextDeck()).
   const id = g('state.deck[0]');
-  assert.ok(g(`addCard("${id}")`) && g(`addCard("${id}")`)); assert.equal(g(`copiesOf("${id}")`), 3);
+  assert.ok(g(`addCard("${id}")`) && g(`addCard("${id}")`)); assert.equal(g(`copiesOf("${id}", nextDeck())`), 3);
+  assert.equal(g(`copiesOf("${id}")`), 1, 'the deck in play keeps its cards until the next run');
   assert.ok(!g(`addCard("${id}")`), 'copy cap'); g('state.chipShop.sleeves = 1'); assert.ok(g(`addCard("${id}")`));
+  assert.equal(g(`deckIds().filter((c) => isSpec(c) && specOf(c).id === "${id}").length`), 1, 'draws use the deck in play');
+  assert.ok(g('planPending()')); g('applyPlan()'); assert.ok(!g('planPending()'));
   assert.equal(g(`deckIds().filter((c) => isSpec(c) && specOf(c).id === "${id}").length`), 4);
   // number cards come out freely while the deck stays at 52 or more
-  g('state.deck = state.deck.slice(0, 5)'); assert.equal(g('deckCount()'), 57);
-  assert.equal(g('cutWhere((c) => cardRank(c) <= 5)'), 5, 'only 5 fit before the minimum'); assert.equal(g('deckCount()'), 52);
+  g('state.plan = null; state.deck = state.deck.slice(0, 5)'); assert.equal(g('deckCount()'), 57);
+  assert.equal(g('cutWhere((c) => cardRank(c) <= 5)'), 5, 'only 5 fit before the minimum'); assert.equal(g('deckCount(nextDeck())'), 52);
+  assert.equal(g('state.cut.length'), 0, 'cuts wait for the next run too');
   assert.ok(!g('toggleCut(51)'), 'the deck never drops below 52'); assert.ok(!g(`removeCard("${g('state.deck[0]')}")`));
-  assert.ok(g('toggleCut(state.cut[0])'), 'a cut card goes back in'); assert.ok(g(`removeCard("${g('state.deck[0]')}")`));
-  g('state.vault.scissors = 2'); assert.equal(g('deckMin()'), 44); assert.ok(g('toggleCut(51)'));
+  assert.ok(g('toggleCut(nextDeck().cut[0])'), 'a cut card goes back in'); assert.ok(g(`removeCard("${g('state.deck[0]')}")`));
+  g('applyPlan()'); assert.equal(g('state.cut.length'), 4);
+  // undoing a change leaves no plan
+  g('state.chipShop.sleeves = 2'); assert.ok(g(`addCard("${g('state.deck[0]')}")`) && g('planPending()'));
+  assert.ok(g(`removeCard("${g('state.deck[0]')}")`)); assert.ok(!g('planPending()'), 'a plan equal to the deck in play is dropped');
+  g('state.vault.scissors = 2'); assert.equal(g('deckMin()'), 44); assert.ok(g('toggleCut(51)')); g('applyPlan()');
   // a deck that shrank below its minimum (scissors gone) gets number cards back
   g('state.vault.scissors = 0; syncDeck()'); assert.ok(g('deckCount() >= 52'));
-  g('uncutAll()'); assert.equal(g('state.cut.length'), 0);
+  g('uncutAll(); applyPlan()'); assert.equal(g('state.cut.length'), 0);
   // the deck can grow without limit
-  g('for (const sp of SPECIALS.filter(specUnlocked)) addCard(sp.id)'); assert.ok(g('deckCount()') > 60);
+  g('for (const sp of SPECIALS.filter(specUnlocked)) addCard(sp.id)'); assert.ok(g('deckCount(nextDeck())') > 60);
   g('state.stats.smelts = 1'); const fresh = g('syncDeck().map((x) => x.id)'); assert.ok(fresh.includes('key'), 'new unlocks are reported');
-  assert.ok(g('inDeck("key")'));
+  assert.ok(g('inDeck("key") && inDeck("key", nextDeck())'), 'a new unlock joins the deck in play and the plan');
   assert.ok(!g('addCard("heirloom")'), 'locked cards cannot be added');
+  // a cash-out starts the next run with the planned deck
+  g('newRun()'); assert.ok(!g('planPending()')); assert.ok(g('deckCount()') > 60);
   // old saves from the slot deck: unlocked cards that had no room join
   g('state.deck = ["croupier"]; state.deckV = undefined; syncDeck()'); assert.ok(g('inDeck("chip") && inDeck("croupier") && state.deckV === 2'));
   // challenge helpers unlock when the challenge is first played
@@ -269,7 +279,7 @@ t('test pass fixes (Dec 12)', () => {
   fresh(); g('state.challenges = { tight: { best: 15, done: true }, bare: { best: 9, done: false } }; state.chipsThisSmelt = CONFIG.smeltMinChips; smelt()');
   assert.ok(g('hasC("tight")')); assert.equal(g('state.challenges.tight.best'), 0); assert.equal(g('state.challenges.bare'), undefined);
   // taking the last undrawn casino card out of the deck still ends the round
-  fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); addMeterRaw(cardNeed()*2)');
+  fresh(); g('state.stats.cashouts = 2; syncDeck(); state.hand = Array.from({length:52},(_,i)=>i).concat([specId("croupier")]); toggleDeck("chip"); applyPlan(); addMeterRaw(cardNeed()*2)');
   assert.equal(g('state.rounds'), 1); assert.ok(g('state.hand.length') >= 1, 'drawing goes on in round 2');
   // starting a challenge pays frames like a cash-out
   fresh(); g('state.stats.cashouts = 3; state.money = 1e12; for (let i = 0; i < 4; i++) buyReel(); for (let c = 0; c < 5; c++) state.rows[0].reels[c] = 60; state.rounds = 2; state.earned = 1e9; startChallenge("bare")');
@@ -286,7 +296,8 @@ t('achievements', () => {
   g('state.ach = {}; state.feats = {}; state.stats.spins = 0; state.crowns = 0');
   g('state.stats.spins = 500'); const got = g('checkAchievements().map((a) => a.id).join()');
   assert.ok(got.includes('spin3'), 'spin goal reached: ' + got);
-  assert.ok(g('state.crowns') >= 5, 'Regular Customer pays 5 crowns');
+  assert.equal(g('state.crowns'), 0, 'achievements never pay crowns (only ads and the daily bonus do)');
+  assert.ok(g('ACHIEVEMENTS.every((a) => !a.reward || !a.reward.crowns)'), 'no achievement lists a crown reward');
   assert.equal(g('checkAchievements().filter((a) => a.id === "spin3").length'), 0, 'never twice');
   g('spinFeats([{ combo: { key: "jackpot" }, syms: [6,6,6,6,6] }, { combo: { key: "mega" }, syms: [6,6,6,6,6] }, { combo: { key: "pair" }, syms: [1,1,2] }], 10, 0, true)');
   assert.ok(g('state.feats.jj && state.feats.fullboard && state.feats.pulls === 1'), 'spin feats recorded');

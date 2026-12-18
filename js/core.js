@@ -35,7 +35,7 @@ function newState() {
     chips: 0, chipsThisSmelt: 0, chipShop: {}, ladder: 0, lastEarned: 0,
     gold: 0, vault: {}, perks: {},
     shards: 0, sockets: [], gems: [], gemSeq: 0,
-    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
+    album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, plan: null, deckSeen: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, boostUntil: 0, chipBonus: 0,
     freeSpins: 0, freeMult: 1,
@@ -308,8 +308,13 @@ function specUnlockText(sp) {
 const deckMin = () => Math.max(1, CONFIG.deckMin - 4 * lvl(state.vault, 'scissors'));
 const copyCap = () => CONFIG.deckCopies + lvl(state.chipShop, 'sleeves') + lvl(state.vault, 'deckbox');
 const specById = (id) => SPECIALS.find((x) => x.id === id);
-const copiesOf = (id) => (state.deck || []).filter((x) => x === id).length;
-const inDeck = (id) => (state.deck || []).includes(id);
+// Deck changes wait for the next run (Pascal, Dec 18): the deck you play stays as it is until a cash-out (or any
+// other reset that starts a new run). Edits go to state.plan, a copy that becomes the deck then; null = no changes.
+// The readers below take d = { deck, cut }: the deck in play by default, or nextDeck() for the planned one.
+const liveDeck = () => ({ deck: state.deck || [], cut: state.cut });
+const nextDeck = () => state.plan || liveDeck();
+const copiesOf = (id, d = liveDeck()) => d.deck.filter((x) => x === id).length;
+const inDeck = (id, d = liveDeck()) => d.deck.includes(id);
 // Cached briefly: card draws ask for the deck size on every spin, and late decks hold hundreds of cards
 let specMemo = { deck: null, n: -1, at: 0, out: null, last: null };
 function specsInDeck() {
@@ -319,9 +324,9 @@ function specsInDeck() {
   specMemo = { deck: d, n: d.length, at: now, out, last: d[d.length - 1] };
   return out;
 }
-function specsInDeckNow() {
+function specsInDeckNow(list = state.deck || []) {
   const seen = {}, out = [];
-  for (const id of state.deck || []) {
+  for (const id of list) {
     const sp = specById(id);
     if (!sp || !specUnlocked(sp)) continue;
     const k = seen[id] || 0; seen[id] = k + 1;
@@ -329,9 +334,11 @@ function specsInDeckNow() {
   }
   return out;
 }
-const numbersInDeck = () => 52 - state.cut.length;
-const deckCount = () => numbersInDeck() + specsInDeck().length; // the cards you chose (no jinx)
-// Adds newly unlocked cards, keeps copies within the cap and the deck at its minimum. Returns new unlocks.
+const numbersInDeck = (d = liveDeck()) => 52 - d.cut.length;
+// the cards you chose (no jinx), in play or in d
+const deckCount = (d) => (d && d.deck !== state.deck ? numbersInDeck(d) + specsInDeckNow(d.deck).length : numbersInDeck() + specsInDeck().length);
+// Adds newly unlocked cards (to the deck in play right away, and to the plan), keeps copies within the cap and
+// both decks at their minimum. Returns new unlocks.
 function syncDeck() {
   if (!Array.isArray(state.deck)) {
     state.deck = SPECIALS.filter((sp) => specUnlocked(sp) && !sp.risky && !state.specOff[sp.id]).map((sp) => sp.id);
@@ -342,33 +349,59 @@ function syncDeck() {
     for (const sp of SPECIALS) if (specUnlocked(sp) && !sp.risky && !inDeck(sp.id)) state.deck.push(sp.id);
     state.deckV = 2;
   }
+  const decks = state.plan ? [liveDeck(), state.plan] : [liveDeck()];
   const fresh = SPECIALS.filter((sp) => specUnlocked(sp) && !state.deckSeen.includes(sp.id));
-  for (const sp of fresh) { state.deckSeen.push(sp.id); if (!sp.risky && !inDeck(sp.id)) state.deck.push(sp.id); }
-  const cap = copyCap(), n = {};
-  state.deck = state.deck.filter((id) => (n[id] = (n[id] || 0) + 1) <= cap);
-  while (deckCount() < deckMin() && state.cut.length) state.cut.pop();
+  for (const sp of fresh) { state.deckSeen.push(sp.id); if (!sp.risky) for (const d of decks) if (!inDeck(sp.id, d)) d.deck.push(sp.id); }
+  const cap = copyCap();
+  for (const d of decks) {
+    const n = {};
+    const kept = d.deck.filter((id) => (n[id] = (n[id] || 0) + 1) <= cap);
+    if (kept.length !== d.deck.length) d.deck.splice(0, d.deck.length, ...kept);
+    while (deckCount(d === decks[0] ? undefined : d) < deckMin() && d.cut.length) d.cut.pop();
+  }
   if (fresh.length) hook('cardUnlock', fresh);
   return fresh;
+}
+// The planned deck, made on the first edit
+function editPlan() {
+  syncDeck();
+  if (!state.plan) state.plan = { deck: state.deck.slice(), cut: state.cut.slice() };
+  return state.plan;
+}
+const sameList = (a, b) => a.length === b.length && a.slice().sort().join() === b.slice().sort().join();
+// After an edit: a plan that ended up the same as the deck in play is no plan
+function tidyPlan() { const p = state.plan; if (p && sameList(p.deck, state.deck) && sameList(p.cut, state.cut)) state.plan = null; }
+const planPending = () => { tidyPlan(); return !!state.plan; };
+function dropPlan() { const had = !!state.plan; state.plan = null; return had; }
+// New run: the planned deck becomes the deck
+function applyPlan() {
+  if (!state.plan) return false;
+  state.deck = state.plan.deck; state.cut = state.plan.cut; state.plan = null;
+  return true;
 }
 function addCard(id) {
   const sp = specById(id);
   if (!sp || !specUnlocked(sp)) return false;
-  syncDeck();
-  if (copiesOf(id) >= copyCap()) return false;
-  state.deck.push(id);
+  const p = editPlan();
+  if (copiesOf(id, p) >= copyCap()) return false;
+  p.deck.push(id);
+  tidyPlan();
   return true;
 }
 function removeCard(id) {
-  syncDeck();
-  if (!inDeck(id) || deckCount() - 1 < deckMin()) return false;
-  state.deck.splice(state.deck.lastIndexOf(id), 1);
+  const p = editPlan();
+  if (!inDeck(id, p) || deckCount(p) - 1 < deckMin()) return false;
+  p.deck.splice(p.deck.lastIndexOf(id), 1);
+  tidyPlan();
   return true;
 }
 // One tap: in the deck → out (all copies), out → in (one copy)
 function toggleDeck(id) {
-  if (!inDeck(id)) return addCard(id);
-  if (deckCount() - copiesOf(id) < deckMin()) return false;
-  state.deck = state.deck.filter((x) => x !== id);
+  const p = editPlan();
+  if (!inDeck(id, p)) return addCard(id);
+  if (deckCount(p) - copiesOf(id, p) < deckMin()) return false;
+  p.deck = p.deck.filter((x) => x !== id);
+  tidyPlan();
   return true;
 }
 function deckIds() {
@@ -573,21 +606,23 @@ function burnJinx() {
   state.burned.push(c);
   return true;
 }
-// Take a number card out of the deck (or put it back). The deck has to stay at its minimum.
+// Take a number card out of the planned deck (or put it back). The deck has to stay at its minimum.
 function toggleCut(c) {
   if (!isNormal(c)) return false;
-  if (state.cut.includes(c)) { state.cut = state.cut.filter((x) => x !== c); return true; }
-  if (deckCount() - 1 < deckMin() || state.hand.includes(c) || deckLeft().length <= 1) return false;
-  state.cut.push(c);
+  const p = editPlan();
+  if (p.cut.includes(c)) { p.cut = p.cut.filter((x) => x !== c); tidyPlan(); return true; }
+  if (deckCount(p) - 1 < deckMin()) return false;
+  p.cut.push(c);
+  tidyPlan();
   return true;
 }
 // Many at once: take out every number card that passes test (as far as the minimum allows), or put them all back
 function cutWhere(test) {
   let n = 0;
-  for (let c = 0; c < 52; c++) if (test(c) && !state.cut.includes(c) && toggleCut(c)) n++;
+  for (let c = 0; c < 52; c++) if (test(c) && !nextDeck().cut.includes(c) && toggleCut(c)) n++;
   return n;
 }
-function uncutAll() { const n = state.cut.length; state.cut = []; return n; }
+function uncutAll() { const p = editPlan(), n = p.cut.length; p.cut = []; tidyPlan(); return n; }
 function frameCard(c) {
   if (!(state.frames > 0) || !isNormal(c) || !state.album.includes(c)) return false;
   state.frames--;
@@ -815,7 +850,7 @@ function chBonus(id) {
 const challengeChipMult = () => CHALLENGES.reduce((a, t) => a * chBonus(t.id), 1);
 
 // Daily Challenge: one unlocked challenge a day (same for everyone on that date) with a higher goal.
-// Reaching it adds CH_BONUS.daily to that challenge's bonus for good, and pays a few crowns.
+// Reaching it adds CH_BONUS.daily to that challenge's bonus for good.
 function dailyChallenge(d = new Date()) {
   const open = CHALLENGES.filter((t) => challengeUnlocked(t));
   if (!open.length) return null;
@@ -828,7 +863,6 @@ function trackDailyChallenge() {
   state.dailyCh = { day: dc.day, done: true };
   state.chDaily = state.chDaily || {};
   state.chDaily[dc.t.id] = (state.chDaily[dc.t.id] || 0) + 1;
-  state.crowns += CH_BONUS.dailyCrowns;
   state.stats.dailyChs = (state.stats.dailyChs || 0) + 1;
   hook('dailyChallenge', dc);
 }
@@ -1041,6 +1075,7 @@ function startingCards() {
 function newRun() {
   const last = state.earned || 0;
   Object.assign(state, freshRun(state));
+  applyPlan();
   // Achievement bonus "head start": begin with a share of what the last run earned
   if (achP('start') > 0) state.money += last * Math.min(0.05, achP('start'));
   state.chipBonus = 0;

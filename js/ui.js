@@ -117,7 +117,6 @@ function switchTab(id) {
   delete state.tabsNew[id];
   renderAll();
   gazetteTick();
-  renderDock(nextGoal());
   window.scrollTo(0, 0);
 }
 // Why a tab deserves attention right now (drives the dots)
@@ -404,12 +403,14 @@ function renderSpinLog() {
 // ---------------------------------------------------------------------------
 // Next goal: always tells the player what to aim for
 // ---------------------------------------------------------------------------
+// Pascal (Dec 18): no cash-out bar, button or pop-up outside the Cash Out tab. Before the first
+// cash-out the goal card only points to the tab once, without a button.
+const cashoutOpenGoal = () => ({ title: 'Cash Out is open', text: 'Under Prestige, the Cash Out tab trades this run for chips. Chips buy permanent upgrades and open the chip ladder.', p: 1 });
 function nextGoal() {
   const L = totalLevels();
-  if (state.stats.cashouts > 0 && cashoutWorthIt()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'This run is worth more chips than you have now. Cash out and come back stronger.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
-  if (state.offer) return { title: 'Pick a card', text: 'A card is waiting for you. Each one boosts this run.', p: 1, cta: 'Show cards', act: () => renderOffer(), hot: true };
+  if (state.offer) return { title: 'Pick a card', text: 'A card is waiting for you under the slots and in Cards.', p: 1, cta: 'Pick', act: () => switchTab('machine') };
   if (reelCount() < 3) return { title: `Buy reel ${reelCount() + 1}`, text: state.speedLvl === 0 ? `Pull the lever to win coins. Reel ${CONFIG.autospinAtReels} turns on autospin, so the machine spins by itself.` : 'More reels mean bigger combos. Each reel also pays on its own.', p: state.money / nextReelCost() };
-  if (state.stats.cashouts === 0 && firstCashoutReady()) return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Your first cash-out: trade this run for chips. Chips buy permanent upgrades and open the chip ladder, so the next run goes much faster.', sub: 'Your first prestige', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
+  if (state.stats.cashouts === 0 && firstCashoutReady()) return cashoutOpenGoal();
   if (state.stats.gilds === 0) {
     const best = Math.max(...state.rows.flatMap((row) => row.reels)), cap = CONFIG.goldCap(0);
     const nm = CONFIG.milestones.find((m) => m > best);
@@ -418,7 +419,7 @@ function nextGoal() {
   if (state.stats.cashouts === 0) {
     if (L < CONFIG.cashoutMinLevels) return { sub: `${L}/${CONFIG.cashoutMinLevels} levels`, title: `Reach ${fmt(CONFIG.cashoutMinLevels)} levels`, text: `Your reels have ${L} levels in total. At ${fmt(CONFIG.cashoutMinLevels)} you can cash out for chips: a permanent boost for every run after.`, p: L / CONFIG.cashoutMinLevels };
     if (!state.stats.gilds) return { title: 'Gild a reel, then cash out', text: `You could cash out for ${fmt(chipsOnCashout())} chips, but a gilded reel and a few cards first make it worth much more.`, p: Math.max(...state.rows.flatMap((row) => row.reels)) / CONFIG.goldCap(0) };
-    return { title: `Cash out: +${fmt(chipsOnCashout())} chips`, text: 'Chips buy permanent upgrades and unlock new systems on the chip ladder. Your next run will be much faster.', p: 1, cta: 'Cash out', act: () => switchTab('cashout'), hot: true };
+    return cashoutOpenGoal();
   }
   const rung = LADDER[state.ladder];
   if (rung && state.chips + chipsOnCashout() >= rungCost(state.ladder) * 0.5) {
@@ -492,34 +493,16 @@ function updateUI() {
   if (showMeter) {
     $('meter-fill').style.width = Math.min(100, (100 * state.meter) / need) + '%';
     $('meter').setAttribute('aria-valuenow', Math.round(Math.min(100, (100 * state.meter) / need)));
-    $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card!' : ''}`;
+    $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card below' : ''}`;
   }
-  if (state.offer && Date.now() - (state.offerAt || 0) > 30000) chooseCard(state.offer[rand(state.offer.length)]);
+  if (state.offer && Date.now() - (state.offerAt || 0) > PICK_SECS * 1000) chooseCard(state.offer[rand(state.offer.length)]);
+  pickTimer();
 
   // machine
-  if (tab === 'machine') updateMachine(); else renderDock(nextGoal());
+  if (tab === 'machine') updateMachine();
   updateTabs();
 }
 
-// Goal dock: the Machine's goal card shows the goal, and other tabs stay clean (Pascal: the cash-out
-// bar belongs on the Machine only). A hot goal elsewhere shows as the one marker on the tab bar.
-function renderDock(g) {
-  const d = $('dock');
-  const off = true;
-  d.classList.toggle('hidden', off);
-  d.classList.toggle('hot', !!g.hot);
-  document.body.classList.toggle('no-dock', off);
-  if (off) return;
-  const key = g.title + '|' + (g.cta || '') + '|' + !!g.hot + '|' + (g.sub || '');
-  if (d.dataset.k !== key) {
-    d.dataset.k = key;
-    d.innerHTML = `<div class="dock-goal ${g.hot ? 'hot' : ''}" id="dock-goal"><div class="dock-title">${esc(g.title)}</div>${g.sub ? `<div class="dock-sub">${esc(g.sub)}</div>` : ''}<div class="progress thin"><i></i></div></div>
-      ${g.cta ? `<button class="btn gold small" id="dock-cta">${esc(g.cta)}</button>` : ''}`;
-    $('dock-goal').addEventListener('click', () => { if (g.cta) g.act(); else modal({ title: esc(g.title), body: `<p>${esc(g.text)}</p>` }); });
-    if (g.cta) $('dock-cta').addEventListener('click', (e) => { e.stopPropagation(); g.act(); });
-  }
-  d.querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
-}
 const lastMs = {};
 function milestonePop(wrap, l) {
   sparkle(wrap);
@@ -587,6 +570,19 @@ function updateMachine() {
   $('mech-btn').classList.toggle('on', mechanicWorking());
   document.querySelectorAll('.mode').forEach((b) => { const on = String(buyMode) === b.dataset.mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
   // goal
+  const goal = $('goal');
+  if (state.offer) {
+    const pk = 'pick|' + pickKey();
+    if (goal.dataset.k !== pk) {
+      if (!goal.classList.contains('picking') && goal.offsetHeight) goal.style.height = goal.offsetHeight + 'px'; // keeps its size: nothing under it moves
+      goal.dataset.k = pk;
+      goal.classList.add('picking');
+      goal.innerHTML = pickHtml();
+      wirePick(goal);
+    }
+    return updateBreakdown();
+  }
+  if (goal.classList.contains('picking')) { goal.classList.remove('picking'); goal.style.height = ''; }
   const g = nextGoal();
   const gk = g.title + g.text;
   if ($('goal').dataset.k !== gk) {
@@ -596,8 +592,9 @@ function updateMachine() {
     if (g.cta) $('goal-btn').addEventListener('click', g.act);
   }
   $('goal').querySelector('.progress i').style.width = Math.min(100, Math.max(2, 100 * (g.p || 0))) + '%';
-  renderDock(g);
-  // income breakdown
+  updateBreakdown();
+}
+function updateBreakdown() {
   const f = incomeFactors();
   const fh = f.length ? f.map(([n, v]) => `<div class="kv"><span>${esc(n)}</span><b>×${v >= 100 ? fmt(v) : v.toFixed(2)}</b></div>`).join('') : '<p class="small muted">No multipliers yet. Cards, chips and gold add them.</p>';
   if ($('breakdown').innerHTML !== fh) $('breakdown').innerHTML = fh;
@@ -766,26 +763,38 @@ function cardEffect(c) {
   const r = cardRank(c);
   return [`income +${4 * r}%`, `+${(0.1 * r).toFixed(1)} luck`, `spins ${r}% faster`, `card meter +${3 * r}%`][cardSuit(c)];
 }
-function renderOffer() {
-  const el = $('offer');
-  if (!state.offer) { el.classList.remove('show'); el.innerHTML = ''; el.dataset.k = ''; return; }
+// Card choice (Pascal, Dec 18: the pop-up over the machine was in the way). No pop-up any more: the choice sits in
+// the goal card under the slots and at the top of Cards, and the machine keeps playing while it waits.
+const PICK_SECS = 30; // the croupier picks for you after this long
+function pickHtml() {
+  if (!state.offer) return '';
   const adOk = settings.adOffers !== false && cardAdReady();
-  const key = state.offer.join(',') + '|' + state.pendingDraws + '|' + adOk;
-  if (el.dataset.k === key && el.classList.contains('show')) return; // rebuilding would swallow a tap
-  el.dataset.k = key;
-  el.innerHTML = ink(`<div class="offer-card"><div class="offer-title">Pick a card${state.pendingDraws ? ` <small>(${state.pendingDraws} more to draw)</small>` : ''}</div><div class="offer-cards">`
-    + state.offer.map((c) => `<button class="offer-pick" data-card="${c}">${cardHtml(c, 'big')}<small>${esc(cardEffect(c))}</small></button>`).join('')
-    + `</div>${adOk ? `<button class="btn ad-offer" id="card-ad">📺 Watch an ad: draw 1 extra card <small>(${CONFIG.cardAd.perDay - (adUses().card || 0)} left today)</small></button>` : ''}<div class="small muted">The croupier picks for you after 30 seconds.</div></div>`);
-  el.classList.add('show');
-  const ad = el.querySelector('#card-ad');
-  if (ad) ad.addEventListener('click', async () => {
+  const head = `<div class="pick-head"><span class="goal-label">Pick a card</span>${state.pendingDraws ? `<small class="muted">${state.pendingDraws} more to draw</small>` : ''}${adOk ? `<button class="link-btn pick-ad" data-pickad="1" title="${CONFIG.cardAd.perDay - (adUses().card || 0)} left today">📺 +1 extra card</button>` : ''}</div>`;
+  const row = `<div class="pick-row" style="grid-template-columns:repeat(${state.offer.length},1fr)">` + state.offer.map((c) => `<button class="pick-card" data-card="${c}" title="${esc(cardLabel(c) + ': ' + cardEffect(c))}">${cardHtml(c, 'xs')}<small>${esc(cardEffect(c))}</small></button>`).join('') + '</div>';
+  return ink(head + row + `<div class="pick-foot"><div class="progress thin pick-timer"><i></i></div><small class="muted pick-left"></small></div>`);
+}
+const pickKey = () => (state.offer ? state.offer.join(',') + '|' + state.pendingDraws + '|' + (settings.adOffers !== false && cardAdReady()) : '');
+function wirePick(root) {
+  root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { if (!state.offer) return; sfx('card'); chooseCard(+b.dataset.card); save(); }));
+  root.querySelectorAll('[data-pickad]').forEach((b) => b.addEventListener('click', async () => {
     state.offerAt = Date.now() + 60000; // no auto-pick while the ad plays
     const watched = await playAd('the extra card');
     state.offerAt = Date.now();
     if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
-    if (watched && adExtraDraw()) { sfx('card'); flash('🃏 One extra card on its way after this pick'); el.dataset.k = ''; save(); renderOffer(); }
-  });
-  el.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { sfx('card'); chooseCard(+b.dataset.card); save(); }));
+    if (watched && adExtraDraw()) { sfx('card'); flash('🃏 One extra card on its way after this pick'); save(); renderOffer(); }
+  }));
+  pickTimer();
+}
+// The croupier's countdown bar in every open choice
+function pickTimer() {
+  if (!state.offer) return;
+  const left = Math.max(0, PICK_SECS - (Date.now() - (state.offerAt || 0)) / 1000);
+  document.querySelectorAll('.pick-timer i').forEach((i) => { i.style.width = Math.min(100, (100 * left) / PICK_SECS) + '%'; });
+  document.querySelectorAll('.pick-left').forEach((e) => { e.textContent = left > PICK_SECS ? 'ad playing' : `croupier picks in ${Math.ceil(left)}s`; });
+}
+function renderOffer() {
+  if (tab === 'cards') renderCards();
+  if (tab === 'machine') { $('goal').dataset.k = ''; updateMachine(); }
 }
 
 // Batch card notifications into one message
@@ -824,12 +833,19 @@ hooks.won = () => setTimeout(showWon, 600);
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${inDeck(sp.id) ? 'It joined your deck.' : sp.risky ? 'A mixed card: add it to your deck in Cards if it fits your plan.' : 'Add it to your deck in Cards.'}`, specMono(sp)); if (list.some((sp) => !inDeck(sp.id))) { state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; } };
 hooks.achievement = (list) => {
   sfx('gild');
-  if (list.length > 3) { toast(`${list.length} achievements earned! See More > Achievements.`, '🏅'); return; }
+  if (list.length > 3) {
+    // a batch (often right after an update adds new achievements) still says what it paid
+    const sum = {};
+    for (const a of list) for (const k of Object.keys(a.reward || {})) if (typeof a.reward[k] === 'number') sum[k] = (sum[k] || 0) + a.reward[k];
+    const paid = achRewardText(sum);
+    toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}! See More > Achievements.`, '🏅');
+    return;
+  }
   for (const a of list) toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
 };
 hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
 hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
-hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good, +${CH_BONUS.dailyCrowns} crowns.`, '🏆'); };
+hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good.`, '🏆'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -856,15 +872,17 @@ function wireShop(root, items) {
 
 function renderCards() {
   const hand = bestHand(normalHand());
-  const held = new Set(state.hand), album = new Set(state.album), cut = new Set(state.cut);
+  const nd = nextDeck(), planned = planPending();
+  const held = new Set(state.hand), album = new Set(state.album), cut = new Set(nd.cut);
   let html = `<div class="panel-head"><div><h2>Your hand: ${esc(hand.name)} <span class="accent">×${hand.mult} income</span></h2>
     <p class="muted">Round ${state.rounds + 1} through the deck · ${deckLeft().length} cards left${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
     ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
+  if (state.offer) html += `<div class="card pick-box">${pickHtml()}</div>`;
   html += `<div class="hand">${deckPileHtml()}${state.hand.length ? state.hand.map((c) => cardHtml(c, 'sm')).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
   if (state.frames > 0) html += `<div class="callout">🖼️ You have ${state.frames} frame${state.frames > 1 ? 's' : ''}. Click a card in your album to frame it: its suit bonus then applies forever.</div>`;
   html += '<div class="suits">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''} st${i}"><div class="suit-icon">${s.icon}</div><div><b>${s.name}</b><div class="small muted">${s.desc}</div></div><div class="suit-val">${suitSum(i)}</div></div>`).join('') + '</div>';
   html += `<h3>Album <small class="muted">${state.album.length}/52 · +${(CONFIG.albumBonus * (1 + lvl(state.vault, 'album')) * 100).toFixed(1)}% income per card</small></h3>`;
-  if (cutMode) html += `<p class="callout small">Tap number cards to take them out of your deck or put them back. Your deck keeps at least ${deckMin()} cards.</p>`;
+  if (cutMode) html += `<p class="callout small">Tap number cards to take them out of your deck or put them back. Your deck keeps at least ${deckMin()} cards. Changes start with your next run.</p>`;
   html += '<div class="album">';
   for (let si = 0; si < 4; si++) {
     html += '<div class="album-row">';
@@ -880,23 +898,24 @@ function renderCards() {
   const owned = SPECIALS.filter(specUnlocked), locked = SPECIALS.filter((sp) => !specUnlocked(sp));
   const helpName = (sp) => (sp.helps ? CHALLENGES.find((t) => t.id === sp.helps).name : '');
   const specTile = (sp) => {
-    const open = specUnlocked(sp), n = copiesOf(sp.id), inh = inHandN(sp.id);
+    const open = specUnlocked(sp), n = copiesOf(sp.id, nd), now = copiesOf(sp.id), inh = inHandN(sp.id);
     const fo = state.coll.foils[sp.id] || 0;
     const tags = (inh ? ` <span class="tag">in hand${inh > 1 ? ' ×' + inh : ''}</span>` : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '') + (fo ? ` <span class="tag foil-tag">foil${fo > 1 ? ' ×' + fo : ''}</span>` : '');
     return `<div class="tile deckcard ${open ? '' : 'locked'} ${open && !n ? 'off' : ''} ${inh ? 'on' : ''}">
       <div class="tile-title">${specMono(sp)} ${esc(sp.name)}${tags}</div><div class="small">${esc(sp.desc)}</div>
       ${sp.helps ? `<div class="small muted">Helps in the challenge ${esc(helpName(sp))}</div>` : ''}
-      ${open ? `<div class="copies"><button class="btn small" data-rem="${sp.id}" ${n ? '' : 'disabled'} aria-label="One copy less">−</button><b>${n ? `${n} in deck` : 'not in deck'}</b><button class="btn small" data-add="${sp.id}" ${n >= copyCap() ? 'disabled' : ''} aria-label="One copy more">+</button><small class="muted">max ${copyCap()}</small></div>`
+      ${open ? `<div class="copies"><button class="btn small" data-rem="${sp.id}" ${n ? '' : 'disabled'} aria-label="One copy less">−</button><b>${n ? `${n} in deck` : 'not in deck'}${n !== now ? `<span class="now-tag">this run: ${now}</span>` : ''}</b><button class="btn small" data-add="${sp.id}" ${n >= copyCap() ? 'disabled' : ''} aria-label="One copy more">+</button><small class="muted">max ${copyCap()}</small></div>`
         : `<div class="small muted">🔒 ${specUnlockText(sp)}</div>`}</div>`;
   };
-  const nSpec = specsInDeck().length, nJinx = jinxInDeck(), lowLeft = Array.from({ length: 52 }, (_, c) => c).filter((c) => cardRank(c) <= 5 && !cut.has(c)).length;
+  const nSpec = specsInDeckNow(nd.deck).length, nJinx = jinxInDeck(), nCount = deckCount(nd), lowLeft = Array.from({ length: 52 }, (_, c) => c).filter((c) => cardRank(c) <= 5 && !cut.has(c)).length;
   html += `</div><div class="deck-actions"><button class="btn small" id="cut-mode">${cutMode ? 'Done' : 'Pick number cards'}</button>
       <button class="btn small" id="cut-low" ${lowLeft ? '' : 'disabled'}>Take out 2s to 5s</button>
-      <button class="btn small" id="cut-none" ${state.cut.length ? '' : 'disabled'}>Put all number cards back</button></div>
-    <h3>Deck builder <small class="muted">${deckCount()} cards · minimum ${deckMin()} · ${owned.length}/${SPECIALS.length} casino cards collected</small></h3>
-    <div class="deck-meter"><span style="flex:${numbersInDeck()}" class="dm-num">${numbersInDeck()} number</span>${nSpec ? `<span style="flex:${nSpec}" class="dm-spec">${nSpec} casino</span>` : ''}${nJinx ? `<span style="flex:${nJinx}" class="dm-jinx">${nJinx} jinx</span>` : ''}</div>
-    <p class="small muted">Your deck needs at least ${deckMin()} cards, number cards and casino cards together, and can be as big as you like. Take weak number cards out to make room, add casino cards and copies of them (up to ${copyCap()} each). Every card above the minimum makes a draw ${Math.round(CONFIG.deckWeight * 100)}% costlier${deckWeight() > 1.001 ? ` (now ×${deckWeight().toFixed(2)})` : ''}, so a big deck is a choice. Mixed cards have a good and a bad side; they never join your deck by themselves. Changes count from the next draw.</p>
-    <div class="grid-cards grid-deck">${owned.filter((sp) => inDeck(sp.id)).concat(owned.filter((sp) => !inDeck(sp.id))).map(specTile).join('') || '<p class="small muted">No casino cards yet. Cash out to unlock the first one.</p>'}</div>
+      <button class="btn small" id="cut-none" ${nd.cut.length ? '' : 'disabled'}>Put all number cards back</button></div>
+    <h3>${planned ? 'Your next deck' : 'Deck builder'} <small class="muted">${nCount} cards · minimum ${deckMin()} · ${owned.length}/${SPECIALS.length} casino cards collected</small></h3>
+    ${planned ? `<div class="callout plan-note"><span>Deck changes start with your next run, so this run keeps the deck it began with (${deckCount()} cards). Cash out to play the new deck.</span><button class="btn small" id="plan-undo">Undo changes</button></div>` : ''}
+    <div class="deck-meter"><span style="flex:${numbersInDeck(nd)}" class="dm-num">${numbersInDeck(nd)} number</span>${nSpec ? `<span style="flex:${nSpec}" class="dm-spec">${nSpec} casino</span>` : ''}${nJinx ? `<span style="flex:${nJinx}" class="dm-jinx">${nJinx} jinx</span>` : ''}</div>
+    <p class="small muted">Your deck needs at least ${deckMin()} cards, number cards and casino cards together, and can be as big as you like. Take weak number cards out to make room, add casino cards and copies of them (up to ${copyCap()} each). Every card above the minimum makes a draw ${Math.round(CONFIG.deckWeight * 100)}% costlier${deckWeight() > 1.001 ? ` (now ×${deckWeight().toFixed(2)})` : ''}, so a big deck is a choice. Mixed cards have a good and a bad side; they never join your deck by themselves. Changes start with your next run: a cash-out, a challenge, a smelt or a bank break.</p>
+    <div class="grid-cards grid-deck">${owned.filter((sp) => inDeck(sp.id, nd)).concat(owned.filter((sp) => !inDeck(sp.id, nd))).map(specTile).join('') || '<p class="small muted">No casino cards yet. Cash out to unlock the first one.</p>'}</div>
     ${locked.length ? `<details class="locked-cards"><summary>${locked.length} cards still to unlock</summary><div class="grid-cards grid-deck">${locked.map(specTile).join('')}</div></details>` : ''}`;
   html += `<h3>Poker hands</h3><div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
     <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p>`;
@@ -906,7 +925,7 @@ function renderCards() {
   if ($('cut-mode')) $('cut-mode').addEventListener('click', () => { cutMode = !cutMode; renderCards(); });
   p.querySelectorAll('[data-frame]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.frame; if (frameCard(c)) { sfx('gild'); flash(`🖼️ ${cardLabel(c)} framed: permanent bonus`); save(); renderCards(); } }));
   const atMin = () => flash(`Your deck needs at least ${deckMin()} cards. Add a card first, or put a number card back.`);
-  p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else { sfx('error'); if (deckCount() - 1 < deckMin()) atMin(); } }));
+  p.querySelectorAll('[data-snip]').forEach((el) => el.addEventListener('click', () => { if (toggleCut(+el.dataset.snip)) { save(); renderCards(); } else { sfx('error'); if (deckCount(nextDeck()) - 1 < deckMin()) atMin(); } }));
   p.querySelectorAll('[data-add]').forEach((el) => el.addEventListener('click', () => {
     if (addCard(el.dataset.add)) { sfx('buy'); save(); renderCards(); } else { sfx('error'); flash(`At most ${copyCap()} copies of one card. More with Card Sleeves (chips) and Deck Box (gold).`); }
   }));
@@ -915,6 +934,8 @@ function renderCards() {
   }));
   if ($('cut-low')) $('cut-low').addEventListener('click', () => { const n = cutWhere((c) => cardRank(c) <= 5); if (n) { sfx('buy'); save(); renderCards(); } else { sfx('error'); atMin(); } });
   if ($('cut-none')) $('cut-none').addEventListener('click', () => { if (uncutAll()) { sfx('buy'); save(); renderCards(); } });
+  if ($('plan-undo')) $('plan-undo').addEventListener('click', () => { if (dropPlan()) { sfx('buy'); flash('Deck changes undone: your next run keeps this deck'); save(); renderCards(); } });
+  wirePick(p);
 }
 
 function renderCashout() {
@@ -924,7 +945,9 @@ function renderCashout() {
     <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
-    <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button></div></div>`;
+    <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button>
+    ${f > 0 && settings.adOffers !== false && cashAdReady() ? `<button class="btn ad-offer" id="cash-ad">📺 Ad: ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><div class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today</div>` : ''}
+    ${f > 0 && state.challenge ? `<div class="small muted">Ends the challenge ${esc((CHALLENGES.find((x) => x.id === state.challenge) || {}).name || '')}</div>` : ''}</div></div>`;
   if (state.stats.cashouts >= 5) html += autoHtml();
   html += runLogHtml();
   html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
@@ -938,7 +961,8 @@ function renderCashout() {
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
   const p = $('panel-cashout');
   p.innerHTML = ink(html);
-  $('cashout').addEventListener('click', confirmCashout);
+  $('cashout').addEventListener('click', () => doCashout(false));
+  if ($('cash-ad')) $('cash-ad').addEventListener('click', () => doCashout(true));
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
@@ -967,8 +991,6 @@ function autoTick() {
   if (r.burned) toast(`Sweeper burned ${r.burned} jinx card${r.burned > 1 ? 's' : ''}`, '🔥');
   if (r.cash) {
     sfx('cash'); shown = []; machineKey = '';
-    toast(`Night Manager cashed out: +${fmt(r.cash.chips)} chips`, '🟡');
-    if (r.cash.frames) toast(`${r.cash.frames} frame${r.cash.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
     save(); scheduleSpin(); renderAll();
   }
 }
@@ -998,16 +1020,10 @@ function wireAuto(p) {
   const b = p.querySelector('#auto-burn');
   if (b) b.addEventListener('click', () => { state.auto.burn = !state.auto.burn; sfx('buy'); save(); renderAll(); });
 }
-async function confirmCashout() {
-  const f = chipsOnCashout();
-  if (f <= 0) return;
-  const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
-  const adOk = settings.adOffers !== false && cashAdReady();
-  let viaAd = false;
-  const ok = settings.confirmCashout === false || await modal({ title: `Cash out for ${fmt(f)} chips?`, body: `<p>This run earned ${fmt(state.earned || 0)} coins. Your reels, levels and hand reset.${ch ? ` This also ends the challenge <b>${esc(ch.name)}</b>.` : ''}</p>
-    ${adOk ? `<button class="btn ad-offer wide" id="cash-ad">📺 Watch an ad: cash out for ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><p class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today.</p>` : ''}`,
-  ok: 'Cash out', cancel: 'Keep playing', onOpen: (m) => { const b = m.querySelector('#cash-ad'); if (b) b.addEventListener('click', () => { viaAd = true; m.querySelector('.btn.primary').click(); }); } });
-  if (!ok) return;
+// Pascal (Dec 18): cashing out lives on the Cash Out tab only: no confirm pop-up, no big-win
+// banner, no toasts. The player stays on the tab and sees the new chips there.
+async function doCashout(viaAd) {
+  if (chipsOnCashout() <= 0) return;
   let watched = false;
   if (viaAd) {
     watched = await playAd('the extra chips');
@@ -1015,11 +1031,9 @@ async function confirmCashout() {
   }
   const res = watched ? cashOutWithAd() : cashOut();
   if (!res) return;
-  sfx('cash'); confetti(90);
+  sfx('cash');
   shown = []; machineKey = '';
-  bigWin('CASHED OUT', `+${fmt(res.chips)} chips${res.ad ? ` (+${Math.round((CONFIG.cashoutAd.mult - 1) * 100)}% from the ad)` : ''}`, 0);
-  if (res.frames) toast(`${res.frames} frame${res.frames > 1 ? 's' : ''} to frame a card in Cards`, '🖼️');
-  save(); scheduleSpin(); switchTab('machine');
+  save(); scheduleSpin(); renderAll();
 }
 
 function renderChallenges() {
@@ -1031,7 +1045,7 @@ function renderChallenges() {
   const dc = dailyChallenge();
   if (dc) {
     html += `<div class="callout daily-ch"><b>Daily Challenge: ${esc(dc.t.name)}</b> · play through ${dc.goal} decks today${dc.done ? ' ✓ done, a new one tomorrow' : ''}.
-      Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×), and pays ${CH_BONUS.dailyCrowns} crowns.
+      Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×).
       ${!dc.done && !state.challenge ? `<button class="btn small" data-start="${dc.t.id}">Play it</button>` : ''}</div>`;
   }
   if (state.challenge) {
@@ -1645,7 +1659,6 @@ function renderSettings() {
     ${chk('set-floaters', settings.floaters !== false, 'Floating win numbers and combo names')}
     ${chk('set-motion', settings.reduceMotion, 'Reduce motion', 'fewer animations')}
     ${chk('set-gazette', settings.gazette !== false, 'Pier Gazette', 'news line on the Machine screen')}
-    ${chk('set-confirm', settings.confirmCashout !== false, 'Ask before cashing out')}
     ${chk('set-bigwins', settings.bigWins !== false, 'Big win celebrations', 'the BIG WIN and JACKPOT banners')}
     ${chk('set-story', settings.storyPopups !== false, 'Open story letters when they arrive', 'off: a short note, read them in More > Story')}
     ${chk('set-welcome', settings.welcomeBack !== false, 'Welcome back summary', 'off: a short note instead of a window')}
@@ -1671,7 +1684,6 @@ function renderSettings() {
   $('set-mvol').addEventListener('input', (e) => { settings.musicVolume = +e.target.value; saveSettings(); musicVolume(); });
   p.querySelectorAll('input[name="track"]').forEach((r) => r.addEventListener('change', () => { settings.musicTrack = r.value; state.feats.track = (state.feats.track || 0) + 1; saveSettings(); musicStop(); setTimeout(musicStart, 300); }));
   $('set-floaters').addEventListener('change', (e) => { settings.floaters = e.target.checked; saveSettings(); });
-  $('set-confirm').addEventListener('change', (e) => { settings.confirmCashout = e.target.checked; saveSettings(); });
   $('set-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); sfx('buy'); });
   $('set-volume').addEventListener('change', (e) => { settings.volume = +e.target.value; saveSettings(); sfx('win', 8); });
   $('set-motion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });

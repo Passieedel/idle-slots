@@ -305,7 +305,7 @@ const CH_LEVELS = {
 CHALLENGES.forEach((t) => { t.goal = CH_LEVELS[t.level].decks; });
 // Challenge bonus (chips on cash-out). The bonuses of all challenges MULTIPLY (Pascal, Dec 18).
 // One challenge: 1 + score × min(cap, best ÷ goal) + daily × Daily Challenges won on it. At the goal ×1.12, at 2× the goal ×1.24.
-const CH_BONUS = { score: 0.12, cap: 2, daily: 0.02, dailyGoal: 1.25, dailyCrowns: 10 };
+const CH_BONUS = { score: 0.12, cap: 2, daily: 0.02, dailyGoal: 1.25 };
 
 // Trophies: milestones in tiers; every tier gives a small permanent boost
 const TROPHY_BOOSTS = {
