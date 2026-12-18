@@ -309,7 +309,16 @@ const copyCap = () => CONFIG.deckCopies + lvl(state.chipShop, 'sleeves') + lvl(s
 const specById = (id) => SPECIALS.find((x) => x.id === id);
 const copiesOf = (id) => (state.deck || []).filter((x) => x === id).length;
 const inDeck = (id) => (state.deck || []).includes(id);
+// Cached briefly: card draws ask for the deck size on every spin, and late decks hold hundreds of cards
+let specMemo = { deck: null, n: -1, at: 0, out: null, last: null };
 function specsInDeck() {
+  const d = state.deck || [], now = Date.now();
+  if (specMemo.deck === d && specMemo.n === d.length && specMemo.last === d[d.length - 1] && now - specMemo.at < 500 && now >= specMemo.at) return specMemo.out;
+  const out = specsInDeckNow();
+  specMemo = { deck: d, n: d.length, at: now, out, last: d[d.length - 1] };
+  return out;
+}
+function specsInDeckNow() {
   const seen = {}, out = [];
   for (const id of state.deck || []) {
     const sp = specById(id);
@@ -687,13 +696,16 @@ function gemMult(r, type) {
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
-const canBreak = () => (state.earned || 0) >= bankNeed();
-const notesFor = () => (canBreak() ? 1 + Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits) + treeFx('notes') : 0);
+// The vault reseals for BANK.cooldown hours after each break (0 = off)
+const bankWait = () => Math.max(0, (state.lastBreak || 0) + (BANK.cooldown || 0) * 3600e3 - Date.now()) / 1000;
+const canBreak = () => bankOpen() && bankWait() <= 0 && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
+const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;
   const notes = notesFor();
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
+  state.lastBreak = Date.now();
   state.smeltsAtBreak = state.stats.smelts;
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
@@ -1349,8 +1361,8 @@ function eventsOn(d = new Date()) {
 }
 let evCache = { key: '', ids: new Set() };
 function eventOn(id) {
-  const k = dayKey();
-  if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsOn().map((e) => e.id)) };
+  const m = Math.floor(Date.now() / 30000); // the date is looked up at most every 30 seconds, not on every spin
+  if (evCache.m !== m) { const k = dayKey(); if (evCache.key !== k) evCache = { key: k, ids: new Set(eventsOn().map((e) => e.id)) }; evCache.m = m; }
   return evCache.ids.has(id);
 }
 const dailyReady = () => state.daily.last !== dayKey();

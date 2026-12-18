@@ -30,7 +30,8 @@ const ctx = { console, Math: M, Date: VDate, JSON, localStorage: { getItem: (k) 
 vm.createContext(ctx);
 const files = ['config', 'core', 'story', 'achievements'].concat(fs.existsSync(path.join(__dirname, '..', 'js', 'skilltree.js')) ? ['skilltree'] : []);
 vm.runInContext(files.map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n'), ctx);
-const g = (code) => vm.runInContext(code, ctx);
+const scripts = new Map(); // compiled once: most calls repeat every second
+const g = (code) => { let sc = scripts.get(code); if (!sc) { sc = new vm.Script(code); if (scripts.size < 5000) scripts.set(code, sc); } return sc.runInContext(ctx); };
 if (process.env.SET) g(process.env.SET);
 g('state = newState(); state.runStart = Date.now(); buildPocketMap();');
 const S = () => g('state');
@@ -68,7 +69,11 @@ function spendShop(items, key, cur) {
 function spendNotes() {
   if (g('typeof buyNode === "function"')) {
     for (;;) {
-      const id = g('(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= n.cost); o.sort((a, b) => a.cost - b.cost); return o.length ? o[0].id : ""; })()');
+      // a sensible player: Bank Note and bank-line stars first, else the branch with the fewest stars (spread out), cheapest first
+      const id = g(`(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= n.cost); if (!o.length) return '';
+        const own = (b) => TREE.nodes.filter((n) => n.b === b && state.tree && state.tree[n.id]).length;
+        const key = (n) => (n.fx.notes || n.fx.need ? -1e6 : 0) + own(n.b) * 10 + n.cost;
+        o.sort((a, b) => key(a) - key(b)); return o[0].id; })()`);
       if (!id) break;
       g(`buyNode('${id}')`); mark();
       if (S().won) first('won', 'WON: the centre node is bought');
@@ -115,7 +120,9 @@ function chooseChallenge() {
   if (g('chipsOnCashout()') > 0) doCashout(g('runMinutes()'));
   if (g(`startChallenge('${id}')`)) { chStart = now; minuteMark = 0; lastRate = 0; rateDrops = 0; }
 }
+const wall0 = Date.now === undefined ? 0 : require('perf_hooks').performance.now();
 function second() {
+  if (process.env.MAXWALL && require('perf_hooks').performance.now() - wall0 > +process.env.MAXWALL * 1000) process.exit(0);
   now += 1000; activeSec++;
   const st = S();
   if (g('boostNow() > 1')) boostSec++;
@@ -127,7 +134,7 @@ function second() {
   let free = 0; while (st.freeSpins > 0 && free++ < 2) g('resolveSpin(false, 1)');
   g('tickWheel(1); tickGulls(1); tickHand(1); state.money += interestPerSec(); tickMechanic(1); tickAuto(); trackChallenge();');
   if (activeSec % 10 === 0) g('checkTrophies()');
-  g('buyCheapest(200); if (gildReady()) gildAll();');
+  if (activeSec % 5 === 0) g('buyCheapest(1000); if (gildReady()) gildAll();'); // the Mechanic also buys each second
   if (st.offer) {
     if (adOn('card') && g('cardAdReady()')) { g('adExtraDraw()'); adsWatched.card++; }
     g('chooseCard(state.offer.reduce((a, c) => (cardScore(c) > cardScore(a) ? c : a)))');
@@ -188,13 +195,18 @@ function session(minutes) {
   g('state.lastSeen = Date.now()');
 }
 
+// SAVE_AT=10 SAVE=/tmp/d10.json writes the game after day 10; LOAD=/tmp/d10.json starts from such a file (days count on from there)
+let d0 = 0;
+if (process.env.LOAD) { const o = JSON.parse(fs.readFileSync(process.env.LOAD, 'utf8')); now = t0 + o.day * 864e5; d0 = o.day; g(`state = load(${JSON.stringify(JSON.stringify(o.state))})`); }
 const snapshots = {};
-for (let d = 0; d < days; d++) {
+for (let d = d0; d < days; d++) {
   for (const [h, minutes] of P.sessions) {
     const at = t0 + d * 864e5 + h * 3600e3;
     if (at > now) now = at;
     session(minutes);
   }
+  if (process.env.PROGRESS) process.stderr.write(`day ${d + 1}: smelts ${S().stats.smelts}, breaks ${S().stats.breaks || 0}, stars ${g('typeof treeCount === "function" ? treeCount() : 0')}\n`);
+  if (process.env.SAVE_AT && +process.env.SAVE_AT === d + 1) fs.writeFileSync(process.env.SAVE, JSON.stringify({ day: d + 1, state: S() }));
   if ([7, 14, 30, 60, 90].includes(d + 1)) {
     const st = S();
     snapshots[d + 1] = { smelts: st.stats.smelts, breaks: st.stats.breaks || 0, ladder: st.ladder, stakes: st.stakes || 0, cashouts: st.stats.cashouts,

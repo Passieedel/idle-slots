@@ -379,7 +379,9 @@ const PATHS = [
 // Resets what a smelt resets plus gold, the vault and High Stakes; pays Bank Notes for the Bank Tree (kept forever).
 // Every break raises the line by BANK.growth, so the tree costs more and more play the further you get.
 // Each branch's first star is strong (like the old shop's first level), so the first breaks pay off.
-const BANK = { need: 1e36, digits: 2, growth: 10 }; // +1 note per 2 extra digits earned past the line
+// Dec 18 balance (90-day sim): 3 notes per break (an active player otherwise needs 200+ breaks), and the vault reseals for
+// BANK.cooldown hours after a break: without it an active player broke 15× a day and won in under three weeks.
+const BANK = { need: 1e36, digits: 2, growth: 10, base: 3, cooldown: 20 }; // +1 note per 2 extra digits earned past the line
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.

@@ -410,17 +410,19 @@ t('foundry paths', () => {
 t('break the bank', () => {
   g('state = newState(); syncDeck(); state.stats.smelts = 6; state.gold = 500; state.vault = { golden: 3 }; state.stakes = 2; state.ladder = 4');
   g('state.earned = 1e35'); assert.ok(!g('breakBank()'));
-  g('state.earned = 1e41'); assert.equal(g('notesFor()'), 3);
+  g('state.earned = 1e41'); assert.equal(g('notesFor()'), 5, '3 base + 1 per 2 digits past the line');
   const need0 = g('smeltNeed()');
-  const r = g('breakBank()'); assert.equal(r.notes, 3);
+  const r = g('breakBank()'); assert.equal(r.notes, 5);
   assert.ok(g('smeltNeed()') < need0 / 1000, 'smelt price starts over after a break');
   assert.ok(g('state.gold === 0 && Object.keys(state.vault).length === 0 && state.stakes === 0'), 'gold, vault and stakes reset');
   assert.equal(g('state.ladder'), 4, 'ladder stays'); assert.equal(g('state.stats.smelts'), 6, 'smelt count stays');
   assert.equal(g('bankNeed()'), g('BANK.need * BANK.growth'), 'the line climbs with every break');
   g('state.earned = 1e36'); assert.ok(!g('canBreak()'), 'the old line is not enough any more');
+  g('state.earned = 1e60'); assert.ok(!g('canBreak()') && g('bankWait()') > 19 * 3600, 'the vault reseals after a break');
+  g('state.lastBreak = Date.now() - 21 * 3600e3'); assert.ok(g('canBreak()'));
 });
 t('bank tree', () => {
-  g('state = newState(); syncDeck(); state.notes = 3');
+  g('state = newState(); syncDeck(); state.notes = 3; state.stats.smelts = 5');
   assert.equal(g('TREE.size'), 200); assert.equal(g('TREE.nodes.length'), 201);
   assert.equal(g('TREE.nodes.filter((n) => n.root).length'), 4, 'one starting star per branch');
   assert.ok(g('TREE.nodes.every((n) => n.links.every((l) => TREE.byId[l].links.includes(n.id)))'), 'links go both ways');
