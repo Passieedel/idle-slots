@@ -72,6 +72,11 @@ const CONFIG = {
   // Chips come only from income, never from time: they grow with the number of digits of the coins this run earned
   // (spins, wheel, cards, offline). chips = chipScale × digits^chipPower: 1e8 coins ≈ 40 chips, 1e12 ≈ 250, 1e16 ≈ 900.
   // A cash-out opens at 200 levels once the run is worth at least 1 chip (Pascal, Dec 17: no beat-your-last-run rule).
+  // Starting Bankroll (chip shop): coins at the start of each run. Small at first, then it scales up (Pascal, Dec 18: 1000 at
+  // level 1 was far too big a jump). Level 1 = 100, then ×5, ×8, ×11, ×14 … per level until it meets the old 100 × 10^level
+  // curve at level 9; from there on ×10 per level as before (keeps the late smelt loops at the same pace).
+  // 100, 500, 4K, 44K, 616K, 10M, 210M, 4.8B, 100B, 1T …
+  bankroll: (l) => { let c = 0; for (let k = 1; k <= l; k++) c = Math.min(100 * Math.pow(10, k), k === 1 ? 100 : c * (3 * k - 1)); return c; },
   chipScale: 0.0035,
   chipPower: 4.5,
   chipsFor: (earned) => CONFIG.chipScale * Math.pow(Math.log10(Math.max(1, earned)), CONFIG.chipPower),
@@ -208,7 +213,7 @@ const CHIP_SHOP = [
   { id: 'speed',    name: 'Spin Speed',      desc: 'Autospin runs 20% faster per level',                cost: (l) => 12 * Math.pow(2.6, l), max: 6 },
   { id: 'luck',     name: 'Lucky Reels',     desc: '+1 luck per level: rare symbols land more often',   cost: (l) => 12 * Math.pow(2.4, l) },
   { id: 'house',    name: 'House Edge',      desc: 'All income ×2 per level',                           cost: (l) => 25 * Math.pow(3.2, l) },
-  { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with 100 × 10^level coins',        cost: (l) => 25 * Math.pow(3.5, l) },
+  { id: 'bankroll', name: 'Starting Bankroll', desc: 'Start each run with extra coins: 100 at level 1, each level adds more', cost: (l) => 25 * Math.pow(3.5, l) },
   { id: 'respin',   name: 'Free Respin',     desc: 'Chance of a free extra spin (1 − 0.97^level)',      cost: (l) => 30 * Math.pow(3, l) },
   { id: 'shuffler', name: 'Card Shuffler',   desc: 'Card meter fills ×1.25 faster per level',           cost: (l) => 40 * Math.pow(3.5, l) },
   { id: 'table',    name: 'Wheel Regular',   desc: 'Wheel spins arrive 10% faster per level',           cost: (l) => 40 * Math.pow(3.5, l) },

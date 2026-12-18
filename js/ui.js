@@ -881,7 +881,7 @@ function shopHtml(items, shopKey, currency, unit) {
       const ch = CHALLENGES.find((t) => t.id === it.perk);
       return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 Beat the hard challenge ${esc(ch.name)}</div></div><button class="btn buy" disabled>Locked</button></div>`;
     }
-    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}</div></div>
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}${it.id === 'bankroll' ? ` <span class="muted">(now ${fmt(CONFIG.bankroll(l))}, next ${fmt(CONFIG.bankroll(l + 1))})</span>` : ''}</div></div>
       <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>${unit}</small>`}</button></div>`;
   }).join('') + '</div>';
 }
