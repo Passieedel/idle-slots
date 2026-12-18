@@ -696,16 +696,13 @@ function gemMult(r, type) {
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
-// The vault reseals for BANK.cooldown hours after each break (0 = off)
-const bankWait = () => Math.max(0, (state.lastBreak || 0) + (BANK.cooldown || 0) * 3600e3 - Date.now()) / 1000;
-const canBreak = () => bankOpen() && bankWait() <= 0 && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
+const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
 const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;
   const notes = notesFor();
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
-  state.lastBreak = Date.now();
   state.smeltsAtBreak = state.stats.smelts;
   const kept = foundryKeep(0);
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
