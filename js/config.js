@@ -98,8 +98,9 @@ const CONFIG = {
   adCrowns: [[5, 40], [8, 30], [12, 18], [20, 9], [40, 3]], // [amount, weight]
   adsPerDay: 10,
   adCooldown: 120, // seconds between ads
-  // Ad Boost: an optional ad gives income ×2 for an hour, stacking up to 4 hours. Keeps running while the app is closed.
-  adBoost: { mult: 2, secs: 3600, maxSecs: 4 * 3600, perDay: 8 },
+  // Ad Boost: an optional ad gives income ×2, card meter ×2 and +25% chips on cash-outs for an hour, stacking up to 4 hours.
+  // Keeps running while the app is closed. (Dec 18: income ×2 alone made only ~5% difference in the 30-day sim.)
+  adBoost: { mult: 2, meter: 2, chips: 1.25, secs: 3600, maxSecs: 4 * 3600, perDay: 8 },
   // Welcome back: an optional ad doubles what the machine earned while you were away
   offlineAd: { mult: 2, minSecs: 300, perDay: 5 },
   // Cash-out: an optional ad for +50% chips on that cash-out

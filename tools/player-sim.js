@@ -114,7 +114,8 @@ function second() {
     while (S().__acc >= 1) { S().__acc--; g(`resolveSpin(false, ${k})`); if (rnd() < respin) g('resolveSpin(false, 1)'); }
   } else g('resolveSpin(true, 1); resolveSpin(true, 1)');
   let free = 0; while (st.freeSpins > 0 && free++ < 2) g('resolveSpin(false, 1)');
-  g('tickWheel(1); tickGulls(1); tickHand(1); state.money += interestPerSec(); tickMechanic(1); tickAuto();');
+  g('tickWheel(1); tickGulls(1); tickHand(1); state.money += interestPerSec(); tickMechanic(1); tickAuto(); trackChallenge();');
+  if (activeSec % 10 === 0) g('checkTrophies()');
   g('buyCheapest(200); if (gildReady()) gildAll();');
   if (st.offer) {
     if (adOn('card') && g('cardAdReady()')) { g('adExtraDraw()'); adsWatched.card++; }

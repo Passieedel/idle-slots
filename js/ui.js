@@ -625,7 +625,7 @@ const crownBtn = (attr, id, cost, can, label) => `<button class="btn buy" ${attr
 function shopBoostsHtml() {
   const bLeft = boostLeft(), bReady = boostReady();
   let html = `<h3>Free with an ad</h3><div class="shop"><div class="item"><div class="item-main"><div class="item-name">⚡ Ad Boost</div>
-    <div class="item-desc">Income ×${CONFIG.adBoost.mult} for 1 hour per ad, stacks up to ${boostMax() / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
+    <div class="item-desc">Income ×${CONFIG.adBoost.mult}, card meter ×${CONFIG.adBoost.meter} and +${Math.round((CONFIG.adBoost.chips - 1) * 100)}% chips on cash-outs for 1 hour per ad, stacks up to ${boostMax() / 3600} hours. It keeps running while the app is closed. ${bLeft > 0 ? `Running: ${fmtTime(Math.ceil(bLeft / 60) * 60)} left.` : ''} ${boostAdsLeft()} of ${CONFIG.adBoost.perDay} left today.</div></div>
     <button class="btn buy" id="boost-ad" ${bReady ? '' : 'disabled'}>${bReady ? '📺 Watch' : boostAdsLeft() ? 'Full' : 'Tomorrow'}</button></div>
     <div class="item"><div class="item-main"><div class="item-name">💰 Double offline earnings</div>
     <div class="item-desc">When you come back after ${Math.round(CONFIG.offlineAd.minSecs / 60)} minutes or more, the Welcome back screen offers an ad that doubles what the machine earned while you were away. ${Math.max(0, CONFIG.offlineAd.perDay - adUses().offline)} of ${CONFIG.offlineAd.perDay} left today.</div></div></div></div>`;
