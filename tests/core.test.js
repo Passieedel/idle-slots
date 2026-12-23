@@ -98,7 +98,11 @@ t('wheel', () => {
   g('state.hand = []; state.wheelSpins = 0; state.wheelTimer = 0; tickWheel(CONFIG.wheelEvery * 40)'); assert.equal(g('state.wheelSpins'), 40);
   g('addSpins(25)'); assert.equal(g('state.wheelSpins'), 65);
   g('state.tokenShop.tray = 2; state.tokenShop.multi = 1; newRun()'); assert.equal(g('state.wheelSpins'), 4); assert.equal(g('state.tokenShop.multi'), 1);
-  g('state.wheelSpins = 30'); const all = g('spinAllWheel()'); assert.equal(g('state.wheelSpins'), 0); assert.equal(all.turns, 15);
+  // Multi-spin uses a share of the saved spins, small at first and never all of them
+  g('state.tokenShop.multi = 0; state.wheelSpins = 100'); assert.equal(g('spinsPerTurn()'), 1);
+  g('state.tokenShop.multi = 1'); assert.equal(g('spinsPerTurn()'), 4);
+  g('state.tokenShop.multi = 25'); assert.ok(g('spinsPerTurn()') < 50 && g('spinsPerTurn()') > 40);
+  g('state.wheelSpins = 3'); assert.equal(g('spinsPerTurn()'), 1);
   g('state.tokenShop = {}');
 });
 t('cards', () => {

@@ -1353,7 +1353,9 @@ function buildPocketMap() {
 const wheelMult = () => (1 + achP('wheel')) * Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
 const prizeStrength = (id) => Math.pow(1.5, lvl(state.tokenShop, 'power_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.tokenShop, 'power_turbo');
-const spinsPerTurn = () => 1 + lvl(state.tokenShop, 'multi');
+// Multi-spin (Pascal, Dec 18): each turn uses a share of your saved spins. Starts small, grows slowly, never reaches all of them.
+const multiShare = (l = lvl(state.tokenShop, 'multi')) => CONFIG.multiSpin.max * (1 - Math.pow(CONFIG.multiSpin.keep, l));
+const spinsPerTurn = () => Math.max(1, Math.floor(state.wheelSpins * multiShare() + 1e-9));
 function grantPrize(id, n) {
   const s = prizeStrength(id) * Math.pow(n, CONFIG.wheelMultiPower);
   switch (id) {
@@ -1388,15 +1390,6 @@ function spinWheel() {
   if (state.feats.lastPocket === number) flag('wsame');
   state.feats.lastPocket = number;
   return { number, prize, text, n };
-}
-
-// Spend every stored spin at once (saved-up spins can run into the hundreds)
-function spinAllWheel() {
-  if (!wheelOpen() || state.wheelSpins < 1) return null;
-  const tally = {};
-  let turns = 0, last = null;
-  while (state.wheelSpins >= 1 && turns < 10000) { last = spinWheel(); if (!last) break; turns++; const k = last.prize ? last.prize.id : 'zero'; tally[k] = (tally[k] || 0) + last.n; }
-  return { turns, tally, last };
 }
 
 // ---------------------------------------------------------------------------

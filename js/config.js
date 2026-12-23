@@ -101,6 +101,7 @@ const CONFIG = {
   wheelNudge: 10,                   // tab glows once this many spins wait (no cap on stored spins)
   wheelStartPer: { token: 2, crown: 3 }, // spins at the start of each run per Starter Spins / Spin Starter level
   wheelMultiPower: 0.85,
+  multiSpin: { max: 0.5, keep: 0.92 }, // share of saved spins per turn = max × (1 − keep^level): 4%, 8%, 11% … never above 50%
 
   offlineBaseHours: 6,
 
@@ -704,7 +705,7 @@ const TOKEN_SHOP = [
     id: 'power_' + p.id, name: `${p.icon} Stronger ${p.name}`, desc: 'This prize ×1.5 per level',
     cost: (l) => 4 * Math.pow(2, l),
   })),
-  { id: 'multi', name: '🎡 Multi-spin', desc: 'Use one extra spin per turn (prize × n^0.85)', cost: (l) => 10 * Math.pow(3, l), max: 9 },
+  { id: 'multi', name: '🎡 Multi-spin', desc: 'Each turn uses a share of your saved spins: 4% at level 1, slowly up to 43% (prize × n^0.85)', cost: (l) => 10 * Math.pow(2.2, l), max: 25 },
   { id: 'tray',  name: '🗃️ Starter Spins', desc: 'Start every run with 2 more wheel spins',              cost: (l) => 8 * Math.pow(2.5, l), max: 8 },
   { id: 'auto',  name: '🤖 Table Croupier', desc: 'Spins the wheel for you whenever spins are ready', cost: () => 25, max: 1 },
 ];

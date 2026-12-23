@@ -1416,9 +1416,8 @@ function renderWheel() {
   const open = wheelOpen(), n = Math.min(spinsPerTurn(), Math.max(1, state.wheelSpins));
   const p = pockets();
   let html = `<div class="wheel-layout"><div class="wheel-col"><div class="wheel-wrap"><div class="pointer"></div><div class="wheel-shadow"><svg id="wheel-svg" viewBox="0 0 320 320"></svg></div></div>
-    <div class="wheel-status"><b>${fmt(state.wheelSpins)}</b> spin${state.wheelSpins === 1 ? '' : 's'} saved · <span id="wheel-next"></span></div>
+    <div class="wheel-status"><b>${fmt(state.wheelSpins)}</b> spin${state.wheelSpins === 1 ? '' : 's'} saved${lvl(state.tokenShop, 'multi') ? ` · Multi-spin ${Math.round(multiShare() * 1000) / 10}%` : ''} · <span id="wheel-next"></span></div>
     <div class="row-btns center"><button id="spin-wheel" class="btn primary big" ${!open || wheelBusy || state.wheelSpins < 1 ? 'disabled' : ''}>${n > 1 ? `Spin ×${n}` : 'Spin the wheel'}</button>
-    ${state.wheelSpins > n ? `<button id="spin-all" class="btn" ${!open || wheelBusy ? 'disabled' : ''}>Spin all ${fmt(state.wheelSpins)}</button>` : ''}
     ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
     <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
@@ -1429,7 +1428,6 @@ function renderWheel() {
   panel.innerHTML = ink(html);
   buildWheel();
   $('spin-wheel').addEventListener('click', doWheel);
-  if ($('spin-all')) $('spin-all').addEventListener('click', doWheelAll);
   if ($('auto-wheel')) $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; save(); renderWheel(); });
   wireShop(panel, TOKEN_SHOP);
   updateWheelStatus();
@@ -1461,19 +1459,6 @@ function doWheel() {
     save();
     if (tab === 'wheel') renderWheel();
   }, quick ? 60 : 3300);
-}
-// Spend every saved spin in one go: the wheel lands on the last pocket, the result line sums the prizes
-function doWheelAll() {
-  if (wheelBusy) return;
-  const r = spinAllWheel();
-  if (!r) return;
-  const idx = WHEEL_ORDER.indexOf(r.last.number);
-  wheelAngle = wheelAngle - (((wheelAngle - (-(idx * 360) / 37)) % 360) + 360) % 360;
-  sfx('win', 8);
-  const names = Object.keys(r.tally).map((k) => { const z = PRIZES.find((p) => p.id === k); return `${z ? `${z.icon} ${z.name}` : '💠 Zero'} ×${r.tally[k]}`; });
-  save();
-  renderWheel();
-  if ($('wheel-result')) $('wheel-result').innerHTML = ink(esc(`${r.turns} turns: ${names.join(' · ')}`));
 }
 function autoWheelTick() {
   if (lvl(state.tokenShop, 'auto') && state.autoWheel && !wheelBusy && state.wheelSpins >= 1 && wheelOpen()) doWheel();
