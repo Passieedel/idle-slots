@@ -184,7 +184,13 @@ t('deck building', () => {
   g('state.plan = null; state.deck = state.deck.slice(0, 5)'); assert.equal(g('deckCount()'), 57);
   assert.equal(g('cutWhere((c) => cardRank(c) <= 5)'), 5, 'only 5 fit before the minimum'); assert.equal(g('deckCount(nextDeck())'), 52);
   assert.equal(g('state.cut.length'), 0, 'cuts wait for the next run too');
-  assert.ok(!g('toggleCut(51)'), 'the deck never drops below 52'); assert.ok(!g(`removeCard("${g('state.deck[0]')}")`));
+  assert.ok(!g('toggleCut(51)'), 'the deck never drops below 52');
+  // at the minimum, taking a casino card out brings the best cut number card back
+  g('state.plan = { deck: state.deck.slice(), cut: [0, 1, 2, 3, 12] }'); assert.ok(g(`removeCard("${g('state.deck[0]')}")`));
+  assert.equal(g('deckCount(nextDeck())'), 52); assert.ok(!g('nextDeck().cut.includes(12)'), 'the ace is back');
+  // trimming takes the weakest number cards out, down to the minimum
+  g('state.plan = null'); assert.equal(g('trimDeck()'), 5); assert.equal(g('deckCount(nextDeck())'), 52);
+  assert.ok(g('nextDeck().cut.every((c) => cardRank(c) <= 3)'), 'weakest first'); assert.equal(g('trimDeck()'), 0);
   assert.ok(g('toggleCut(nextDeck().cut[0])'), 'a cut card goes back in'); assert.ok(g(`removeCard("${g('state.deck[0]')}")`));
   g('applyPlan()'); assert.equal(g('state.cut.length'), 4);
   // undoing a change leaves no plan

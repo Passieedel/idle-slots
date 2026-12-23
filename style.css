@@ -522,14 +522,6 @@ textarea { background: var(--sheet); color: var(--ink); border: 2px solid var(--
   .marquee { margin: 0 -8px 10px; }
 }
 
-/* Deck builder */
-.deck-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 8px 0 12px; }
-.deck-slots .slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 74px; padding: 6px; border: 2px solid var(--ink); border-radius: 0; background: var(--sheet); color: var(--ink); font-size: 1.5rem; box-shadow: 3px 3px 0 var(--shade); cursor: pointer; }
-.deck-slots .slot small { font-family: var(--hand); font-size: .72rem; line-height: 1.1; text-align: center; }
-.deck-slots .slot.full:nth-child(odd) { transform: rotate(-1deg); } .deck-slots .slot.full:nth-child(even) { transform: rotate(.8deg); }
-.deck-slots .slot.full:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shade); }
-.deck-slots .slot.empty { border-style: dashed; box-shadow: none; background: transparent; color: var(--muted); font-family: var(--type); font-size: .75rem; cursor: default; }
-.locked-cards { margin-top: 12px; } .locked-cards summary { cursor: pointer; font-family: var(--hand); margin-bottom: 8px; }
 .run-bonus { margin-top: 8px; padding: 8px 10px; border: 2px solid var(--ink); background: var(--sheet2); font-family: var(--type); font-size: .85rem; }
 .run-bonus .progress { margin-top: 6px; }
 .mini-sym { display: inline-block; width: 1.4em; height: 1.4em; vertical-align: -0.35em; } .mini-sym svg { width: 100%; height: 100%; }
@@ -558,7 +550,6 @@ svg.ink { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline
 .toast-ico svg.ink { width: 1.4em; height: 1.4em; color: var(--red); }
 .flash svg.ink { color: var(--mustard); }
 .pc-mono { font-family: var(--hand); font-weight: 900; font-size: 1.5em; line-height: 1; letter-spacing: -1px; border: 2.5px solid currentColor; padding: 4px 5px 2px; transform: rotate(-4deg); display: inline-block; }
-.slot .pc-mono { font-size: 1.05em; border-width: 2px; padding: 2px 3px 1px; margin-bottom: 2px; }
 .tile-title .pc-mono, .toast .pc-mono { font-size: .8em; border-width: 1.5px; padding: 1px 3px 0; margin-right: 4px; }
 @media (max-width: 720px) { body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } body .flash { bottom: calc(80px + env(safe-area-inset-bottom)); } }
 .subnav { flex-wrap: wrap; overflow: visible; }
@@ -665,25 +656,6 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
 .pack-art .skin-swatch { height: 26px; }
 .pack-art .set-strip { flex-wrap: nowrap; }
 .pack-art .set-strip svg { width: 22px; height: 22px; }
-
-/* Deck builder (Dec 17): deck of 52+ cards, copies per casino card */
-.deck-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
-.deck-meter { display: flex; height: 22px; border: 2px solid var(--ink); margin: 6px 0 8px; font-family: var(--type); font-size: .7rem; overflow: hidden; }
-.deck-meter span { display: flex; align-items: center; padding: 0 6px; white-space: nowrap; overflow: hidden; min-width: 0; }
-.deck-meter .dm-num { background: var(--sheet); color: var(--ink); }
-.deck-meter .dm-spec { background: var(--mustard); color: var(--ink); border-left: 2px solid var(--ink); }
-.deck-meter .dm-jinx { background: var(--ink); color: var(--sheet); border-left: 2px solid var(--ink); }
-.copies { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.copies .btn { margin-top: 0; min-width: 34px; font-weight: 800; }
-.copies b { font-family: var(--type); font-size: .8rem; min-width: 74px; text-align: center; }
-.grid-deck { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 8px; }
-.grid-deck .tile { padding: 8px 9px; gap: 3px; }
-.grid-deck .tile-title { font-size: .92rem; line-height: 1.15; }
-.grid-deck .tile .small { font-size: .78rem; line-height: 1.3; }
-.grid-deck .copies { gap: 5px; margin-top: auto; padding-top: 4px; }
-.grid-deck .copies .btn { min-width: 30px; padding: 2px 6px; }
-.grid-deck .copies b { min-width: 0; flex: 1; font-size: .72rem; }
-.grid-deck .copies small { display: none; }
 
 /* Bank Tree: a night sky with the stars you buy (Dec 18) */
 .sky-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -4px 0 10px; font-size: .85rem; }
@@ -857,10 +829,6 @@ html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-siz
 @media (max-width: 480px) { .pick-card { flex-direction: column; align-items: flex-start; gap: 4px; } .pick-card small { -webkit-line-clamp: 2; } }
 .pick-card { overflow: hidden; }
 @media (max-width: 480px) { .goal.picking .pick-card .pcard.xs { width: 28px; height: 38px; } .goal.picking .pick-card .pcard.xs .pc-mid { font-size: .75rem; } .goal.picking .pick-card { padding: 4px 6px; } }
-.copies .now-tag { display: block; font-size: .65rem; font-weight: 400; color: var(--red); }
-.plan-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.plan-note span { flex: 1 1 220px; }
-.plan-note .btn { margin: 0; flex: none; }
 .pick-card .pcard.xs { overflow: hidden; }
 .pick-card .pcard.xs .pc-mono { font-size: .7rem; padding: 1px 2px; transform: none; box-shadow: none; }
 .goal.picking .pick-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 6px; }
@@ -874,3 +842,34 @@ html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-siz
 .tune-sym { display: flex; flex-direction: column; align-items: center; min-width: 52px; font-size: .85em; }
 .tune-sym .pay-sym { width: 32px; height: 32px; display: grid; place-items: center; } .tune-sym .pay-sym svg { width: 26px; height: 26px; }
 .tune-sym small.up { color: var(--red); font-weight: 700; }
+
+/* Cards tab: Hand / Deck / Album (Dec 23) */
+.cards-tabs { margin: 0 0 16px; }
+.cards-tabs .tag { font-size: .65rem; padding: 0 5px; }
+.suits-row .suit-val { font-size: 1rem; margin-left: 4px; }
+.fold { margin-top: 18px; } .fold summary { cursor: pointer; font-family: var(--hand); padding: 8px 0; }
+/* fixed height: the text changes while you edit, the list below must not move */
+.deck-sum { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 10px 14px; background: var(--sheet); border: 2.5px solid var(--ink); box-shadow: 4px 4px 0 var(--shade); }
+.deck-sum-n { min-width: 74px; text-align: center; padding: 6px 8px 4px; background: var(--mustard); color: #211c16; border: 2px solid var(--ink); transform: rotate(-2deg); }
+.deck-sum-n b { display: block; font-family: var(--hand); font-size: 1.9rem; line-height: 1; } .deck-sum-n small { font-family: var(--type); }
+.deck-sum-t { min-height: 88px; display: flex; flex-direction: column; justify-content: center; } .deck-sum-t p { margin: 2px 0; line-height: 1.3; }
+.deck-sum-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .deck-sum-b .btn { padding: 4px 6px; min-height: 40px; }
+.deck-lists { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; margin: 16px 0 12px; }
+.deck-lists .chip-btn { padding: 10px 4px; white-space: nowrap; }
+.list-note { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; margin-bottom: 8px; } .list-note .btn { min-height: 40px; }
+.deck-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 0 24px; }
+.deck-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 66px; padding: 8px 2px; border-bottom: 1.5px dashed var(--ink); }
+.deck-row .pcard { overflow: hidden; } .deck-row .pcard .pc-mono { font-size: .75rem; border-width: 1.5px; padding: 1px 2px; }
+.deck-row.locked .pcard { background: transparent; color: var(--muted); box-shadow: none; border-style: dashed; }
+.deck-row-t { min-width: 0; } .deck-row-t > b { font-family: var(--hand); } .deck-row-t .small { line-height: 1.3; }
+.step { width: 112px; display: flex; align-items: center; justify-content: space-between; }
+.step .btn { width: 40px; height: 40px; padding: 0; font-size: 1.05rem; } .step b { font-family: var(--type); } .step .step-add { width: 100%; font-size: .9rem; }
+.num-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px 24px; }
+.num-suit { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.num-suit .pcard.xs { width: 100%; height: 48px; } .num-suit .pcard.xs .pc-corner { font-size: .8rem; line-height: 1; top: 4px; left: 5px; } .num-suit .pcard.xs .pc-corner br, .num-suit .pcard.xs .pc-mid { display: none; }
+@media (max-width: 640px) { .deck-sum { grid-template-columns: auto 1fr; } .deck-sum-b { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .suits-row { grid-template-columns: 1fr 1fr; } .suits-row .suit { padding: 6px 8px; } .suits-row .suit-icon { font-size: 1.3rem; } .suits-row .small { font-size: .75rem; line-height: 1.2; } }
+.hand .pcard.sm { overflow: hidden; } .hand .pcard.sm .pc-mono { font-size: 1.05rem; border-width: 2px; padding: 2px 3px 1px; margin-bottom: 24px; }
+html[data-text="larger"] .deck-lists, html[data-text="largest"] .deck-lists { grid-template-columns: 1fr 1fr; }
+html[data-text="larger"] .step, html[data-text="largest"] .step { width: 96px; }
+html[data-text="larger"] .cards-tabs .tag, html[data-text="largest"] .cards-tabs .tag { display: table; margin: 2px auto 0; }
