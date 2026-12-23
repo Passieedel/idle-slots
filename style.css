@@ -491,7 +491,6 @@ textarea { background: var(--sheet); color: var(--ink); border: 2px solid var(--
 .pcard { border-radius: 3px; background: var(--sheet); border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--shade); color: var(--ink); }
 .pcard.red { color: var(--red); }
 .pcard.jinx { background: var(--ink); color: var(--sheet); }
-.pcard.spec { background: var(--mustard); color: var(--ink); border-color: var(--ink); }
 .pcard.held { outline: 3px solid var(--red); outline-offset: 1px; }
 .pcard.framed { box-shadow: 0 0 0 3px var(--mustard), 3px 3px 0 3px var(--shade); }
 
@@ -557,9 +556,6 @@ svg.ink { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline
 .wpill.crowns svg.ink, .wpill.gold svg.ink { color: var(--mustard); }
 .toast-ico svg.ink { width: 1.4em; height: 1.4em; color: var(--red); }
 .flash svg.ink { color: var(--mustard); }
-.pc-mono { font-family: var(--hand); font-weight: 900; font-size: 1.5em; line-height: 1; letter-spacing: -1px; border: 2.5px solid currentColor; padding: 4px 5px 2px; transform: rotate(-4deg); display: inline-block; }
-.slot .pc-mono { font-size: 1.05em; border-width: 2px; padding: 2px 3px 1px; margin-bottom: 2px; }
-.tile-title .pc-mono, .toast .pc-mono { font-size: .8em; border-width: 1.5px; padding: 1px 3px 0; margin-right: 4px; }
 @media (max-width: 720px) { body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } body .flash { bottom: calc(80px + env(safe-area-inset-bottom)); } }
 .subnav { flex-wrap: wrap; overflow: visible; }
 .sub svg.ink { margin-right: 2px; }
@@ -811,7 +807,6 @@ html[data-theme="dark"] .tab.active { background: var(--paper); color: var(--ink
 /* buttons and stamps that print cream on red or green keep a dark ink label */
 html[data-theme="dark"] .btn.primary, html[data-theme="dark"] #mech-btn.on, html[data-theme="dark"] #auto-btn.on, html[data-theme="dark"] .rung.done .rung-n,
 html[data-theme="dark"] .ach.got .ach-mark, html[data-theme="dark"] .logo { color: #fff6e2; }
-html[data-theme="dark"] .pcard.spec { color: #211c16; }
 html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] select { background: var(--sheet2); color: var(--ink); border-color: var(--ink); }
 html[data-theme="dark"] .btn.primary:hover:not(:disabled) { background: #ec7660; }
 html[data-theme="dark"] .btn.gold, html[data-theme="dark"] .rung.next .rung-n { color: #211c16; }
@@ -862,7 +857,6 @@ html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-siz
 .plan-note span { flex: 1 1 220px; }
 .plan-note .btn { margin: 0; flex: none; }
 .pick-card .pcard.xs { overflow: hidden; }
-.pick-card .pcard.xs .pc-mono { font-size: .7rem; padding: 1px 2px; transform: none; box-shadow: none; }
 .goal.picking .pick-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 6px; }
 .goal.picking .pick-card small { -webkit-line-clamp: 2; }
 .goal.picking .pick-card .pcard.xs { width: 28px; height: 38px; }
@@ -874,3 +868,26 @@ html[data-text="larger"] .tab .ti, html[data-text="largest"] .tab .ti { font-siz
 .tune-sym { display: flex; flex-direction: column; align-items: center; min-width: 52px; font-size: .85em; }
 .tune-sym .pay-sym { width: 32px; height: 32px; display: grid; place-items: center; } .tune-sym .pay-sym svg { width: 26px; height: 26px; }
 .tune-sym small.up { color: var(--red); font-weight: 700; }
+
+/* Casino cards: a print on card stock, with the field colour telling what the card does (specKind in ui.js) */
+.pcard, .pcard.xs { border-radius: 2px; }
+.pcard.spec, .pcard.jinx { display: flex; flex-direction: column; padding: 3px; }
+.pcard.spec { background: #f6eedb; color: #211c16; border-color: var(--ink); }
+.pc-art { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.pcard.spec .pc-art { border: 1.5px solid #211c16; }
+.card-print { display: block; width: 100%; height: 100%; }
+.k-draw .pc-art, .spec-thumb.k-draw { background: #a9cfc4; }
+.k-hold .pc-art, .spec-thumb.k-hold { background: #f2d177; }
+.k-mixed .pc-art, .spec-thumb.k-mixed { background: #eba48f; }
+.pcard.spec .pc-name, .pcard.jinx .pc-name { position: static; flex: none; width: 100%; padding: 2px 0 0; line-height: 1; overflow: hidden; }
+.pcard.sm { width: 62px; height: 88px; }
+.pcard.sm.spec .pc-name { height: 21px; font-size: .58rem; display: flex; align-items: center; justify-content: center; }
+.pcard.xs.spec, .pcard.xs.jinx { padding: 1px; }
+.pcard.xs.spec .pc-art { border: 0; }
+.pcard.xs.spec .pc-name { display: none; }
+.spec-head { display: flex; align-items: center; }
+.spec-head .tile-title { min-width: 0; margin-left: 8px; }
+.spec-head .pcard.xs, .print .pcard.xs { width: 44px; height: 58px; }
+.spec-thumb { display: inline-block; width: 34px; height: 34px; border: 2px solid var(--ink); }
+.flash .spec-thumb { width: 26px; height: 26px; margin-right: 8px; vertical-align: middle; border-width: 1.5px; }
+.goal.picking .pick-card .pcard.xs.spec { width: 38px; }

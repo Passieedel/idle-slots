@@ -644,4 +644,10 @@ t('a full gem chest merges instead of blocking a smelt (Dec 18)', () => {
   g('state.chipsThisSmelt = 1e30; state.gems = []; for (let i = 0; i < chestSize(); i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], FORGE.tiers.length - 1))');
   assert.ok(!g('canSmelt()'), 'nothing to merge: still full');
 });
+t('every casino card has its own print (cardart.js)', () => {
+  const art = fs.readFileSync(require('path').join(__dirname, '..', 'js', 'cardart.js'), 'utf8');
+  const drawn = Array.from(art.matchAll(/^    (\w+): /gm), (m) => m[1]);
+  assert.equal(Array.from(g('SPECIALS.map((c) => c.id)')).filter((id) => !drawn.includes(id)).join(), '');
+  assert.ok(drawn.includes('jinx'));
+});
 console.log(n, 'checks passed');

@@ -105,7 +105,8 @@ const SPRITE = `
 // Reel symbol sets from the Crown shop (SYMBOL_SETS in config.js). Same print look:
 // a flat colour layer a little off-register, with the ink line on top. Ids: s-<set>-<slot>.
 // ---------------------------------------------------------------------------
-const REEL_ART = (() => {
+// Print helpers shared by the reel sets below and the casino cards (cardart.js)
+const PRINT = (() => {
   const INKC = '#211c16', PAPER = '#f6eedb';
   // one shape printed twice: colour (shifted) and ink line
   const pr = (el, fill, w = 3) => `<g transform="translate(2 2)" fill="${fill}" stroke="${fill}" stroke-width="${w}" stroke-linejoin="round">${el}</g><g fill="none" stroke="${INKC}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${el}</g>`;
@@ -113,6 +114,10 @@ const REEL_ART = (() => {
   const hi = (d) => line(d, 3, PAPER);
   const word = (txt, x, y, size, rot, fill = PAPER) => `<text x="${x}" y="${y}" text-anchor="middle" font-family="Rockwell, 'Roboto Slab', Georgia, serif" font-weight="900" font-size="${size}" fill="${fill}" stroke="${INKC}" stroke-width="1.2" paint-order="stroke" transform="rotate(${rot} ${x} ${y})">${txt}</text>`;
   const star = (cx, cy, r, fill) => { let d = ''; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; d += (k ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(1) + ' ' + (cy + rr * Math.sin(a)).toFixed(1) + ' '; } return `<path d="${d}Z" fill="${fill}" stroke="${INKC}" stroke-width="2" stroke-linejoin="round"/>`; };
+  return { INKC, PAPER, pr, line, hi, word, star };
+})();
+const REEL_ART = (() => {
+  const { INKC, PAPER, pr, line, hi, word, star } = PRINT;
   const sym = (id, body) => `<symbol id="s-${id}" viewBox="0 0 64 64">${body}</symbol>`;
   const SLOTS = ['cherry', 'lemon', 'grapes', 'bell', 'star', 'diamond', 'seven', 'wild', 'scatter'];
   const out = [];
