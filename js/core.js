@@ -394,7 +394,12 @@ function addCard(id) {
 }
 function removeCard(id) {
   const p = editPlan();
-  if (!inDeck(id, p) || deckCount(p) - 1 < deckMin()) return false;
+  if (!inDeck(id, p)) return false;
+  if (deckCount(p) - 1 < deckMin()) { // at the minimum the best number card you took out comes back in its place
+    if (!p.cut.length) return false;
+    const back = p.cut.reduce((a, c) => (cardRank(c) > cardRank(a) ? c : a));
+    p.cut = p.cut.filter((c) => c !== back);
+  }
   p.deck.splice(p.deck.lastIndexOf(id), 1);
   tidyPlan();
   return true;
@@ -624,6 +629,13 @@ function toggleCut(c) {
 function cutWhere(test) {
   let n = 0;
   for (let c = 0; c < 52; c++) if (test(c) && !nextDeck().cut.includes(c) && toggleCut(c)) n++;
+  return n;
+}
+// Take out the weakest number cards until the planned deck is at its minimum
+function trimDeck() {
+  let n = 0;
+  const low = Array.from({ length: 52 }, (_, c) => c).filter((c) => !nextDeck().cut.includes(c)).sort((a, b) => cardRank(a) - cardRank(b));
+  for (const c of low) { if (!toggleCut(c)) break; n++; }
   return n;
 }
 function uncutAll() { const p = editPlan(), n = p.cut.length; p.cut = []; tidyPlan(); return n; }
