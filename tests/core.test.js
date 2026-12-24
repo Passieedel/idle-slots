@@ -421,20 +421,21 @@ t('After Hours: the back of the chart', () => {
   // riddles
   g('state.feats.pulls += 77; checkNight()'); assert.ok(g('nightFound("lever") && !nightFound("flame")'));
   g('state.stats.smelts += 7; state.wagers.won = 1; state.stats.jackpots = 777; state.stats.wheelSpins = 100; state.stats.rounds = 7; state.stats.breaks = 3; checkNight()');
-  assert.equal(g('CONSTELLATIONS.filter((C) => !nightFound(C.id)).map((C) => C.id).join()'), 'anchor');
+  assert.equal(g('CONSTELLATIONS.filter((C) => !nightFound(C.id)).map((C) => C.id).join()'), 'bell,anchor', 'two riddles need later piers');
   // stars
   assert.ok(!g('buyNight("n-gull-0")'), 'needs notes'); g('state.notes = 1e4');
   assert.ok(!g('buyNight("n-gull-5")'), 'not next to a lit star'); assert.ok(!g('buyNight("n-anchor-0")'), 'riddle not solved');
   const i0 = g('treeFx("income")'); assert.ok(g('buyNight("n-gull-0")')); assert.equal(g('treeFx("income")') / i0, 2); assert.ok(!g('buyNight("n-gull-0")'));
   const all = 'for (let i = 0; i < 12; i++) NIGHT.nodes.forEach((n) => { if (n.b >= 0) buyNight(n.id); })';
   assert.ok(!g('nightOpen("n-gull-10")'), 'the last star waits for the other ten'); g(all);
-  assert.equal(g('nightStars()'), 88); assert.ok(!g('nightOpen("n-lantern")')); assert.ok(g('specUnlocked(specById("deed")) && !specUnlocked(specById("anchor"))'));
+  assert.equal(g('nightStars()'), 77); assert.ok(!g('nightOpen("n-lantern")')); assert.ok(g('specUnlocked(specById("deed")) && !specUnlocked(specById("anchor"))'));
   // the rule-changing stars
   assert.equal(g('familyNeed()'), 2); assert.equal(g('startSpins()'), 25); assert.equal(g('wagerPay(["closed"])'), g('Math.round(WAGER.pay[CHALLENGES.find((c) => c.id === "closed").level] * 300) / 100'));
   g('state.gulls = 500; state.chipShop = { luck: 4 }; state.stats.smelts = 99; state.earned = 1e200; breakBank()'); assert.equal(g('state.gulls'), 500); assert.equal(g('state.chipShop.luck'), 4);
   // a new pier takes the back of the chart along and starts with notes once the anchor is finished
   const n0 = g('JSON.stringify(state.night.stars)'); g('state.won = 1; openPier("tide")'); assert.equal(g('JSON.stringify(state.night.stars)'), n0); assert.ok(g('bankTabOpen() && !bankOpen()'));
-  g('checkNight(); state.notes = 1e4'); assert.ok(g('nightFound("anchor")')); g(all); assert.equal(g('nightStars()'), 99);
+  g('checkNight()'); assert.ok(!g('nightFound("bell") || nightFound("anchor")')); g('state.stats.breaks = 3; checkNight()'); assert.ok(g('nightFound("bell") && !nightFound("anchor")'));
+  g('state.won = 1; openPier("nights"); checkNight(); state.notes = 1e4'); assert.ok(g('nightFound("anchor")')); g(all); assert.equal(g('nightStars()'), 99);
   assert.ok(!g('buyOil()')); assert.ok(g('buyNight("n-lantern") && nightDone("lantern")'));
   const i1 = g('treeFx("income")'); assert.ok(g('buyOil()')); assert.ok(Math.abs(g('treeFx("income")') / i1 - 3) < 1e-9);
   g('checkAchievements()'); assert.ok(g('state.ach.n_lantern && state.ach.n_star6 && state.ach.n_fin_anchor'));

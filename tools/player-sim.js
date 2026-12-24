@@ -101,7 +101,7 @@ function spendNight() {
   }
   while (g('nightDone("lantern")') && g('buyOil()')) mark();
   // the next pier: once won here, with every riddle solved that can be, and every star behind them lit
-  if (S().won && g('pierCount() < 6 && CONSTELLATIONS.every((C) => nightFound(C.id) || C.count === "piers") && !NIGHT.nodes.some((n) => nightOpen(n.id))')) {
+  if (S().won && g('pierCount() < 6 && CONSTELLATIONS.every((C) => nightFound(C.id) || C.count === "piers" || (C.count === "farBreaks" && !pierCount())) && !NIGHT.nodes.some((n) => nightOpen(n.id))')) {
     ev(`PIER ${g('pierCount()') + 2} after ${S().stats.breaks} breaks`); mark();
     g('openPier(pierRulesLeft()[0].id)');
   }

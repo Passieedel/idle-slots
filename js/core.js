@@ -939,8 +939,8 @@ function openNight() {
   return true;
 }
 const nightFound = (id) => !!(state.night && state.night.found[id]);
-// How far a riddle is, from 0 to its goal. The second pier counts whenever it was opened.
-const nightCount = (C) => (C.count === 'piers' ? pierCount() : C.count ? Math.max(0, NIGHT_COUNTS[C.count]() - (state.night.base[C.count] || 0)) : 0);
+// How far a riddle is, from 0 to its goal. Piers count whenever they were opened.
+const nightCount = (C) => (C.count === 'piers' ? pierCount() : C.count === 'farBreaks' ? (pierCount() ? state.stats.breaks || 0 : 0) : C.count ? Math.max(0, NIGHT_COUNTS[C.count]() - (state.night.base[C.count] || 0)) : 0);
 function checkNight() {
   if (!state.night) return [];
   const got = CONSTELLATIONS.filter((C) => !state.night.found[C.id] && nightCount(C) >= C.goal);

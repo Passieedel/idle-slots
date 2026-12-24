@@ -17,7 +17,8 @@ const NIGHT_CROWN = { income: 1000, chips: 10 };
 
 // pts: 11 stars, from the first one that opens to the last (which waits for the other ten); lines join them.
 // small: effects the seven plain stars take turns with; big: stars 4, 7 and 10; last: the rule-changing star.
-// count + goal: what the riddle asks (see nightCount in core.js).
+// count + goal: what the riddle asks (see nightCount in core.js). The last two need later piers: that sets the length of
+// After Hours without a timer (one pier alone lit nearly everything within a day of the win in tools/player-sim.js).
 const CONSTELLATIONS = [
   { id: 'gull', name: 'The Gull', color: '#e8dcc0', card: 'flock',
     riddle: 'She was here before any of us.', how: 'Turn the chart over', count: null, goal: 0,
@@ -69,14 +70,14 @@ const CONSTELLATIONS = [
     small: [{ smelt: 0.7 }, { gold: 1.5 }], big: [{ smelt: 0.3 }, { startGold: 500 }, { gold: 4 }], last: { keepShop: 1 },
     names: ['The coal man', 'The coal man\'s horse', 'The glass blower', 'The blacksmith', 'The chestnut seller', 'The lamplighter', 'The stoker', 'The brandy maker', 'The chimney sweep', 'The cook at the Anchor', 'Ines\' husband, briefly'] },
   { id: 'bell', name: 'The Bell', color: '#f0c419', card: 'nightbell',
-    riddle: 'One night the bank\'s alarm rang three times. I was nowhere near it.', how: 'Break the bank 3 times', count: 'breaks', goal: 3,
+    riddle: 'The bank across the water had an alarm too. One night it rang three times. I was nowhere near it.', how: 'Break the bank 3 times on a later pier', count: 'farBreaks', goal: 3,
     note: 'All right. I was a little bit near it.',
     pts: [[0, -0.95], [-0.35, -0.6], [-0.45, -0.1], [-0.55, 0.35], [-0.86, 0.6], [0, 0.62], [0.86, 0.6], [0.55, 0.35], [0.45, -0.1], [0.35, -0.6], [0, 0.96]],
     lines: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 0], [5, 10]],
     small: [{ income: 2 }, { chips: 1.4 }], big: [{ notes: 1 }, { need: 0.01 }, { notes: 2 }], last: { notes: 3, need: 0.01 },
     names: ['The night watchman', 'His very deep sleep', 'The bank manager', 'The cleaner with the keys', 'The getaway cyclist', 'The bell ringer', 'The constable', 'The constable\'s dog', 'The witness who saw nothing', 'The newspaper boy', 'Whoever it was'] },
   { id: 'anchor', name: 'The Anchor', color: '#8fb0d8', card: 'anchor',
-    riddle: 'You can\'t see this one from the first pier. I had to row.', how: 'Open a second pier', count: 'piers', goal: 1,
+    riddle: 'You can\'t see this one from the first pier, and not from the second. I had to row on.', how: 'Open a third pier', count: 'piers', goal: 2,
     note: 'I went across the bay once, to see our lights from the other side. I stayed an hour. Then I rowed home, because somebody had to switch them off.',
     pts: [[0, -0.95], [0, -0.6], [-0.45, -0.46], [0.45, -0.46], [0, -0.1], [0, 0.4], [0, 0.92], [-0.5, 0.72], [0.5, 0.72], [-0.92, 0.25], [0.92, 0.25]],
     lines: [[0, 1], [1, 2], [1, 3], [1, 4], [4, 5], [5, 6], [6, 7], [6, 8], [7, 9], [8, 10]],
