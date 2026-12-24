@@ -84,17 +84,17 @@ const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'D
 function fmt(n) {
   if (!isFinite(n)) return '∞';
   if (n < 0) return '-' + fmt(-n);
-  if (n < 1000) return (n < 10 && n % 1 ? n.toFixed(1) : Math.floor(n)).toString();
+  if (n < 1000) return (n < 9.95 && n % 1 ? n.toFixed(1) : Math.floor(n + 1e-9)).toString();
   if (settings.numbers === 'sci' && n >= 1e6) return n.toExponential(2).replace('+', '');
   if (settings.numbers === 'full' && n < 1e15) return Math.floor(n).toLocaleString('en-US');
-  const tier = Math.floor(Math.log10(n) / 3);
+  let tier = Math.floor(Math.log10(n) / 3), scaled = n / Math.pow(1000, tier);
+  if (scaled >= 999.5) { tier++; scaled = 1; } // 999,999 rounds to 1.00M, not to 1000K
   if (tier >= SUFFIXES.length) return n.toExponential(2).replace('+', '');
-  const scaled = n / Math.pow(1000, tier);
-  return scaled.toFixed(scaled < 10 ? 2 : scaled < 100 ? 1 : 0) + SUFFIXES[tier];
+  return scaled.toFixed(scaled < 9.995 ? 2 : scaled < 99.95 ? 1 : 0) + SUFFIXES[tier];
 }
 const fmtMult = (v) => (v < 100 ? v.toFixed(2) : fmt(v));
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
-const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
+const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : s > 59 ? '1m 0s' : `${Math.ceil(s)}s`);
 const lvl = (shop, id) => (shop && shop[id]) || 0;
 // Piers (after the win)
 const pierCount = () => (state.piers || []).length;
@@ -1179,7 +1179,7 @@ function resolveSpin(manual = false, k = 1) {
     state.stats.freeRounds++;
     addMeter(CONFIG.freeSpinCardPts);
   }
-  state.lastRolls.push(total / payMult / turboNow() / boostNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift();
+  state.lastRolls.push(Math.min(COIN_TOP, total / payMult / turboNow() / boostNow() / k) || 0); if (state.lastRolls.length > 10) state.lastRolls.shift();
   return { lines, total, free, k, scatters, freeStarted, manual };
 }
 
@@ -1188,11 +1188,15 @@ function feat(k, n = 1) { state.feats[k] = (state.feats[k] || 0) + n; }
 function featMax(k, v) { if (!(v <= (state.feats[k] || 0))) state.feats[k] = v; }
 function flag(k) { state.feats[k] = 1; }
 let pullTimes = [], drySpins = 0;
+// Every tap on the lever counts for the masher, also one while the reels still turn (a pull takes longer than 1/3 second)
+function notePull() {
+  const t = Date.now(); pullTimes.push(t); pullTimes = pullTimes.filter((x) => t - x <= 10000);
+  if (pullTimes.length >= 30) flag('mash');
+}
 function spinFeats(lines, total, scatters, manual) {
   if (manual) {
     feat('pulls');
-    const t = Date.now(); pullTimes.push(t); pullTimes = pullTimes.filter((x) => t - x <= 10000);
-    if (pullTimes.length >= 30) flag('mash');
+    notePull();
   }
   drySpins = reelCount() >= 3 && lines.every((l) => l.combo.key === 'none') ? drySpins + 1 : 0;
   if (drySpins >= 10) flag('dry');
@@ -1207,9 +1211,9 @@ function spinFeats(lines, total, scatters, manual) {
 }
 
 // All coin income goes through here, so a cash-out knows what the run earned
-// Amounts stop at COIN_TOP: past 1e308 a number turns into Infinity, which a save can't hold
+// Amounts stop at COIN_TOP: past 1e308 a number turns into Infinity, which a save can't hold. Anything that isn't a gain adds nothing.
 const COIN_TOP = 1e305;
-const addCoins = (a, v) => Math.min(COIN_TOP, (a || 0) + v);
+const addCoins = (a, v) => Math.min(COIN_TOP, (a || 0) + (v > 0 ? v : 0));
 function earn(v) { state.money = addCoins(state.money, v); state.earned = addCoins(state.earned, v); state.stats.lifeEarned = addCoins(state.stats.lifeEarned, v); }
 function medianRoll() {
   const a = [...state.lastRolls].sort((x, y) => x - y);
@@ -1277,7 +1281,7 @@ function newRun() {
   Object.assign(state, freshRun(state));
   applyPlan();
   // Achievement bonus "head start": begin with a share of what the last run earned
-  if (achP('start') > 0) state.money += last * Math.min(0.05, achP('start'));
+  if (achP('start') > 0) state.money = addCoins(state.money, last * Math.min(0.05, achP('start')));
   state.chipBonus = 0;
   state.lastRolls = [];
   state.hand = startingCards();
@@ -1295,7 +1299,7 @@ function collectChips() {
     state.lastEarned = state.earned;
     logRun(f);
     state.frames += state.rounds > 0 ? state.rounds + (hasRung('framer') ? 1 : 0) : 0;
-    if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips += f; state.chipsThisSmelt += f; state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f);
+    if (hasC('house')) state.shards += 1; state.stats.bestRunMin = Math.max(state.stats.bestRunMin || 0, Math.floor(runMinutes())); state.chips = addCoins(state.chips, f); state.chipsThisSmelt = addCoins(state.chipsThisSmelt, f); state.stats.cashouts++; state.stats.bestChips = Math.max(state.stats.bestChips, f);
     const fresh = [...CONFIG.symbols.keys(), WILD, SCATTER].filter((i) => symNeed(i) === state.stats.cashouts);
     if (fresh.length) hook('symbolUnlock', fresh); }
   return f;
@@ -1440,7 +1444,7 @@ function smelt() {
   const types = Object.keys(GEM_TYPES);
   const g = newGem(types[rand(types.length)], tier);
   state.gems.push(g);
-  state.gold += gold;
+  state.gold = addCoins(state.gold, gold);
   const kept = foundryKeep(state.chipsThisSmelt);
   if (pierHas('furnace')) kept.shop = state.chipShop;
   state.chips = kept.chips; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
@@ -1651,16 +1655,16 @@ function eventOn(id) {
   return evCache.ids.has(id);
 }
 const dailyReady = () => state.daily.last !== dayKey();
-function dailyStreakDay() {
-  const yesterday = dayKey(new Date(Date.now() - 86400000));
-  return state.daily.last === yesterday ? state.daily.streak % DAILY.length : 0;
-}
+// The date n days from now. By calendar, not by 24 hours: a day has 23 or 25 hours when the clocks change.
+const dayFrom = (n) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); };
+const streakAlive = () => state.daily.last === dayKey(dayFrom(-1));
+const dailyStreakDay = () => (streakAlive() ? state.daily.streak % DAILY.length : 0);
 function claimDaily() {
   if (!dailyReady()) return null;
   const i = dailyStreakDay(), m = dailyMult();
   DAILY[i].give(m);
   state.daily.dbl = { day: dayKey(), i, m }; // an optional ad can give the same bonus once more today
-  state.daily.streak = i === 0 ? 1 : state.daily.streak + 1;
+  state.daily.streak = streakAlive() ? state.daily.streak + 1 : 1; // keeps counting past day 7; only the reward starts over
   state.stats.bestStreak = Math.max(state.stats.bestStreak || 0, state.daily.streak);
   state.daily.last = dayKey();
   state.daily.total = (state.daily.total || 0) + 1;
@@ -1670,8 +1674,9 @@ function claimDaily() {
 // What the next claim gives (for the Rewards screen)
 const dailyNextText = () => DAILY[dailyStreakDay()].text(dailyMult());
 const dailyDoubleReady = () => !!(state.daily.dbl && state.daily.dbl.day === dayKey());
-function doubleDaily() {
-  if (!dailyDoubleReady()) return null;
+// watched: the ad already played, so the bonus is paid even when midnight passed meanwhile
+function doubleDaily(watched = false) {
+  if (!(watched ? state.daily.dbl : dailyDoubleReady())) return null;
   const { i, m } = state.daily.dbl;
   state.daily.dbl = null;
   DAILY[i].give(m);
@@ -1691,9 +1696,13 @@ function save() {
 }
 function load(raw) {
   try {
-    if (raw === undefined) raw = localStorage.getItem(CONFIG.saveKey);
+    if (raw === undefined) {
+      raw = localStorage.getItem(CONFIG.saveKey);
+      // A save that can't be read is about to be written over by a new game: keep it aside, so it isn't lost for good
+      if (raw && !load(raw)) localStorage.setItem(CONFIG.saveKey + '-unreadable', raw);
+    }
     if (!raw) return null;
-    const data = JSON.parse(raw);
+    const data = mendSave(JSON.parse(raw));
     if (!data || !Array.isArray(data.rows) || !data.stats || !data.rows[0] || !Array.isArray(data.rows[0].reels)) return null;
     const base = newState();
     const s = Object.assign(base, data);
@@ -1731,6 +1740,54 @@ function load(raw) {
     return s;
   } catch (e) { return null; }
 }
+// Repairs a damaged save (half-written, edited by hand, or made by an older bug) before the game reads it: anything of the
+// wrong type falls back to a new game's value, so one bad field never costs the player the rest. Runs before most of this
+// file is set up: use only the data in config.js here.
+function mendSave(d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.rows)) return d;
+  const base = newState(), now = Date.now();
+  const kind = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+  const num = (v) => typeof v === 'number' && isFinite(v);
+  const mend = (o, b) => {
+    for (const k of Object.keys(b)) {
+      if (o[k] === undefined || b[k] === null) continue;
+      if (kind(o[k]) !== kind(b[k]) || (typeof b[k] === 'number' && !num(o[k]))) o[k] = b[k];
+    }
+  };
+  mend(d, base);
+  if (d.stats && kind(d.stats) === 'object') mend(d.stats, base.stats);
+  for (const k of ['daily', 'ads', 'adUses', 'coll', 'auto', 'wagers']) if (d[k]) mend(d[k], base[k]);
+  // Counters and levels: only real numbers
+  for (const k of ['stats', 'feats', 'chipShop', 'vault', 'roost', 'tokenShop', 'crownUps', 'mastery', 'trophies', 'framed']) for (const q of Object.keys(d[k] || {})) if (d[k][q] === null || (typeof d[k][q] === 'number' && !(d[k][q] >= 0))) delete d[k][q];
+  for (const k of Object.keys(d)) if (typeof d[k] === 'number' && !(d[k] >= 0)) d[k] = num(base[k]) ? base[k] : 0;
+  for (const k of ['night', 'pastStats', 'plan', 'wager', 'saving']) if (d[k] !== undefined && kind(d[k]) !== 'object') d[k] = null;
+  // Reels
+  const rows = d.rows.filter((r) => r && Array.isArray(r.reels) && r.reels.length);
+  d.rows = rows;
+  for (const r of rows) { r.reels = r.reels.slice(0, CONFIG.maxReels).map((l) => (l >= 1 ? l : 1)); r.gold = (Array.isArray(r.gold) ? r.gold : []).map((g) => (g > 0 ? g : 0)); }
+  if (Array.isArray(d.lastRolls)) d.lastRolls = d.lastRolls.filter((v) => num(v) && v >= 0);
+  // Cards and gems that don't exist
+  const number = (c) => c >= 0 && c < 52 && c % 1 === 0;
+  const card = (c) => typeof c === 'number' && c % 1 === 0 && (number(c) || (c >= 100 && (c < 200 || (c - 200) % 1000 < SPECIALS.length)));
+  for (const k of ['hand', 'burned', 'foilHand']) if (d[k]) d[k] = d[k].filter(card);
+  for (const k of ['album', 'cut']) if (d[k]) d[k] = d[k].filter(number);
+  if (d.offer !== undefined && !(Array.isArray(d.offer) && d.offer.length && d.offer.every(card))) d.offer = null;
+  if (d.deck !== undefined && !Array.isArray(d.deck)) d.deck = null;
+  if (d.plan && !(Array.isArray(d.plan.deck) && Array.isArray(d.plan.cut))) d.plan = null;
+  if (Array.isArray(d.decks)) d.decks = d.decks.map((x) => (x && Array.isArray(x.deck) && Array.isArray(x.cut) ? x : null));
+  const gem = (g) => !!(g && GEM_TYPES[g.type] && FORGE.tiers[g.tier] && TRAITS[g.trait] && num(g.q));
+  if (d.gems) d.gems = d.gems.filter(gem);
+  if (d.sockets) d.sockets = d.sockets.map((g) => (gem(g) ? g : null));
+  // Challenges
+  if (d.challenge && d.challenge !== 'wager' && !CHALLENGES.some((t) => t.id === d.challenge)) d.challenge = null;
+  for (const id of Object.keys(d.challenges || {})) { const r = d.challenges[id]; if (!r || typeof r !== 'object') delete d.challenges[id]; else if (!num(r.best)) r.best = 0; }
+  if (d.challenge && d.challenge !== 'wager' && d.challenges && !d.challenges[d.challenge]) d.challenges[d.challenge] = { best: 0, done: false };
+  // Moments that lie in the future (the phone's clock was changed): count from now
+  for (const k of ['runStart', 'offerAt', 'created']) if (d[k] > now) d[k] = now;
+  if (d.ads && d.ads.last > now) d.ads.last = 0;
+  if (d.boostUntil > now) { const most = CONFIG.adBoost.maxSecs + 3600 * ((d.crownUps || {}).battery || 0); d.boostUntil = Math.min(d.boostUntil, now + most * 1000); }
+  return d;
+}
 const exportSave = () => { save(); return btoa(unescape(encodeURIComponent(JSON.stringify(state)))); };
 function importSave(code) {
   let raw;
@@ -1762,7 +1819,8 @@ function applyOffline() {
   const { spins, boostSecs, earned } = offlinePay(secs, state.lastSeen);
   earn(earned);
   // Whole-away earnings an ad can double (once, see doubleOffline)
-  state.offlinePending = secs >= CONFIG.offlineAd.minSecs ? earned : 0;
+  // A short absence leaves an open offer alone: a long ad puts the game in the background too
+  if (secs >= CONFIG.offlineAd.minSecs) state.offlinePending = addCoins(state.offlinePending, earned);
   const before = state.wheelSpins;
   tickWheel(secs);
   tickGulls(away); // gulls breed through the whole time away, not just the paid offline hours
@@ -1829,7 +1887,7 @@ function adsLeft() {
   return Math.max(0, CONFIG.adsPerDay - state.ads.n);
 }
 const adCooldown = () => Math.max(0, CONFIG.adCooldown - 30 * lvl(state.crownUps, 'reload'));
-const adWait = () => Math.max(0, adCooldown() - (Date.now() - state.ads.last) / 1000);
+const adWait = () => Math.max(0, Math.min(adCooldown(), adCooldown() - (Date.now() - state.ads.last) / 1000));
 const adReady = () => adsLeft() > 0 && adWait() <= 0;
 // Called after the ad finished playing. Returns the random amount of crowns.
 function rewardAd() {
@@ -1867,10 +1925,12 @@ function cashOutWithAd() {
 }
 // Card ad: while a card offer is open, one more draw on top (it doesn't count as a challenge draw)
 const cardAdReady = () => !!state.offer && (adUses().card || 0) < CONFIG.cardAd.perDay;
-function adExtraDraw() {
-  if (!cardAdReady()) return false;
+// watched: the ad already played, so the draw is paid even when the card was picked meanwhile
+function adExtraDraw(watched = false) {
+  if (!watched && !cardAdReady()) return false;
   adUses().card = (adUses().card || 0) + 1;
   state.pendingDraws++;
+  if (!state.offer) processDraws();
   feat('cardAds');
   adThanks();
   return true;

@@ -298,7 +298,7 @@ function checkAchievements() {
   if (reelCount() === 1 && (state.earned || 0) >= 1e6) f.onereel = 1;
   if (state.stats.cashouts > 0 && totalLevels() >= CONFIG.cashoutMinLevels && runMinutes() < 2) f.speedrun = 1;
   const muteNow = Date.now();
-  if (typeof settings !== 'undefined' && !settings.sound && !settings.music && f.muteAt && muteNow - f.muteAt < 5000) f.muteSec = (f.muteSec || 0) + (muteNow - f.muteAt) / 1000;
+  if (typeof settings !== 'undefined' && !settings.sound && !settings.music && f.muteAt && muteNow > f.muteAt && muteNow - f.muteAt < 5000) f.muteSec = (f.muteSec || 0) + (muteNow - f.muteAt) / 1000;
   f.muteAt = muteNow;
   if (typeof checkCollection === 'function') checkCollection();
   const day = dayKey(now);

@@ -41,6 +41,8 @@ const Native = (() => {
 
   // Android back button: close a dialog, else go back to the machine, else put the app away
   function onBack() {
+    const end = document.querySelector('.won-screen #won-close'); // the ending screens
+    if (end) { end.click(); return; }
     const m = document.getElementById('modal');
     if (m && m.classList.contains('show')) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return; }
     if (typeof tab !== 'undefined' && tab !== 'machine' && typeof switchTab === 'function') { switchTab('machine'); return; }

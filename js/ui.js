@@ -10,6 +10,7 @@ let spinning = false;
 let shown = [];          // symbol currently shown on each reel
 let machineKey = '';
 let gemSel = [];
+let wheelLast = ''; // the last prize, shown under the wheel
 let wheelBusy = false, wheelAngle = 0;
 
 const TABS = [
@@ -75,25 +76,41 @@ function nextToast() {
   setTimeout(() => { t.classList.remove('show'); setTimeout(nextToast, 350); }, 4200);
 }
 // Modal dialogs replace browser confirm() popups
-function modal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = null }) {
-  return new Promise((resolve) => {
-    const m = $('modal');
-    m.innerHTML = ink(`<div class="modal-card ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      ${title ? `<h2 id="modal-title">${title}</h2>` : ""}<div class="modal-body">${body}</div>
-      <div class="modal-actions">${cancel ? `<button class="btn ghost" data-r="0">${cancel}</button>` : ''}<button class="btn primary" data-r="1">${ok}</button></div></div>`);
-    m.classList.add('show');
-    const done = (v) => { m.classList.remove('show'); m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
-    const onKey = (e) => {
-      if (e.key === 'Escape') done(false);
-      // Enter on a focused button (Cancel too) is that button's own click; elsewhere it means OK, unless OK is disabled
-      if (e.key === 'Enter' && !(e.target && e.target.closest && e.target.closest('button')) && !m.querySelector('.btn.primary').disabled) done(true);
-    };
-    document.addEventListener('keydown', onKey);
-    m.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => done(b.dataset.r === '1')));
-    m.onclick = (e) => { if (e.target === m && cancel) done(false); };
-    if (onOpen) onOpen(m);
-    m.querySelector('.btn.primary').focus();
-  });
+// One at a time: a dialog that comes while another is open waits for its turn (it used to replace it, and one Enter answered both)
+let modalNow = null; // the open one: { tag, done }
+const modalWait = [];
+function modal(opts) {
+  return new Promise((resolve) => { modalWait.push({ opts, resolve }); if (!modalNow) nextModal(); });
+}
+function nextModal() {
+  const w = modalWait.shift();
+  if (w) openModal(w.opts, w.resolve);
+}
+// danger: for what can't be undone. Cancel has the focus, so Enter never says yes by accident
+function openModal({ title, body, ok = 'OK', cancel = null, wide = false, onOpen = null, tag = '', danger = false }, resolve) {
+  const m = $('modal'), openedAt = performance.now();
+  if (typeof body === 'function') body = body();
+  m.innerHTML = ink(`<div class="modal-card ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    ${title ? `<h2 id="modal-title">${title}</h2>` : ""}<div class="modal-body">${body}</div>
+    <div class="modal-actions">${cancel ? `<button class="btn ghost" data-r="0">${cancel}</button>` : ''}<button class="btn primary" data-r="1">${ok}</button></div></div>`);
+  m.classList.add('show');
+  const done = (v) => {
+    if (modalNow !== me) return;
+    modalNow = null;
+    m.classList.remove('show'); m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v);
+    nextModal();
+  };
+  const me = modalNow = { tag, done };
+  const onKey = (e) => {
+    if (e.key === 'Escape') done(false);
+    // Enter on a focused button (Cancel too) is that button's own click; elsewhere it means OK, unless OK is disabled
+    if (e.key === 'Enter' && !danger && !(e.target && e.target.closest && e.target.closest('button')) && !m.querySelector('.btn.primary').disabled) done(true);
+  };
+  document.addEventListener('keydown', onKey);
+  m.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => done(b.dataset.r === '1')));
+  m.onclick = (e) => { if (e.target === m && cancel && performance.now() - openedAt > 350) done(false); }; // not the second half of a double tap
+  if (onOpen) onOpen(m);
+  m.querySelector(danger && cancel ? '.btn.ghost' : '.btn.primary').focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -282,8 +299,8 @@ function doSpin(manual, k = 1) {
   if (structureKey() !== machineKey) buildMachine();
   const res = resolveSpin(manual, k);
   const respin = 1 - Math.pow(0.97, lvl(state.chipShop, 'respin'));
-  animateSpin(res);
-  if (respin > 0 && Math.random() < respin) setTimeout(() => doSpin(false), 260);
+  const ms = animateSpin(res);
+  if (respin > 0 && Math.random() < respin) setTimeout(() => doSpin(false), ms + 10); // once the reels stand still, or it would be skipped
   if (res.freeStarted) scheduleSpin();
 }
 function animateSpin(res) {
@@ -324,6 +341,7 @@ function animateSpin(res) {
     });
   });
   setTimeout(() => { settlers.forEach((f) => f()); spinning = false; showResult(res); }, longest + 30);
+  return longest + 30;
 }
 function showResult(res) {
   let bestMult = 1, bestLineEl = null;
@@ -471,6 +489,7 @@ function bankGoal() {
 }
 function pullLever() {
   if (autoSpinning() && state.freeSpins === 0 && !hasC('lever')) return;
+  if (spinning) notePull();
   sfx('lever');
   const lv = $('lever'); lv.classList.remove('pull'); void lv.offsetWidth; lv.classList.add('pull');
   doSpin(true);
@@ -530,6 +549,7 @@ function updateUI() {
     $('meter').setAttribute('aria-valuenow', Math.round(Math.min(100, (100 * state.meter) / need)));
     $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card below' : ''}`;
   }
+  if (state.offer && state.offerAt > Date.now() + AD_HOLD) state.offerAt = Date.now(); // the clock was set back
   if (state.offer && Date.now() - (state.offerAt || 0) > PICK_SECS * 1000) chooseCard(state.offer[rand(state.offer.length)]);
   pickTimer();
 
@@ -667,11 +687,11 @@ async function playAd(what, place) {
   return null;
 }
 async function placeholderAd(what) {
-  let left = 5;
-  const m = $('modal');
-  const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The phone app plays a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null });
-  const ok = m.querySelector('.btn.primary'); ok.disabled = true;
-  const iv = setInterval(() => { left--; const el = $('ad-left'); if (el) el.textContent = left > 0 ? left : '✓'; if (left <= 0) { clearInterval(iv); ok.disabled = false; ok.textContent = 'Collect reward'; } }, 1000);
+  let left = 5, iv = 0;
+  const p = modal({ title: 'Sponsored', body: `<div class="ad-box"><div class="ad-art">📺</div><p>Ad placeholder. The phone app plays a short video here.</p><p class="big-num" id="ad-left">${left}</p></div>`, ok: 'Close', cancel: null, onOpen: (m) => {
+    const ok = m.querySelector('.btn.primary'); ok.disabled = true;
+    iv = setInterval(() => { left--; const el = $('ad-left'); if (el) el.textContent = left > 0 ? left : '✓'; if (left <= 0) { clearInterval(iv); ok.disabled = false; ok.textContent = 'Collect reward'; } }, 1000);
+  } });
   await p;
   clearInterval(iv);
   if (left > 0) { flash(`Watch the whole ad to get ${what}`); return false; }
@@ -867,6 +887,7 @@ function cardEffect(c) {
 // Card choice (Pascal, Dec 18: the pop-up over the machine was in the way). No pop-up any more: the choice sits in
 // the goal card under the slots and at the top of Cards, and the machine keeps playing while it waits.
 const PICK_SECS = 30; // the croupier picks for you after this long
+const AD_HOLD = 600000; // and waits at most this long for an ad
 function pickHtml() {
   if (!state.offer) return '';
   const adOk = settings.adOffers !== false && cardAdReady();
@@ -878,11 +899,11 @@ const pickKey = () => (state.offer ? state.offer.join(',') + '|' + state.pending
 function wirePick(root) {
   root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { if (!state.offer) return; sfx('card'); chooseCard(+b.dataset.card); save(); }));
   root.querySelectorAll('[data-pickad]').forEach((b) => b.addEventListener('click', async () => {
-    state.offerAt = Date.now() + 60000; // no auto-pick while the ad plays
+    state.offerAt = Date.now() + AD_HOLD; // no auto-pick while the ad plays
     const watched = await playAd('the extra card', 'card');
     state.offerAt = Date.now();
     if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
-    if (watched && adExtraDraw()) { sfx('card'); flash('🃏 One extra card on its way after this pick'); save(); renderOffer(); }
+    if (watched && adExtraDraw(true)) { sfx('card'); flash('🃏 One extra card on its way after this pick'); save(); renderOffer(); }
   }));
   pickTimer();
 }
@@ -938,7 +959,7 @@ let achWait = [], achNote = null, achNoteAt = 0;
 hooks.achievement = (list) => { if (!achWait.length) sfx('gild'); achWait = achWait.concat(list); noteAch(); };
 function noteAch() {
   if (achNote) return;
-  achNote = setTimeout(() => { achNote = null; achNoteAt = Date.now(); const l = achWait; achWait = []; achLine(l); }, Math.max(3000, achNoteAt + 40000 - Date.now()));
+  achNote = setTimeout(() => { achNote = null; achNoteAt = Date.now(); const l = achWait; achWait = []; if (l.length) achLine(l); }, Math.max(3000, achNoteAt + 40000 - Date.now()));
 }
 function achLine(list) {
   if (list.length > 1) {
@@ -1258,7 +1279,8 @@ async function doCashout(viaAd) {
   let watched = false;
   if (viaAd) {
     watched = await playAd('the extra chips', 'cash');
-    if (watched === null) flash('No ad available right now. Cashing out as normal.');
+    if (watched === null) flash('No ad available right now. Your run goes on.');
+    if (!watched) return; // closed early or no ad: the player didn't ask for a plain cash-out
   }
   const res = watched ? cashOutWithAd() : cashOut();
   if (!res) return;
@@ -1641,18 +1663,29 @@ function pierHtml() {
     <div class="pier-rules">${left.length ? left.map((r) => `<button class="pier-rule" data-pier="${r.id}"><b>${r.name}</b><small>${r.desc}</small></button>`).join('') : '<button class="pier-rule" data-pier=""><b>Open the next pier</b><small>You have every rule already</small></button>'}</div>
     <p class="small muted">Comes along: achievements and their bonuses, story, collection, looks, crowns and crown upgrades, saved decks${state.night ? ', the back of the chart' : ''}. Starts over: everything else, the Bank Tree too.</p></div>`;
 }
+// Another save took over (import, reset, next pier): forget everything the screen remembers of the old one
+function freshScreen() {
+  shown = []; machineKey = ''; spinLog = []; shownMoney = state.money;
+  gemSel = []; wagerPick = null; wheelLast = ''; deckShown = null; deckSeen = false; achWait = [];
+  sky.built = false; sky.side = 'front'; sky.sel = null; sky.scale = 0;
+  for (const k of Object.keys(lastMs)) delete lastMs[k];
+  for (const k of Object.keys(lastSub)) delete lastSub[k];
+  applySkin(); buildWheel();
+}
 async function nextPier(id) {
   const r = PIER_RULES.find((x) => x.id === id), n = pierCount() + 2;
-  if (!(await modal({ title: `Open pier ${n}?`, body: `${r ? `<p><b>${r.name}</b>: ${r.desc}. Yours forever.</p>` : ''}<p>Coins, chips, gold, the vault, gems, the wheel, challenges, your album and the Bank Tree start over. This can't be undone.</p>`, ok: 'Open it', cancel: 'Stay here' }))) return;
+  if (!(await modal({ title: `Open pier ${n}?`, body: `${r ? `<p><b>${r.name}</b>: ${r.desc}. Yours forever.</p>` : ''}<p>Coins, chips, gold, the vault, gems, the wheel, challenges, your album and the Bank Tree start over. This can't be undone.</p>`, ok: 'Open it', cancel: 'Stay here', danger: true }))) return;
   if (!openPier(id || null)) return;
-  shown = []; machineKey = ''; spinLog = []; shownMoney = state.money; sky.built = false; wagerPick = null;
-  for (const k of Object.keys(lastMs)) delete lastMs[k];
+  freshScreen();
   sfx('jackpot'); confetti(200);
-  applySkin(); buildWheel(); save(); scheduleSpin(); switchTab('machine');
+  save(); scheduleSpin(); switchTab('machine');
   bigWin(`PIER ${n}`, r ? r.name : 'The lights come on', 0);
 }
 // The ending: buying the centre star
+// Both endings: one at a time, and Escape or the phone's back button closes them
+const endingOpen = () => document.querySelector('.won-screen');
 function showLantern() {
+  if (endingOpen()) return;
   const ov = document.createElement('div');
   ov.className = 'won-screen lantern-screen';
   let lights = '';
@@ -1667,6 +1700,7 @@ function showLantern() {
   ov.querySelector('#won-close').addEventListener('click', () => { ov.remove(); renderAll(); });
 }
 function showWon() {
+  if (endingOpen()) return;
   const ov = document.createElement('div');
   ov.className = 'won-screen';
   const played = Math.max(0, (Date.now() - (state.created || Date.now())) / 1000);
@@ -1704,7 +1738,7 @@ function renderGems() {
   const sel = gemSel.map(findGem).filter(Boolean);
   html += `</div><h3>Gem chest <small class="muted">${state.gems.length}/${chestSize()}</small></h3>
     <div class="row-btns"><button class="btn" id="merge" ${canMerge(gemSel) ? '' : 'disabled'}>Merge selected (${sel.length}/${FORGE.mergeCount})</button>
-    <button class="btn" id="break" ${sel.length === 1 ? '' : 'disabled'}>Break selected${sel.length === 1 ? ` (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, sel[0].tier)} 💠)` : ''}</button></div>
+    <button class="btn" id="gem-break" ${sel.length === 1 ? '' : 'disabled'}>Break selected${sel.length === 1 ? ` (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, sel[0].tier)} 💠)` : ''}</button></div>
     <p class="small muted">Click gems to select them: one to socket or break, three matching to merge.</p><div class="gem-grid">`;
   const sorted = [...state.gems].sort((a, b) => b.tier - a.tier || a.type.localeCompare(b.type) || traitValue(b) - traitValue(a));
   html += sorted.map((g) => gemTile(g)).join('') || '<p class="muted">Your chest is empty.</p>';
@@ -1721,7 +1755,7 @@ function renderGems() {
   }));
   $('automerge').addEventListener('click', () => { const n = autoMerge(); gemSel = []; flash(n ? `Merged ${n} time${n > 1 ? 's' : ''}` : 'No three matching gems to merge'); if (n) sfx('gild'); done(); });
   $('merge').addEventListener('click', () => { const g = mergeGems(gemSel); if (g) { gemSel = [g.id]; sfx('gild'); flash(`Merged: ${gemName(g)}`); done(); } });
-  $('break').addEventListener('click', async () => {
+  $('gem-break').addEventListener('click', async () => {
     const g = findGem(gemSel[0]); if (!g) return;
     if (g.tier > 0 && !(await modal({ title: `Break ${gemName(g)}?`, body: `<p>You get ${FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier)} gem shards back.</p>`, ok: 'Break', cancel: 'Keep' }))) return;
     breakGem(g.id); gemSel = []; done();
@@ -1757,7 +1791,7 @@ function renderWheel() {
     <div class="wheel-status"><b>${fmt(state.wheelSpins)}</b> spin${state.wheelSpins === 1 ? '' : 's'} saved${lvl(state.tokenShop, 'multi') ? ` · Multi-spin ${Math.round(multiShare() * 1000) / 10}%` : ''} · <span id="wheel-next"></span></div>
     <div class="row-btns center"><button id="spin-wheel" class="btn primary big" ${!open || wheelBusy || state.wheelSpins < 1 ? 'disabled' : ''}>${n > 1 ? `Spin ×${n}` : 'Spin the wheel'}</button>
     ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
-    <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
+    <div id="wheel-result" class="wheel-result">${esc(wheelLast)}</div></div><div class="wheel-side">
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
     <div class="kv"><span><i class="dot" style="background:#2e7d4f"></i>💠 Zero</span><b>1 gem shard</b></div></div>
     <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays. Save up as many as you like, but unspent spins are gone at your next cash-out.</p>
@@ -1773,7 +1807,7 @@ function renderWheel() {
 function updateWheelStatus() {
   const el = $('wheel-next');
   if (!el) return;
-  el.textContent = !wheelOpen() ? (inC('closed') ? 'locked in this challenge' : 'opens with your second payline') : `next in ${fmtTime(wheelSecs() - state.wheelTimer)}`;
+  el.textContent = !wheelOpen() ? (inC('closed') ? 'locked in this challenge' : `opens after ${GATES.wheelCashouts} cash-outs`) : `next in ${fmtTime(wheelSecs() - state.wheelTimer)}`;
 }
 function doWheel() {
   if (wheelBusy) return;
@@ -1792,7 +1826,7 @@ function doWheel() {
     wheelBusy = false;
     sfx('win', 8);
     const label = `${res.number === 0 ? '💠 Zero' : `${res.prize.icon} ${res.prize.name}`} (${res.number})${res.n > 1 ? ` ×${res.n}` : ''}: ${res.text}`;
-    if ($('wheel-result')) $('wheel-result').textContent = label;
+    wheelLast = label;
     if (tab !== 'wheel') flash(`🎡 ${label}`);
     save();
     if (tab === 'wheel') renderWheel();
@@ -1826,7 +1860,7 @@ function renderRewards() {
   html += '<h3>Events</h3><div class="grid-cards">';
   for (const e of eventsOn()) html += `<div class="tile on"><div class="tile-title">${e.icon} ${e.name}</div><div class="small">${e.desc}</div><div class="small muted">Active all day today</div></div>`;
   for (let k = 1; k <= 3; k++) {
-    const d = new Date(Date.now() + k * 86400000);
+    const d = dayFrom(k);
     html += `<div class="tile"><div class="tile-title">${d.toLocaleDateString('en-US', { weekday: 'long' })}</div><div class="small">${eventsOn(d).map((e) => `${e.icon} ${e.name}`).join(' + ')}</div></div>`;
   }
   const boosts = Object.keys(TROPHY_BOOSTS).filter((k) => trophyBoost(k) > 0).map((k) => TROPHY_BOOSTS[k](+trophyBoost(k).toFixed(2)));
@@ -1847,7 +1881,7 @@ function renderRewards() {
     const watched = await playAd('the second bonus', 'daily');
     if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
     if (!watched) return;
-    const text = doubleDaily(); if (text) { sfx('jackpot'); confetti(80); buzz(60); bigWin('DOUBLED!', text, 0); save(); renderAll(); } });
+    const text = doubleDaily(true); if (text) { sfx('jackpot'); confetti(80); buzz(60); bigWin('DOUBLED!', text, 0); save(); renderAll(); } });
 }
 
 // Achievements: one-time feats in categories; some pay a small reward, many are just for show
@@ -2095,15 +2129,15 @@ function renderSettings() {
   $('imp').addEventListener('click', async () => {
     const code = $('save-code').value;
     if (!code.trim()) { $('save-msg').textContent = 'Paste a save code first.'; return; }
-    if (!(await modal({ title: 'Import this save?', body: '<p>It replaces your current game.</p>', ok: 'Import', cancel: 'Cancel' }))) return;
+    if (!(await modal({ title: 'Import this save?', body: '<p>It replaces your current game.</p>', ok: 'Import', cancel: 'Cancel', danger: true }))) return;
     const ok = importSave(code);
-    if (ok) { shown = []; machineKey = ''; save(); scheduleSpin(); renderAll(); }
+    if (ok) { freshScreen(); save(); scheduleSpin(); renderAll(); }
     if ($('save-msg')) $('save-msg').textContent = ok ? 'Loaded!' : 'That code is not valid.';
   });
   $('reset').addEventListener('click', async () => {
-    if (!(await modal({ title: 'Reset everything?', body: '<p>All progress is deleted: chips, gold, gems, album and trophies. This cannot be undone.</p>', ok: 'Delete everything', cancel: 'Cancel' }))) return;
+    if (!(await modal({ title: 'Reset everything?', body: '<p>All progress is deleted: chips, gold, gems, album and trophies. This cannot be undone.</p>', ok: 'Delete everything', cancel: 'Cancel', danger: true }))) return;
     try { localStorage.removeItem(CONFIG.saveKey); } catch (e) { /* ignore */ }
-    state = newState(); shown = []; machineKey = ''; spinLog = [];
+    state = newState(); freshScreen();
     save(); scheduleSpin(); switchTab('machine');
   });
 }
@@ -2220,16 +2254,29 @@ async function startTutorial() {
 // Start
 // ---------------------------------------------------------------------------
 // Welcome-back dialog for offline earnings (fresh start or return from the background)
+let welcomeOff = null; // what the open Welcome back dialog is about
 async function welcomeBack(off) {
   if (!off || !(off.earned > 0)) return;
-  const offer = settings.adOffers !== false && offlineAdReady();
+  if (welcomeOff) { // away again before the last one was collected: one dialog for both
+    for (const k of ['earned', 'away', 'spins', 'boosted', 'wheel']) welcomeOff[k] = (welcomeOff[k] || 0) + (off[k] || 0);
+    welcomeOff.capped = welcomeOff.capped || off.capped;
+    if (modalNow && modalNow.tag === 'welcome') modalNow.done('again');
+    return;
+  }
+  let offer = settings.adOffers !== false && offlineAdReady();
   if (offer) Ads.hint('offline');
   const done = () => { state.offlinePending = 0; sfx('cash'); flyCoins($('cabinet'), $('money'), 12); };
   if (settings.welcomeBack === false) { toast(`Welcome back! +${fmt(off.earned)} while you were away`, '💰'); done(); return; }
-  const ok = await modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
+  welcomeOff = off;
+  let ok;
+  do {
+    offer = settings.adOffers !== false && offlineAdReady();
+    ok = await modal({ title: 'Welcome back!', tag: 'welcome', body: () => `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
     <div class="big-num">+${fmt(off.earned)}</div><p class="muted">${fmt(off.spins)} spins${off.boosted > 0 ? `, ${fmtTime(off.boosted)} of it with the Ad Boost` : ''}${off.wheel ? ` and ${off.wheel} wheel spin${off.wheel > 1 ? 's' : ''}` : ''}.</p>
-    ${offer ? `<p class="small muted">Watch an optional ad to double it to +${fmt(off.earned * CONFIG.offlineAd.mult)}.</p>` : ''}`,
+    ${offer ? `<p class="small muted">Watch an optional ad to make it +${fmt(off.earned + state.offlinePending * (CONFIG.offlineAd.mult - 1))}.</p>` : ''}`,
   ok: offer ? `📺 Double it` : 'Collect', cancel: offer ? 'Collect' : null });
+  } while (ok === 'again');
+  welcomeOff = null;
   if (!ok || !offer) { done(); return; }
   const watched = await playAd('double earnings', 'offline');
   if (watched === null) flash('No ad available right now. You keep what you earned.');
@@ -2268,18 +2315,19 @@ function init() {
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('keydown', (e) => {
-    if ($('modal').classList.contains('show') || e.target.matches('input, textarea')) return;
-    if (e.code === 'Space') { e.preventDefault(); pullLever(); }
+    if (endingOpen()) { if (e.key === 'Escape') $('won-close').click(); return; }
+    if ($('modal').classList.contains('show') || (e.target.matches && e.target.matches('input, textarea, select'))) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!(e.repeat && spinning)) pullLever(); }
     else if (e.key === 'b' || e.key === 'B') $('buy-all').click();
     else if (e.key === 'g' || e.key === 'G') $('gild-all').click();
     else if (/^[1-6]$/.test(e.key)) { const vis = NAV.filter((n) => n.tabs.some(tabSeen)); const n = vis[+e.key - 1]; if (n) document.querySelector(`.tab[data-nav="${n.id}"]`).click(); }
   });
-  let hiddenAt = 0;
+  let hiddenAt = 0, hiddenByAd = false;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { hiddenAt = Date.now(); save(); musicStop(); clearTimeout(spinTimer); return; }
+    if (document.hidden) { hiddenAt = Date.now(); hiddenByAd = Ads.busy; save(); musicStop(); clearTimeout(spinTimer); return; }
     if (audioCtx) musicStart();
     // Back from the background (app switch, locked phone): pay the time away like a fresh start would
-    if (hiddenAt) { state.lastSeen = hiddenAt; hiddenAt = 0; welcomeBack(applyOffline()); save(); }
+    if (hiddenAt) { state.lastSeen = hiddenAt; hiddenAt = 0; const off = applyOffline(); if (!(hiddenByAd && off && off.away < CONFIG.offlineAd.minSecs)) welcomeBack(off); save(); } // no Welcome back after an ad
     keepAwake();
     scheduleSpin(); renderAll();
   });
@@ -2290,6 +2338,7 @@ function init() {
   document.addEventListener('pointerdown', firstTouch); document.addEventListener('keydown', firstTouch);
   window.addEventListener('beforeunload', () => { if (!document.hidden) save(); }); // a hidden page saved when it went away
 
+  state.offlinePending = 0; // an offer from before the game was closed is gone
   const off = applyOffline();
   buildPocketMap();
   shownMoney = state.money;
@@ -2300,13 +2349,13 @@ function init() {
 
   let last = Date.now(), ticks = 0;
   setInterval(() => {
-    const now = Date.now(), dt = (now - last) / 1000;
+    const now = Date.now(), dt = Math.max(0, (now - last) / 1000); // 0 when the clock was set back
     last = now;
     if (document.hidden) return; // paused in the background; the time away is paid on return
     state.stats.playSec = (state.stats.playSec || 0) + Math.min(dt, 5);
     tickWheel(dt);
     tickGulls(dt);
-    state.money += interestPerSec() * dt;
+    state.money = addCoins(state.money, interestPerSec() * dt);
     tickHand(dt);
     trackChallenge();
     checkTrophies();
