@@ -766,7 +766,13 @@ t('odd jobs and story', () => {
   // story: every chapter has text, the last one waits for the real ending
   assert.ok(g('STORY.every((c) => c.text.length >= 2)'));
   g('state.won = 0'); assert.ok(!g('STORY[STORY.length - 1].when()')); g('state.won = Date.now()'); assert.ok(g('STORY[STORY.length - 1].when()'));
-  assert.ok(g('GAZETTE.length') >= 70);
+  assert.ok(g('GAZETTE.length') >= 140);
+  assert.equal(g('new Set(GAZETTE.map((x) => x.t)).size'), g('GAZETTE.length'), 'no headline twice'); assert.ok(g('GAZETTE.every((x) => x.t.length <= 105 && (!x.when || typeof !!x.when() === "boolean"))'));
+  { // hints at After Hours: teased before the win, clear after it, gone once the chart is turned
+    const keep = g('JSON.stringify(state)'), has = (w) => g(`gazetteLines().some((x) => x.t.includes(${JSON.stringify(w)}))`);
+    g('state = newState()'); assert.ok(!has('check the back') && !has('201 lights')); g('state.stats.breaks = 1'); assert.ok(has('check the back') && !has('201 lights'));
+    g('state.won = 1'); assert.ok(has('201 lights')); g('openNight()'); assert.ok(!has('check the back') && !has('201 lights')); g(`state = load(${JSON.stringify(keep)})`);
+  }
 });
 t('a full gem chest merges instead of blocking a smelt (Dec 18)', () => {
   g('state = newState(); state.chipsThisSmelt = 1e30; state.gems = []; for (let i = 0; i < chestSize(); i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], 0))');
