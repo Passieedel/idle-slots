@@ -915,9 +915,10 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 // ---------------------------------------------------------------------------
 // Panels
 // ---------------------------------------------------------------------------
-function shopHtml(items, shopKey, currency, unit) {
+// mode: levels per tap (1, 10 or 'max'); only the chip shop offers the choice
+function shopHtml(items, shopKey, currency, unit, mode = 1) {
   return '<div class="shop">' + items.map((it) => {
-    const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, cost = it.cost(l);
+    const l = lvl(state[shopKey], it.id), maxed = it.max && l >= it.max, { k, cost } = maxed ? { k: 0, cost: 0 } : shopLot(shopKey, it, currency, mode);
     const blocked = it.canBuy && !it.canBuy();
     if (it.needSym && !symOpen(it.needSym === 'wild' ? WILD : SCATTER)) {
       const i = it.needSym === 'wild' ? WILD : SCATTER, n = symNeed(i) - state.stats.cashouts;
@@ -928,12 +929,12 @@ function shopHtml(items, shopKey, currency, unit) {
       return `<div class="item locked"><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div><div class="item-desc">🔒 Beat the hard challenge ${esc(ch.name)}</div></div><button class="btn buy" disabled>Locked</button></div>`;
     }
     return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name">${esc(it.name)} <span class="lv">Lv ${l}${it.max ? '/' + it.max : ''}</span></div><div class="item-desc">${esc(it.desc)}${it.id === 'bankroll' ? ` <span class="muted">(now ${fmt(CONFIG.bankroll(l))}, next ${fmt(CONFIG.bankroll(l + 1))})</span>` : ''}</div></div>
-      <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>${unit}</small>`}</button></div>`;
+      <button class="btn buy" data-shop="${shopKey}" data-id="${it.id}" data-cur="${currency}" ${maxed || blocked || state[currency] < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${k > 1 ? `<span class="lvl-k">+${k}</span> ` : ''}${fmt(cost)} <small>${unit}</small>`}</button></div>`;
   }).join('') + '</div>';
 }
-function wireShop(root, items) {
+function wireShop(root, items, mode = 1) {
   root.querySelectorAll('button[data-shop]').forEach((b) => b.addEventListener('click', () => {
-    if (buyShop(b.dataset.shop, items, b.dataset.cur, b.dataset.id)) { sfx('buy'); save(); renderAll(); } else sfx('error');
+    if (buyShopLot(b.dataset.shop, items, b.dataset.cur, b.dataset.id, mode)) { sfx('buy'); save(); renderAll(); } else sfx('error');
   }));
 }
 
@@ -1091,6 +1092,7 @@ function payoutHtml(f, L) {
   if (state.stats.cashouts >= 5) html += autoHtml();
   return html;
 }
+const chipMode = () => (settings.chipMode === 'max' || settings.chipMode === 10 ? settings.chipMode : 1);
 function chipUpgradesHtml() {
   let html = `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
@@ -1101,13 +1103,15 @@ function chipUpgradesHtml() {
     <div class="item-desc">Endless rungs: each one gives all income ×${STAKES.income} and chips ×${STAKES.chips}, kept forever. Each costs 5× the last.</div></div>
     <button class="btn buy" id="stake" ${state.chips < stakeCost() ? 'disabled' : ''}>${fmt(stakeCost())} <small>chips</small></button></div>`;
   html += tuneHtml();
-  html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
+  html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}<div class="list-note chip-buy"><div class="modes" role="group" aria-label="Levels per tap">${[1, 10, 'max'].map((m) => `<button class="mode ${chipMode() === m ? 'active' : ''}" data-chipmode="${m}" aria-pressed="${chipMode() === m}">${m === 'max' ? 'Max' : '×' + m}</button>`).join('')}</div><button class="btn small primary" id="chip-all" ${CHIP_SHOP.some((it) => shopOpen('chipShop', it) && state.chips >= it.cost(lvl(state.chipShop, it.id))) ? '' : 'disabled'}>Buy all</button></div>${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips', chipMode())}`;
   return html;
 }
 function wireChipUpgrades(p) {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
-  wireShop(p, CHIP_SHOP);
+  wireShop(p, CHIP_SHOP, chipMode());
+  p.querySelectorAll('[data-chipmode]').forEach((b) => b.addEventListener('click', () => { settings.chipMode = b.dataset.chipmode === 'max' ? 'max' : +b.dataset.chipmode; saveSettings(); renderCashout(); }));
+  $('chip-all').addEventListener('click', () => { const n = buyAllShop('chipShop', CHIP_SHOP, 'chips'); if (n) { sfx('buy'); flash(`${n} upgrade${n === 1 ? '' : 's'} bought, cheapest first`); save(); renderAll(); } else sfx('error'); });
   if ($('tune')) $('tune').addEventListener('click', () => { if (buyTune()) { sfx('buy'); save(); renderAll(); } else sfx('error'); });
 }
 // Reel Tuning: chips → odds slowly shift towards the rarer symbols, kept forever
@@ -1143,7 +1147,8 @@ function runLogHtml() {
 function autoTick() {
   const r = tickAuto();
   if (r.burned) toast(`Sweeper burned ${r.burned} jinx card${r.burned > 1 ? 's' : ''}`, '🔥');
-  if (r.cash) {
+  if (r.smelt) toast(`Furnace Hand smelted: +${fmt(r.smelt.gold)} gold and a ${gemName(r.smelt.gem)}`, '🔥');
+  if (r.cash || r.smelt) {
     sfx('cash'); shown = []; machineKey = '';
     save(); scheduleSpin(); renderAll();
   }
@@ -1163,6 +1168,8 @@ function autoHtml() {
   }
   if (autoOpen('burn')) html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.burn.name}</div><div class="item-desc">${AUTOS.burn.desc}</div></div>
     <button class="btn buy" id="auto-burn">${state.auto.burn ? 'On' : 'Off'}</button></div>`;
+  if (autoOpen('smelt')) html += `<div class="item auto"><div class="item-main"><div class="item-name">${AUTOS.smelt.name}</div><div class="item-desc">${AUTOS.smelt.desc}</div></div>
+    <button class="btn buy" id="auto-smelt">${state.auto.smelt ? 'On' : 'Off'}</button></div>`;
   html += locked.map((k) => `<div class="item maxed"><div class="item-main"><div class="item-name">🔒 ${AUTOS[k].name}</div><div class="item-desc">${AUTOS[k].desc}. Beat the challenge ${esc(chName(k))} to hire.</div></div></div>`).join('');
   return html + '</div>';
 }
@@ -1173,6 +1180,8 @@ function wireAuto(p) {
   num('#auto-min', 'min'); num('#auto-chips', 'chips');
   const b = p.querySelector('#auto-burn');
   if (b) b.addEventListener('click', () => { state.auto.burn = !state.auto.burn; sfx('buy'); save(); renderAll(); });
+  const s = p.querySelector('#auto-smelt');
+  if (s) s.addEventListener('click', () => { state.auto.smelt = !state.auto.smelt; sfx('buy'); save(); renderAll(); });
 }
 // Pascal (Dec 18): cashing out lives on the Cash Out tab only: no confirm pop-up, no big-win
 // banner, no toasts. The player stays on the tab and sees the new chips there.

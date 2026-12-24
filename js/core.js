@@ -42,7 +42,7 @@ function newState() {
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
-    auto: { burn: true, cash: 'off', min: 10, chips: 100 }, // settings of the helpers in AUTOS
+    auto: { burn: true, cash: 'off', min: 10, chips: 100, smelt: false }, // settings of the helpers in AUTOS
     notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
@@ -240,6 +240,37 @@ function buyShop(shopKey, items, currency, id) {
   shop[id] = l + 1;
   if (shopKey === 'tokenShop' && id.startsWith('slot_')) buildPocketMap();
   return true;
+}
+
+// Several levels at once: mode is 1, 10 or 'max' (as many as the money pays, at least 1). Returns { k, cost } for the button.
+function shopLot(shopKey, it, currency, mode) {
+  const l = lvl(state[shopKey], it.id), room = it.max ? it.max - l : Infinity;
+  const want = Math.min(room, mode === 'max' ? 500 : mode);
+  let k = 0, cost = 0;
+  while (k < want) {
+    const c = it.cost(l + k);
+    if (mode === 'max' && k > 0 && cost + c > state[currency]) break;
+    cost += c; k++;
+  }
+  return { k, cost };
+}
+function buyShopLot(shopKey, items, currency, id, mode) {
+  const it = items.find((i) => i.id === id);
+  if (!it || !shopOpen(shopKey, it)) return 0;
+  const lot = shopLot(shopKey, it, currency, mode);
+  if (state[currency] < lot.cost) return 0;
+  let n = 0;
+  while (n < lot.k && buyShop(shopKey, items, currency, id)) n++;
+  return n;
+}
+// Buy all: the cheapest upgrade every time, until nothing fits any more. Returns the levels bought.
+function buyAllShop(shopKey, items, currency) {
+  let n = 0;
+  for (; n < 5000; n++) {
+    const it = items.filter((i) => shopOpen(shopKey, i)).sort((a, b) => a.cost(lvl(state[shopKey], a.id)) - b.cost(lvl(state[shopKey], b.id)))[0];
+    if (!it || !buyShop(shopKey, items, currency, it.id)) break;
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -675,7 +706,7 @@ function incomeFactors() {
     ['High Stakes', Math.pow(STAKES.income, state.stakes || 0)],
     ['Rush Hour', (inC('rush') ? 3 : 1) * (hasC('rush') ? 1.5 : 1)],
     ['Living Legend', inHand('legend') ? 2 : 1],
-    ['VIP Table', Math.pow(3, lvl(state.chipShop, 'vip'))],
+    ['VIP Table', Math.pow(2, lvl(state.chipShop, 'vip'))],
     ['Golden Goose', inHand('goose') ? 1.75 : 1],
     ["Regular's Key", inHand('regular') ? 1.5 : 1],
     ['Anniversary', inHand('anniv') ? 2 : 1],
@@ -1571,7 +1602,7 @@ const offlineHours = () => CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'ni
 // ---------------------------------------------------------------------------
 // Earned helpers (AUTOS): open once their challenge is beaten
 const autoOpen = (k) => { const r = state.challenges[AUTOS[k].ch]; return !!(r && r.done); };
-// Called by the UI every second. Returns { burned, cash } when a helper did something.
+// Called by the UI every second. Returns { burned, cash, smelt } when a helper did something.
 function tickAuto() {
   const out = {};
   if (autoOpen('burn') && state.auto.burn) {
@@ -1582,6 +1613,11 @@ function tickAuto() {
   const f = chipsOnCashout();
   if (f > 0) state.peakRate = Math.max(state.peakRate || 0, chipsPerMin());
   if (autoOpen('cash') && state.auto.cash !== 'off' && !state.challenge && f > 0 && autoCashDue(f)) out.cash = cashOut();
+  if (autoOpen('smelt') && state.auto.smelt && !state.challenge && canSmelt()) {
+    const paths = state.paths.slice();
+    out.smelt = smelt();
+    for (const id of paths) pickPath(id);
+  }
   return out;
 }
 function autoCashDue(f) {

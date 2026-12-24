@@ -892,3 +892,6 @@ html[data-text="larger"] .cards-tabs .tag, html[data-text="largest"] .cards-tabs
 .spec-thumb { display: inline-block; width: 34px; height: 34px; border: 2px solid var(--ink); }
 .flash .spec-thumb { width: 26px; height: 26px; margin-right: 8px; vertical-align: middle; border-width: 1.5px; }
 .goal.picking .pick-card .pcard.xs.spec { width: 38px; }
+/* Chip shop: levels per tap and Buy all */
+.chip-buy .modes { justify-self: start; } .chip-buy .mode { min-height: 40px; min-width: 44px; }
+.btn .lvl-k { display: block; font-size: .8rem; } .btn .lvl-k::after { content: none; }

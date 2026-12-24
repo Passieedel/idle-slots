@@ -91,7 +91,7 @@ for (let sec = 0; sec < hours * 3600; sec++) {
     if (g('roostOpen()')) { if (roostAt < 0) { roostAt = T(); ev('Gull Roost opens'); } spendShop('ROOST_SHOP', 'roost', 'shards'); }
     pickPaths();
     if (deckPlay) g('syncDeck(); for (const id of state.cardsNew.slice()) if (!specById(id).risky) addCard(id); cutWhere((c) => cardRank(c) <= 5)'); // a deck builder adds every new card (they never join by themselves) and trims the 2s to 5s
-    if (g('bankOpen()') && bankAt < 0) { bankAt = T(); ev('Break the Bank shown (5 smelts)'); }
+    if (g('bankOpen()') && bankAt < 0) { bankAt = T(); ev('Break the Bank shown (BANK.open smelts)'); }
     for (let ch; (ch = g('storyNext()'));) { g(`markStory('${ch.id}')`); ev(`story: ${ch.title}`); }
   }
   g('buyCheapest(200); if (gildReady()) gildAll();');
