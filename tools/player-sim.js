@@ -116,6 +116,7 @@ function doCashout(rm) {
   spendChips();
   if (g('canSmelt()')) { const r = g('smelt()'); ev(`SMELT ${S().stats.smelts}: ${r.gold} gold`); mark(); first('smelt' + S().stats.smelts); }
 }
+let freeAcc = 0;
 let lastRate = 0, rateDrops = 0, minuteMark = 0, chStart = 0;
 function chooseChallenge() {
   if (!P.challenges || S().challenge) return;
@@ -133,12 +134,16 @@ function second() {
   now += 1000; activeSec++;
   const st = S();
   if (g('boostNow() > 1')) boostSec++;
-  if (g('autoOn()')) {
+  // Like the app: while there are free spins, only free spins run
+  if (S().freeSpins > 0) {
+    freeAcc += 1000 / g('freeSpinDelay()');
+    const k = g('multiK()');
+    while (freeAcc >= 1) { freeAcc--; if (S().freeSpins > 0) g(`resolveSpin(false, ${k})`); }
+  } else if (g('autoOn()')) {
     S().__acc = (S().__acc || 0) + 1000 / g('spinDelay()');
     const k = g('multiK()'); const respin = 1 - Math.pow(0.97, g("lvl(state.chipShop,'respin')"));
     while (S().__acc >= 1) { S().__acc--; g(`resolveSpin(false, ${k})`); if (rnd() < respin) g('resolveSpin(false, 1)'); }
   } else g('resolveSpin(true, 1); resolveSpin(true, 1)');
-  let free = 0; while (st.freeSpins > 0 && free++ < 2) g('resolveSpin(false, 1)');
   g('tickWheel(1); tickGulls(1); tickHand(1); state.money += interestPerSec(); tickMechanic(1); tickAuto(); trackChallenge();');
   if (activeSec % 10 === 0) g('checkTrophies()');
   if (activeSec % 5 === 0) g('buyCheapest(1000); if (gildReady()) gildAll();'); // the Mechanic also buys each second
