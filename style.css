@@ -225,6 +225,7 @@ main { background: var(--bg2); border-top: 1px solid var(--line); margin: 0 0 0;
 .wheel-status { margin: 10px 0 0; color: var(--muted); }
 .wheel-result { min-height: 1.5em; font-weight: 700; color: var(--gold); }
 .prizes .kv span { display: flex; align-items: center; gap: 4px; }
+.prizes .kv b { white-space: normal; text-align: right; }
 
 /* Gems */
 .sockets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }

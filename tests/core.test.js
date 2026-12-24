@@ -133,7 +133,7 @@ t('ad boost and doubled offline earnings', () => {
   // offline: 2 hours away, boost covered the first hour -> 1.5x a plain 2 hours
   g('state.lastRolls = [100,100,100]; state.boostUntil = 0; state.lastSeen = Date.now() - 7200e3');
   const plain = g('applyOffline()').earned;
-  g('state.lastSeen = Date.now() - 7200e3; state.boostUntil = state.lastSeen + 3600e3');
+  g('state.offlinePending = 0; state.lastSeen = Date.now() - 7200e3; state.boostUntil = state.lastSeen + 3600e3');
   const o = g('applyOffline()');
   assert.ok(Math.abs(o.earned / plain - 1.5) < 0.01, 'boosted hour pays double offline');
   const m = g('state.money'); assert.ok(g('offlineAdReady()'));
@@ -786,5 +786,33 @@ t('every casino card has its own print (cardart.js)', () => {
   const drawn = Array.from(art.matchAll(/^    (\w+): /gm), (m) => m[1]);
   assert.equal(Array.from(g('SPECIALS.map((c) => c.id)')).filter((id) => !drawn.includes(id)).join(), '');
   assert.ok(drawn.includes('jinx'));
+});
+t('daily streak keeps counting past day 7, also when the clocks change', () => {
+  g(`var RealDate = Date; var dayAt = (ms) => { Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(ms); } static now() { return ms; } }; };`);
+  const keep = g('JSON.stringify(state.daily)');
+  g('state.daily = { last: "", streak: 0, total: 0, weeks: 0 }');
+  // 23:30 every day, across a night the clock goes back (Oct 25, 2026 in Europe): 24 hours earlier can be the same day
+  for (let d = 0; d < 30; d++) { g(`dayAt(new RealDate(2026, 9, ${10 + d}, 23, 30).getTime())`); assert.ok(g('claimDaily()'), 'day ' + d); }
+  assert.equal(g('state.daily.streak'), 30); assert.equal(g('state.daily.weeks'), 4); assert.ok(g('state.stats.bestStreak') >= 30);
+  assert.equal(g('state.daily.dbl.i'), 1, 'the reward follows the 7-day round');
+  g('dayAt(new RealDate(2026, 10, 12, 12).getTime())'); g('claimDaily()'); assert.equal(g('state.daily.streak'), 1, 'a skipped day starts over');
+  g('Date = RealDate'); g(`state.daily = ${keep}`);
+});
+t('numbers: no 1000K, no NaN, no Infinity', () => {
+  g('settings.numbers = "short"');
+  assert.equal(Array.from(g('[9.96, 999, 1000, 9999, 99960, 999499, 999950, 999999, 1e6, 999.9e9].map(fmt)')).join(' '), '9 999 1.00K 10.0K 100K 999K 1.00M 1.00M 1.00M 1.00T');
+  const m = g('state.money'); g('earn(NaN)'); g('earn(-5)'); assert.equal(g('state.money'), m);
+  g('earn(Infinity)'); assert.ok(g('isFinite(state.money) && isFinite(state.earned) && isFinite(state.stats.lifeEarned)'));
+  g(`state.money = ${m}; state.earned = 1e6; state.stats.lifeEarned = 1e6`);
+});
+t('a damaged save keeps everything that is still good', () => {
+  const good = g('JSON.stringify(state)');
+  const broken = (code) => { ctx.raw = good; return g(`(() => { const d = JSON.parse(raw); ${code}; const s = load(JSON.stringify(d)); if (!s) return null; const old = state; state = s; try { syncDeck(); checkTrophies(); checkAchievements(); chipsOnCashout(); trackChallenge(); resolveSpin(); return s.chips === ${g('state.chips')} && s.stats.cashouts === ${g('state.stats.cashouts')} && isFinite(s.money) && s.money >= 0; } finally { state = old; } })()`); };
+  for (const c of ['d.money = null', 'd.money = -5', 'd.album = {}', 'd.hand = null', 'd.hand = [99999, "x", 3]', 'd.feats = null', 'd.daily = null', 'd.challenges = null', 'd.challenge = "gone"', 'd.lastSeen = "x"',
+    'd.sockets = [{ type: "gone", tier: 99 }]', 'd.gems = [null, { type: "gone" }]', 'd.offer = [88888]', 'd.rows.push("x")', 'd.rows[0].reels[0] = null', 'd.pitSec = -900; d.wheelTimer = -900', 'd.lastRolls = [null, -5]', 'd.coll = null', 'd.night = 5', 'd.plan = {}', 'd.stats.playSec = -5']) assert.equal(broken(c), true, c);
+  assert.equal(g('load("{half a sa")'), null);
+  g(`localStorage.setItem(CONFIG.saveKey, "{half a sa")`); assert.equal(g('load()'), null);
+  assert.equal(g('localStorage.getItem(CONFIG.saveKey + "-unreadable")'), '{half a sa', 'kept aside');
+  g('localStorage.removeItem(CONFIG.saveKey)');
 });
 console.log(n, 'checks passed');
