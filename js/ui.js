@@ -126,7 +126,7 @@ function tabAlert(id) {
   if (id === 'cashout') return cashoutWorthIt() ? 'glow' : '';
   if (id === 'rewards') return dailyReady() ? 'glow' : '';
   if (id === 'cards') return state.offer ? 'glow' : '';
-  if (id === 'wheel') return state.wheelSpins >= wheelCap() && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
+  if (id === 'wheel') return state.wheelSpins >= CONFIG.wheelNudge && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
   if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= nodeCost(n)) ? 'glow' : '';
   return '';
@@ -1468,13 +1468,13 @@ function renderWheel() {
   const open = wheelOpen(), n = Math.min(spinsPerTurn(), Math.max(1, state.wheelSpins));
   const p = pockets();
   let html = `<div class="wheel-layout"><div class="wheel-col"><div class="wheel-wrap"><div class="pointer"></div><div class="wheel-shadow"><svg id="wheel-svg" viewBox="0 0 320 320"></svg></div></div>
-    <div class="wheel-status"><b>${state.wheelSpins}/${wheelCap()}</b> spins · <span id="wheel-next"></span></div>
+    <div class="wheel-status"><b>${fmt(state.wheelSpins)}</b> spin${state.wheelSpins === 1 ? '' : 's'} saved${lvl(state.tokenShop, 'multi') ? ` · Multi-spin ${Math.round(multiShare() * 1000) / 10}%` : ''} · <span id="wheel-next"></span></div>
     <div class="row-btns center"><button id="spin-wheel" class="btn primary big" ${!open || wheelBusy || state.wheelSpins < 1 ? 'disabled' : ''}>${n > 1 ? `Spin ×${n}` : 'Spin the wheel'}</button>
     ${lvl(state.tokenShop, 'auto') ? `<button id="auto-wheel" class="btn">${state.autoWheel ? '🤖 Auto: on' : '🤖 Auto: off'}</button>` : ''}</div>
     <div id="wheel-result" class="wheel-result"></div></div><div class="wheel-side">
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
     <div class="kv"><span><i class="dot" style="background:#2e7d4f"></i>💠 Zero</span><b>1 gem shard</b></div></div>
-    <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays.</p>
+    <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays. Save up as many as you like, but unspent spins are gone at your next cash-out.</p>
     <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens')}</div></div>`;
   const panel = $('panel-wheel');
   panel.innerHTML = ink(html);
@@ -1487,7 +1487,7 @@ function renderWheel() {
 function updateWheelStatus() {
   const el = $('wheel-next');
   if (!el) return;
-  el.textContent = !wheelOpen() ? (inC('closed') ? 'locked in this challenge' : 'opens with your second payline') : state.wheelSpins >= wheelCap() ? 'tray full' : `next in ${fmtTime(wheelSecs() - state.wheelTimer)}`;
+  el.textContent = !wheelOpen() ? (inC('closed') ? 'locked in this challenge' : 'opens with your second payline') : `next in ${fmtTime(wheelSecs() - state.wheelTimer)}`;
 }
 function doWheel() {
   if (wheelBusy) return;
