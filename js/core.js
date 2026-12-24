@@ -227,11 +227,13 @@ function buyCheapest(limit) {
   return n;
 }
 
+// False while an item is maxed or still locked behind something
+const shopOpen = (shopKey, it) => !((it.max && lvl(state[shopKey], it.id) >= it.max) || (it.canBuy && !it.canBuy()) || (it.perk && !hasPerk(it.perk)) || (it.needSym && !symOpen(it.needSym === 'wild' ? WILD : SCATTER)));
 function buyShop(shopKey, items, currency, id) {
   const it = items.find((i) => i.id === id);
   const shop = state[shopKey];
   const l = lvl(shop, id);
-  if (!it || (it.max && l >= it.max) || (it.canBuy && !it.canBuy()) || (it.perk && !hasPerk(it.perk)) || (it.needSym && !symOpen(it.needSym === 'wild' ? WILD : SCATTER))) return false;
+  if (!it || !shopOpen(shopKey, it)) return false;
   const cost = it.cost(l);
   if (state[currency] < cost) return false;
   state[currency] -= cost;
@@ -765,10 +767,10 @@ function gemMult(r, type) {
   return type === 'ruby' ? 1 + g.lvl : 1 + 0.5 * g.lvl;
 }
 // Breaking the bank (4th reset)
-const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= 5;
+const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= BANK.open;
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
-const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (5 smelts)
+const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (BANK.open smelts)
 const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
 function breakBank() {
   if (!canBreak()) return null;

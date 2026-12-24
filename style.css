@@ -550,6 +550,8 @@ svg.ink { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline
 .flash svg.ink { color: var(--mustard); }
 @media (max-width: 720px) { body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } body .flash { bottom: calc(80px + env(safe-area-inset-bottom)); } }
 .subnav { flex-wrap: wrap; overflow: visible; }
+.subnav .gear { margin-left: auto; min-width: 44px; } .subnav .gear svg.ink { margin: 0; }
+.gearnav .sub { flex: 1 1 0; text-align: center; }
 .sub svg.ink { margin-right: 2px; }
 
 .wheel-layout > * { min-width: 0; }

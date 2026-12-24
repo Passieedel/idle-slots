@@ -39,8 +39,11 @@ const NAV = [
   { id: 'wheel',    icon: '🎡', name: 'Wheel',    tabs: ['wheel'] },
   { id: 'prestige', icon: '🟡', name: 'Prestige', tabs: ['cashout', 'challenges', 'smelter', 'bank', 'gems'] },
   { id: 'shop',     icon: '👑', name: 'Shop',     tabs: ['shop'] },
-  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'collection', 'guide', 'settings', 'stats'] },
+  { id: 'more',     icon: '☰',  name: 'More',     tabs: ['story', 'rewards', 'achievements', 'collection', 'guide', 'stats', 'settings'] },
 ];
+// Guide, Stats and Settings sit together behind one gear in More, with their own row of buttons
+const GEAR = ['guide', 'stats', 'settings'];
+let lastGear = 'settings';
 const navOf = (t) => NAV.find((n) => n.tabs.includes(t));
 const tabSeen = (id) => id === 'machine' || id === 'guide' || id === 'settings' || id === 'stats' || !!state.tabsSeen[id];
 const lastSub = {};
@@ -106,6 +109,9 @@ function renderTabs() {
   }));
 }
 function switchTab(id) {
+  if (tab === 'machine' && id !== 'machine') $('bigwin').classList.remove('show'); // banners belong to the Machine
+  if (id === 'cashout' && tab !== 'cashout') cashView = 'cash';
+  if (GEAR.includes(id)) lastGear = id;
   if (tab === 'cards' && id !== 'cards' && deckSeen) { state.cardsNew = []; deckSeen = false; } // seen: the "new" tags go once the player leaves Cards after looking at the Deck view
   if (id === 'cards' && tab !== 'cards') cardsView = 'hand';
   tab = id;
@@ -180,13 +186,21 @@ function updateTabs() {
   }
   // sub-tabs inside a group: again only the most urgent one is marked
   const n = navOf(tab), sub = $('subnav');
-  const vis = n ? n.tabs.filter(tabSeen) : [];
-  if (vis.length > 1) {
+  const vis = n ? n.tabs.filter((id) => tabSeen(id) && !GEAR.includes(id)) : [];
+  const gear = n && n.id === 'more' ? `<button class="sub gear ${GEAR.includes(tab) ? 'active' : ''}" data-sub="${lastGear}" aria-label="Guide, Stats and Settings">⚙️</button>` : '';
+  if (vis.length > 1 || (gear && vis.length)) {
     const subTop = topAlert(vis.filter((id) => id !== tab));
-    const html = vis.map((id) => { const t = TABS.find((x) => x.id === id); const a = subTop && subTop.id === id ? subTop.a : ''; return `<button class="sub ${id === tab ? 'active' : ''} ${a}" data-sub="${id}"${id === tab ? ' aria-current="page"' : ''}${a ? ` aria-label="${t.name}, ${a === 'glow' ? 'ready' : 'new'}"` : ''}>${t.icon} ${t.name}</button>`; }).join('');
+    const html = vis.map((id) => { const t = TABS.find((x) => x.id === id); const a = subTop && subTop.id === id ? subTop.a : ''; return `<button class="sub ${id === tab ? 'active' : ''} ${a}" data-sub="${id}"${id === tab ? ' aria-current="page"' : ''}${a ? ` aria-label="${t.name}, ${a === 'glow' ? 'ready' : 'new'}"` : ''}>${t.icon} ${t.name}</button>`; }).join('') + gear;
     if (sub.dataset.h !== html) { sub.dataset.h = html; sub.innerHTML = ink(html); sub.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.sub))); }
     sub.classList.remove('hidden');
   } else { sub.classList.add('hidden'); sub.dataset.h = ''; }
+  const gn = $('gearnav'), inGear = GEAR.includes(tab);
+  gn.classList.toggle('hidden', !inGear);
+  if (inGear && gn.dataset.h !== tab) {
+    gn.dataset.h = tab;
+    gn.innerHTML = GEAR.map((id) => `<button class="sub ${id === tab ? 'active' : ''}" data-gear="${id}"${id === tab ? ' aria-current="page"' : ''}>${TABS.find((x) => x.id === id).name}</button>`).join('');
+    gn.querySelectorAll('[data-gear]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.gear)));
+  }
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
 }
 
@@ -328,13 +342,14 @@ function showResult(res) {
     if (def.mult > bestMult) { bestMult = def.mult; bestLineEl = el; }
     if (line.shards) flash(`${def.name}! +${line.shards} gem shard${line.shards > 1 ? 's' : ''} and a wheel spin`);
   });
-  if (res.freeStarted) { sfx('free'); bigWin('FREE SPINS', `${res.freeStarted} spins at ×${state.freeMult}`, 0); }
+  const here = tab === 'machine'; // banners and confetti never cover the other tabs
+  if (res.freeStarted && here) { sfx('free'); bigWin('FREE SPINS', `${res.freeStarted} spins at ×${state.freeMult}`, 0); }
   if (bestMult >= 20 && bestLineEl) {
     bestLineEl.classList.add('big');
     const n = bestMult >= 777 ? 18 : bestMult >= 77 ? 10 : 5;
-    if (tab === 'machine') flyCoins(bestLineEl, $('money'), n);
+    if (here) flyCoins(bestLineEl, $('money'), n);
     buzz(bestMult >= 777 ? [60, 40, 120] : 40);
-    const show = settings.bigWins !== false;
+    const show = here && settings.bigWins !== false;
     if (bestMult >= 7777) { sfx('jackpot'); if (show) { bigWin('MEGA JACKPOT', '+' + fmt(res.total), res.total); confetti(220); shake(); } }
     else if (bestMult >= 777) { sfx('jackpot'); if (show) { bigWin('JACKPOT', '+' + fmt(res.total), res.total); confetti(160); shake(); } }
     else if (bestMult >= 77) { sfx('big'); if (show) { bigWin('BIG WIN', '+' + fmt(res.total), res.total); confetti(70); } }
@@ -422,18 +437,34 @@ function nextGoal() {
     if (!state.stats.gilds) return { title: 'Gild a reel, then cash out', text: `You could cash out for ${fmt(chipsOnCashout())} chips, but a gilded reel and a few cards first make it worth much more.`, p: Math.max(...state.rows.flatMap((row) => row.reels)) / CONFIG.goldCap(0) };
     return cashoutOpenGoal();
   }
+  // The Bank: the big goals of the late game go first once they are within reach
+  const late = bankGoal();
+  if (late && late.p >= 1) return late;
   const rung = LADDER[state.ladder];
   if (rung && state.chips + chipsOnCashout() >= rungCost(state.ladder) * 0.5) {
-    return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rungCost(state.ladder))} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rungCost(state.ladder), cta: state.chips >= rungCost(state.ladder) ? 'Open ladder' : null, act: () => switchTab('cashout') };
+    return { title: `Unlock ${rung.name}`, text: `${rung.desc}. Costs ${fmt(rungCost(state.ladder))} chips on the chip ladder. Cash out again to earn more.`, p: (state.chips + chipsOnCashout()) / rungCost(state.ladder), cta: state.chips >= rungCost(state.ladder) ? 'Open ladder' : null, act: () => { switchTab('cashout'); cashView = 'up'; renderCashout(); } };
   }
   if (state.stats.smelts === 0 || state.chipsThisSmelt > smeltNeed() * 0.25) {
     if (canSmelt()) return { title: 'Smelt for gold', text: 'You have earned enough chips to smelt. Gold buys the strongest permanent upgrades.', p: 1, cta: 'Go to Smelter', act: () => switchTab('smelter') };
     const total = state.chipsThisSmelt + chipsOnCashout();
-    return { title: 'Earn chips toward a smelt', text: `Smelting needs ${fmt(smeltNeed())} chips earned since your last smelt. Each cash-out adds to it.`, p: total / smeltNeed() };
+    return { title: bankOpen() ? 'Earn chips toward a smelt' : `Earn chips for smelt ${state.stats.smelts + 1}`, text: `${!bankOpen() && state.stats.smelts > 0 ? `The Bank opens at smelt ${BANK.open}. ` : ''}Smelting needs ${fmt(smeltNeed())} chips earned since your last smelt. Each cash-out adds to it.`, p: total / smeltNeed() };
   }
+  if (late) return late;
   const ch = CHALLENGES.find((t) => challengeUnlocked(t) && !hasC(t.id));
   if (ch) return { title: `Beat ${ch.name}`, text: `${ch.rule}. Reward: ${ch.reward.toLowerCase()}.`, p: ((state.challenges[ch.id] || {}).best || 0) / ch.goal, cta: 'Challenges', act: () => switchTab('challenges') };
   return { title: 'Climb higher', text: 'Grow your machine, collect trophies and forge better gems.', p: trophyTotal() / trophyMax() };
+}
+// Next break or star, from the moment the Bank opens until the tree is complete
+function bankGoal() {
+  if (!bankOpen()) return null;
+  const go = { cta: 'Bank', act: () => switchTab('bank') };
+  const stars = state.won ? [] : TREE.nodes.filter((n) => treeOpen(n.id)).sort((a, b) => nodeCost(a) - nodeCost(b));
+  const star = stars[0], cost = star ? nodeCost(star) : 0;
+  if (star && state.notes >= cost) return Object.assign({ title: star.kind === 'crown' ? 'Light the centre star' : 'Buy a star', text: star.kind === 'crown' ? 'Every other star shines. The one in the middle is yours now.' : `You have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} for the Bank Tree. A star is kept forever. ${treeCount()} of ${TREE.size} so far.`, p: 1 }, go);
+  if (canBreak()) return Object.assign({ title: 'Break the Bank', text: `This run earned enough to break the Bank for ${fmt(notesFor())} Bank Notes. Notes buy stars in the Bank Tree.`, p: 1 }, go);
+  if (state.won) return null;
+  const need = bankNeed(), p = Math.log10(Math.max(1, state.earned || 0)) / Math.log10(need);
+  return { title: `Break the Bank${state.stats.breaks ? ` again (${state.stats.breaks + 1})` : ''}`, text: `Earn ${fmt(need)} coins in one run. A break pays Bank Notes, and notes buy stars. Stars: ${treeCount()} of ${TREE.size}.`, p: Math.min(0.99, p) };
 }
 function pullLever() {
   if (autoSpinning() && state.freeSpins === 0 && !hasC('lever')) return;
@@ -856,19 +887,26 @@ hooks.offer = () => renderOffer();
 hooks.won = () => setTimeout(showWon, 600);
 hooks.symbolUnlock = (list) => { sfx('gild'); for (const i of list) toast(`New symbol: ${symName(i)} now lands on your reels`, symSvg(i)); };
 hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards > Deck if it fits your plan.`, specThumb(sp)); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
-hooks.achievement = (list) => {
-  sfx('gild');
-  if (list.length > 3) {
-    // a batch (often right after an update adds new achievements) still says what it paid
+// Achievements and trophies come in bursts: they wait here and leave as one line, at most every 40 seconds
+let achWait = [], achNote = null, achNoteAt = 0;
+hooks.achievement = (list) => { if (!achWait.length) sfx('gild'); achWait = achWait.concat(list); noteAch(); };
+function noteAch() {
+  if (achNote) return;
+  achNote = setTimeout(() => { achNote = null; achNoteAt = Date.now(); const l = achWait; achWait = []; achLine(l); }, Math.max(3000, achNoteAt + 40000 - Date.now()));
+}
+function achLine(list) {
+  if (list.length > 1) {
     const sum = {};
     for (const a of list) for (const k of Object.keys(a.reward || {})) if (typeof a.reward[k] === 'number') sum[k] = (sum[k] || 0) + a.reward[k];
     const paid = achRewardText(sum);
     toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}! See More > Achievements.`, '🏅');
     return;
   }
-  for (const a of list) toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
-};
-hooks.trophy = (a, n, have) => { sfx('gild'); toast(`${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.`, '🏅'); };
+  const a = list[0];
+  if (a.trophy) toast(a.trophy, '🏅');
+  else toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
+}
+hooks.trophy = (a, n, have) => { hooks.achievement([{ trophy: `${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.` }]); };
 hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
 hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good.`, '🏆'); };
 hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
@@ -1019,10 +1057,31 @@ function wireDeckView(p) {
   if ($('cut-none')) $('cut-none').addEventListener('click', () => { if (uncutAll()) done(); });
 }
 
+// Cash Out has three views, like Cards: the payout, what chips buy, and the last runs
+let cashView = 'cash';
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
-  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips. Chips come only from the coins this run earned: each extra digit is worth more chips than the one before. Run time plays no part. Opens at ${CONFIG.cashoutMinLevels} levels (now ${L}) once the run is worth at least 1 chip.
-    Reels, levels and your hand reset. Chips, the album, trophies, the chip ladder and everything bought with chips stay.</p>
+  const views = [['cash', 'Cash out'], ['up', `Upgrades${chipBuys() ? ` <span class="tag new-card">${chipBuys()}</span>` : ''}`], ['log', 'History']];
+  let html = '<div class="shop-tabs cards-tabs" role="tablist">' + views.map(([id, label]) => `<button class="sub ${id === cashView ? 'active' : ''}" role="tab" aria-selected="${id === cashView}" data-cashview="${id}">${label}</button>`).join('') + '</div>';
+  html += cashView === 'up' ? chipUpgradesHtml() : cashView === 'log' ? runLogHtml() || '<p class="muted">Your last ten runs show here after a cash-out.</p>' : payoutHtml(f, L);
+  const p = $('panel-cashout');
+  p.innerHTML = ink(html);
+  p.querySelectorAll('[data-cashview]').forEach((b) => b.addEventListener('click', () => { cashView = b.dataset.cashview; renderCashout(); }));
+  if (cashView === 'up') wireChipUpgrades(p);
+  else if (cashView === 'cash') {
+    $('cashout').addEventListener('click', () => doCashout(false));
+    if ($('cash-ad')) $('cash-ad').addEventListener('click', () => doCashout(true));
+    wireAuto(p);
+  }
+}
+// How many different things on the Upgrades view the chips can pay right now
+function chipBuys() {
+  const c = state.chips;
+  return (state.ladder < LADDER.length && c >= rungCost(state.ladder) ? 1 : 0) + (stakesOpen() && c >= stakeCost() ? 1 : 0) + (tuneLevel() < TUNE.max && c >= TUNE.cost(tuneLevel()) ? 1 : 0)
+    + CHIP_SHOP.filter((it) => shopOpen('chipShop', it) && c >= it.cost(lvl(state.chipShop, it.id))).length;
+}
+function payoutHtml(f, L) {
+  let html = `<div class="hero-card"><div><h2>Cash Out</h2><p>Trade this run for chips: the more coins it earned, the more chips. Reels, levels and your hand reset. Everything bought with chips stays.</p>
     <div class="run-bonus"><b>Earned this run: ${fmt(state.earned || 0)} coins</b>${state.lastEarned ? ` · last run ${fmt(state.lastEarned)}` : ''}${f > 0 ? ` · ${fmt(nextChipCoins())} for +10% chips` : ''}</div>
     ${state.stats.bestChips ? `<p class="small muted">Best cash-out so far: ${fmt(state.stats.bestChips)} chips.</p>` : ''}${rateHtml(f)}</div>
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
@@ -1030,8 +1089,10 @@ function renderCashout() {
     ${f > 0 && settings.adOffers !== false && cashAdReady() ? `<button class="btn ad-offer" id="cash-ad">📺 Ad: ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><div class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today</div>` : ''}
     ${f > 0 && state.challenge ? `<div class="small muted">Ends the challenge ${esc((CHALLENGES.find((x) => x.id === state.challenge) || {}).name || '')}</div>` : ''}</div></div>`;
   if (state.stats.cashouts >= 5) html += autoHtml();
-  html += runLogHtml();
-  html += `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
+  return html;
+}
+function chipUpgradesHtml() {
+  let html = `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
     return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
@@ -1041,15 +1102,13 @@ function renderCashout() {
     <button class="btn buy" id="stake" ${state.chips < stakeCost() ? 'disabled' : ''}>${fmt(stakeCost())} <small>chips</small></button></div>`;
   html += tuneHtml();
   html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips')}`;
-  const p = $('panel-cashout');
-  p.innerHTML = ink(html);
-  $('cashout').addEventListener('click', () => doCashout(false));
-  if ($('cash-ad')) $('cash-ad').addEventListener('click', () => doCashout(true));
+  return html;
+}
+function wireChipUpgrades(p) {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP);
   if ($('tune')) $('tune').addEventListener('click', () => { if (buyTune()) { sfx('buy'); save(); renderAll(); } else sfx('error'); });
-  wireAuto(p);
 }
 // Reel Tuning: chips → odds slowly shift towards the rarer symbols, kept forever
 function tuneHtml() {
