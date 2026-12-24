@@ -48,13 +48,37 @@ const Native = (() => {
     if (App) App.minimizeApp().catch(() => App.exitApp());
   }
 
+  // "The machine has stopped": one local notification at the offline maximum, only when the player switched it on
+  const FULL_ID = 1;
+  async function askNotify() {
+    const L = plugin('LocalNotifications');
+    if (!L) return false;
+    try { return (await L.requestPermissions()).display === 'granted'; } catch (e) { return false; }
+  }
+  function clearFull() {
+    const L = plugin('LocalNotifications');
+    if (L) L.cancel({ notifications: [{ id: FULL_ID }] }).catch(() => {});
+  }
+  function planFull() {
+    const L = plugin('LocalNotifications');
+    if (!L || typeof settings === 'undefined' || !settings.notifyFull || !autoOn()) return;
+    L.schedule({ notifications: [{ id: FULL_ID, title: 'The machine has stopped', body: `It ran for ${offlineHours()} hours. Your coins are waiting.`, schedule: { at: new Date(Date.now() + offlineHours() * 3600e3) }, isExactNotification: false }] }).catch(() => {});
+  }
+  // Puts the app away (Lock up); a browser tab can only stay open
+  function leave() {
+    const App = plugin('App');
+    if (App) App.minimizeApp().catch(() => {});
+  }
+
   function setup() {
     if (!isApp) return;
     document.documentElement.classList.add('native', 'native-' + platform);
     const App = plugin('App');
     if (App) {
       App.addListener('backButton', onBack);
-      App.addListener('pause', () => { if (typeof save === 'function') save(); flush(); });
+      App.addListener('pause', () => { if (typeof save === 'function') save(); flush(); planFull(); });
+      App.addListener('resume', clearFull);
+      clearFull();
     }
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     // The native splash shows the same Boreas Lumen mark; hand over to the web startup screen once it is painted
@@ -84,6 +108,6 @@ const Native = (() => {
     if (typeof Ads !== 'undefined') setTimeout(() => Ads.init(), 1200);
   }
 
-  return { isApp, platform, plugin, backup, flush, boot };
+  return { isApp, platform, plugin, backup, flush, askNotify, leave, boot };
 })();
 Native.boot();

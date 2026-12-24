@@ -53,7 +53,7 @@ function newState() {
     ach: {}, feats: {}, // achievements earned (id -> time) and the small counters and flags they read
     daily: { last: '', streak: 0, total: 0, weeks: 0 },
     tabsSeen: {},
-    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, mechanicOff: false, autoOff: false,
+    crowns: 0, crownUps: {}, skins: ['classic'], skin: 'classic', symSets: ['fruit'], symSet: 'fruit', ads: { day: '', n: 0, last: 0 }, adUses: { day: '', boost: 0, offline: 0 }, offlinePending: 0, saving: null, mechanicOff: false, autoOff: false,
     lastRolls: [],
     lastSeen: Date.now(),
     created: Date.now(),
@@ -803,9 +803,11 @@ const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= BA
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
 const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (BANK.open smelts)
 const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
-function breakBank() {
+const breakAdReady = () => canBreak() && (adUses().brk || 0) < CONFIG.breakAd.perDay;
+function breakBank(viaAd = false) {
   if (!canBreak()) return null;
-  const notes = notesFor();
+  let notes = notesFor();
+  if (viaAd && breakAdReady()) { notes += CONFIG.breakAd.notes; adUses().brk = (adUses().brk || 0) + 1; adThanks(); }
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
   state.smeltsAtBreak = state.stats.smelts;
@@ -1513,6 +1515,7 @@ function doubleDaily() {
   state.daily.dbl = null;
   DAILY[i].give(m);
   feat('dailyDoubled');
+  adThanks();
   return DAILY[i].text(m);
 }
 
@@ -1572,17 +1575,26 @@ function importSave(code) {
   state = s;
   return true;
 }
+// What the machine earns by itself in secs seconds from a moment on
+function offlinePay(secs, from) {
+  const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
+  // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
+  const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - from) / 1000));
+  const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
+  return { spins, boostSecs, earned: (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline')) };
+}
+// Lock up: what the machine will have earned when it stops, and when that is
+function lockUpPreview() {
+  const secs = offlineHours() * 3600;
+  return Object.assign(offlinePay(secs, Date.now()), { secs, until: Date.now() + secs * 1000 });
+}
 function applyOffline() {
   const maxSecs = offlineHours() * 3600;
   const away = (Date.now() - state.lastSeen) / 1000;
   const secs = Math.min(maxSecs, away);
   if (secs < 30) return null;
   featMax('awayMin', away / 60);
-  const spins = autoOn() ? Math.floor(secs / (spinDelay() / 1000)) : 0;
-  // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
-  const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - state.lastSeen) / 1000));
-  const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
-  const earned = (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline'));
+  const { spins, boostSecs, earned } = offlinePay(secs, state.lastSeen);
   earn(earned);
   // Whole-away earnings an ad can double (once, see doubleOffline)
   state.offlinePending = secs >= CONFIG.offlineAd.minSecs ? earned : 0;
@@ -1672,6 +1684,11 @@ function adUses() {
   if (!state.adUses || state.adUses.day !== dayKey()) state.adUses = { day: dayKey(), boost: 0, offline: 0, cash: 0, card: 0 };
   return state.adUses;
 }
+// Every ad with its own reward also pays a few crowns
+function adThanks() {
+  state.crowns += CONFIG.adThanks;
+  state.stats.adCrowns = (state.stats.adCrowns || 0) + CONFIG.adThanks;
+}
 // Cash-out ad: +50% chips on this cash-out (a few times a day)
 const cashAdReady = () => (adUses().cash || 0) < CONFIG.cashoutAd.perDay && chipsOnCashout() > 0;
 function cashOutWithAd() {
@@ -1680,7 +1697,7 @@ function cashOutWithAd() {
   state.cashAd = true;
   const res = cashOut();
   state.cashAd = false;
-  if (res) { res.ad = true; feat('cashAds'); }
+  if (res) { res.ad = true; feat('cashAds'); adThanks(); }
   return res;
 }
 // Card ad: while a card offer is open, one more draw on top (it doesn't count as a challenge draw)
@@ -1690,6 +1707,7 @@ function adExtraDraw() {
   adUses().card = (adUses().card || 0) + 1;
   state.pendingDraws++;
   feat('cardAds');
+  adThanks();
   return true;
 }
 const boostLeft = () => Math.max(0, ((state.boostUntil || 0) - Date.now()) / 1000);
@@ -1702,6 +1720,7 @@ function addBoost() {
   adUses().boost++;
   state.boostUntil = Date.now() + (boostLeft() + CONFIG.adBoost.secs) * 1000;
   feat('boosts');
+  adThanks();
   return CONFIG.adBoost.secs;
 }
 const offlineAdReady = () => state.offlinePending > 0 && adUses().offline < CONFIG.offlineAd.perDay;
@@ -1712,6 +1731,7 @@ function doubleOffline() {
   state.offlinePending = 0;
   earn(extra);
   feat('doubled');
+  adThanks();
   return extra;
 }
 function timeWarp(secs) {
@@ -1747,6 +1767,18 @@ function packCost(id) {
 }
 const packOwned = (id) => { const pk = THEME_PACKS.find((x) => x.id === id); return !!pk && state.skins.includes(pk.skin) && state.symSets.includes(pk.set); };
 // Buys what's missing of a pack and puts both parts on
+// The look the player saves crowns for: { kind, id } in state.saving. Null once it is owned (or never picked).
+function savingItem() {
+  const s = state.saving;
+  if (!s) return null;
+  const from = (list, own, label) => { const it = list.find((x) => x.id === s.id); return it && it.cost && !own.includes(s.id) ? { kind: s.kind, id: s.id, name: it.name + label, cost: it.cost } : null; };
+  if (s.kind === 'pack') { const pk = THEME_PACKS.find((x) => x.id === s.id); return pk && !packOwned(s.id) ? { kind: s.kind, id: s.id, name: pk.name, cost: packCost(s.id) } : null; }
+  if (s.kind === 'symset') return from(SYMBOL_SETS, state.symSets, ' reels');
+  if (s.kind === 'skin') return from(SKINS, state.skins, ' machine');
+  if (s.kind === 'back') return from(CARD_BACKS, state.coll.backs, ' card back');
+  if (s.kind === 'sticker') return from(STICKERS, state.coll.stickers, ' sticker');
+  return null;
+}
 function buyPack(id) {
   const pk = THEME_PACKS.find((x) => x.id === id);
   if (!pk) return false;

@@ -360,6 +360,17 @@ t('buying several chip upgrades, and the Furnace Hand', () => {
   assert.equal(g('state.stats.smelts'), 5); assert.equal(g('state.paths.join()'), taken, 'same paths again');
   g('state = newState()');
 });
+t('ads: a note at a break, crowns with every ad, saving for a look, Lock up', () => {
+  g('state = newState(); state.stats.smelts = BANK.open; state.speedLvl = 1; state.earned = bankNeed()');
+  assert.ok(g('breakAdReady()')); const n = g('notesFor()'); assert.equal(g('breakBank(true).notes'), n + 1); assert.equal(g('state.crowns'), g('CONFIG.adThanks'));
+  g('adUses().brk = CONFIG.breakAd.perDay; state.earned = bankNeed()'); assert.ok(!g('breakAdReady()')); const m = g('notesFor()'); assert.equal(g('breakBank(true).notes'), m, 'no third note a day');
+  g('state.crowns = 0; addBoost()'); assert.equal(g('state.crowns'), 3);
+  g('state.saving = { kind: "pack", id: THEME_PACKS[0].id }'); assert.ok(g('savingItem().cost') >= 1000);
+  g('state.crowns = 1e5; buyPack(THEME_PACKS[0].id)'); assert.equal(g('savingItem()'), null, 'bought: nothing to save for');
+  g('state.speedLvl = 1; state.lastRolls = [100, 100, 100]; state.boostUntil = 0'); const v = g('lockUpPreview().earned');
+  g('state.lastSeen = Date.now() - 1e9'); const o = g('applyOffline().earned'); assert.ok(v > 0 && Math.abs(v - o) < 1e-6 * v, 'the preview is what you get');
+  g('state = newState()');
+});
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
   assert.equal(g('new Set(ACHIEVEMENTS.map((a) => a.id)).size'), g('ACHIEVEMENTS.length'), 'ids are unique');

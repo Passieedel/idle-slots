@@ -108,6 +108,7 @@ function renderTabs() {
     switchTab(vis.includes(lastSub[n.id]) ? lastSub[n.id] : vis[0]);
   }));
 }
+const AD_NEAR = { machine: 'boost', cashout: 'cash', shop: 'crowns', rewards: 'daily', bank: 'brk' };
 function switchTab(id) {
   if (tab === 'machine' && id !== 'machine') $('bigwin').classList.remove('show'); // banners belong to the Machine
   if (id === 'cashout' && tab !== 'cashout') cashView = 'cash';
@@ -118,6 +119,7 @@ function switchTab(id) {
   if (id === 'guide') state.feats.guide = 1;
   if (id === 'story') feat('storyOpen');
   if (id === 'shop') { const f = state.feats; if (state.crowns < (f.winC || 0)) f.window = 0; f.window = (f.window || 0) + 1; f.winC = state.crowns; }
+  if (AD_NEAR[id]) Ads.hint(AD_NEAR[id]);
   const n = navOf(id);
   if (n) lastSub[n.id] = id;
   state.tabsNew = state.tabsNew || {};
@@ -603,6 +605,7 @@ function updateMachine() {
   $('auto-btn').classList.toggle('hidden', !autoOn());
   $('auto-btn').textContent = state.autoOff ? 'Autospin: off' : 'Autospin: on';
   $('auto-btn').classList.toggle('on', autoSpinning());
+  $('lock-btn').classList.toggle('hidden', !autoOn() || !state.stats.cashouts);
   document.querySelectorAll('.mode').forEach((b) => { const on = String(buyMode) === b.dataset.mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
   // goal
   const goal = $('goal');
@@ -650,13 +653,13 @@ function applySkin() {
 // Plays one rewarded ad. Resolves true when it was watched to the end, false when closed early,
 // and null when no ad could be loaded (offline, no ad in stock). The app plays a real ad (js/ads.js);
 // a browser shows a short placeholder instead.
-async function playAd(what) {
+async function playAd(what, place) {
   if (!Ads.real) return placeholderAd(what);
   if (Ads.busy) return false;
   flash('Loading ad…');
   const musicWasOn = !!music.timer;
   musicStop();
-  const r = await Ads.show();
+  const r = await Ads.show(place);
   if (musicWasOn) musicStart();
   if (r === 'rewarded') return true;
   if (r === 'cancelled') { flash(`Watch the whole ad to get ${what}`); return false; }
@@ -675,7 +678,7 @@ async function placeholderAd(what) {
 }
 async function watchAd() {
   if (!adReady()) return;
-  const watched = await playAd('crowns');
+  const watched = await playAd('crowns', 'crowns');
   if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
   if (!watched) return;
   const n = rewardAd();
@@ -684,16 +687,46 @@ async function watchAd() {
 // Ad Boost: an optional ad for income ×2 for an hour, stacking up to 4 hours
 async function watchBoostAd() {
   if (!boostReady()) return;
-  const watched = await playAd('the boost');
+  const watched = await playAd('the boost', 'boost');
   if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
   if (!watched || !addBoost()) return;
   sfx('jackpot'); buzz(40);
-  bigWin(`INCOME ×${CONFIG.adBoost.mult}`, `Ad Boost for ${fmtTime(boostLeft())}`, 0);
+  bigWin(`INCOME ×${CONFIG.adBoost.mult}`, `Ad Boost for ${fmtTime(boostLeft())} · +${CONFIG.adThanks} crowns`, 0);
   save(); renderAll();
+}
+// Lock up: a proper end to a session. Shows what the machine earns while you are away and until when.
+const clock = (t) => { const d = new Date(t); const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return `${days === 0 ? '' : days === 1 ? 'tomorrow ' : d.toLocaleDateString('en-US', { weekday: 'long' }) + ' '}${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; };
+async function lockUp() {
+  const v = lockUpPreview(), ad = settings.adOffers !== false && boostReady();
+  let boost = false;
+  const ok = await modal({ title: 'Lock up', body: `<p>The machine keeps spinning by itself for ${v.secs / 3600} hours, until <b>${clock(v.until)}</b>.</p>
+    <div class="big-num">+${fmt(v.earned)}</div><p class="muted">about this much is waiting by then${v.boostSecs > 0 ? `, with the Ad Boost for the first ${fmtTime(Math.ceil(v.boostSecs / 60) * 60)}` : ''}.</p>
+    ${ad ? `<button class="btn ad-offer" id="lock-boost">📺 First hour${v.boostSecs > 0 ? ' more' : ''} at ×${CONFIG.adBoost.mult}</button>` : ''}
+    ${Native.isApp ? `<label class="set"><input type="checkbox" id="lock-note" ${settings.notifyFull ? 'checked' : ''}> <span>Tell me when it stops</span></label>` : ''}`,
+  ok: 'Lock up', cancel: 'Keep playing',
+  onOpen: (m) => {
+    const b = m.querySelector('#lock-boost'), n = m.querySelector('#lock-note');
+    if (b) b.addEventListener('click', () => { boost = true; m.querySelector('[data-r="0"]').click(); });
+    if (n) n.addEventListener('change', () => setNotifyFull(n));
+  } });
+  if (boost) { await watchBoostAd(); return lockUp(); }
+  if (!ok) return;
+  save();
+  if (Native.isApp) Native.leave(); else flash(`Locked up. The machine runs until ${clock(v.until)}.`);
+}
+// The one notification of the game; Android asks the player for permission first
+async function setNotifyFull(box) {
+  settings.notifyFull = box.checked && await Native.askNotify();
+  if (box.checked && !settings.notifyFull) { box.checked = false; flash('Notifications are off for this app in your phone settings'); }
+  saveSettings();
 }
 // The Shop has three tabs: Boosts (used once), Upgrades (kept forever) and Cosmetics (looks only)
 const SHOP_TABS = [['boosts', '⚡ Boosts'], ['upgrades', '🏅 Upgrades'], ['cosmetics', '🎨 Cosmetics']];
 let shopTab = 'boosts';
+// A look you can't pay yet: tapping it saves for it instead
+const isSaving = (kind, id) => !!state.saving && state.saving.kind === kind && state.saving.id === id;
+const saveBtn = (kind, id, cost) => `<button class="btn buy want" data-want="${kind}" data-id="${id}">${isSaving(kind, id) ? 'Saving' : `${fmt(cost)} <small>👑</small>`}</button>`;
+function wantTile(kind, id, own, cost) { return !own && state.crowns < cost ? `data-want="${kind}" data-id="${id}"` : `data-${kind}="${id}"`; }
 const crownBtn = (attr, id, cost, can, label) => `<button class="btn buy" ${attr}="${id}" ${can ? '' : 'disabled'}>${label || `${fmt(cost)} <small>👑</small>`}</button>`;
 function shopBoostsHtml() {
   const bLeft = boostLeft(), bReady = boostReady();
@@ -725,26 +758,26 @@ function lookShopHtml() {
   return `<h3>Stickers and card backs <small class="muted">yours for good · swap them in More › Collection · ${ownedN}/${LOOK_SHOP.length} owned</small></h3><div class="look-shop">` + LOOK_SHOP.map(({ kind, it }) => {
     const own = (kind === 'back' ? co.backs : co.stickers).includes(it.id);
     return `<div class="look-tile ${own ? 'owned' : ''}">${kind === 'back' ? backHtml(it.id) : stickerHtml(it)}<b>${esc(it.name)}</b><small class="muted">${kind === 'back' ? 'Card back' : 'Sticker'}</small>
-      ${own ? '<span class="check">✓ Owned</span>' : crownBtn(`data-look="${kind}" data-id`, it.id, it.cost, state.crowns >= it.cost)}</div>`;
+      ${own ? '<span class="check">✓ Owned</span>' : state.crowns < it.cost ? saveBtn(kind, it.id, it.cost) : crownBtn(`data-look="${kind}" data-id`, it.id, it.cost, true)}</div>`;
   }).join('') + '</div>';
 }
 function shopCosmeticsHtml() {
-  let html = '<h3>Theme packs <small class="muted">a cabinet and matching reels, cheaper together</small></h3><div class="packs">' + THEME_PACKS.map((pk) => {
+  let html = '<p class="small muted">Tap a look you can\'t pay yet to save for it.</p><h3>Theme packs <small class="muted">a cabinet and matching reels, cheaper together</small></h3><div class="packs">' + THEME_PACKS.map((pk) => {
     const sk = SKINS.find((x) => x.id === pk.skin), owned = packOwned(pk.id), cost = packCost(pk.id), full = sk.cost + SYMBOL_SETS.find((x) => x.id === pk.set).cost;
     const on = state.skin === pk.skin && state.symSet === pk.set;
     return `<div class="pack ${on ? 'on' : ''}" style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}"><div class="pack-art"><span class="skin-swatch"></span>${setStrip(pk.set, 4)}</div>
       <div class="item-main"><div class="item-name">${esc(pk.name)}</div><div class="item-desc">${esc(pk.desc)}.${owned ? '' : ` <s class="muted">${full}</s>`}</div></div>
-      ${owned ? `<button class="btn buy" data-pack="${pk.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use both'}</button>` : crownBtn('data-pack', pk.id, cost, state.crowns >= cost)}</div>`;
+      ${owned ? `<button class="btn buy" data-pack="${pk.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use both'}</button>` : state.crowns < cost ? saveBtn('pack', pk.id, cost) : crownBtn('data-pack', pk.id, cost, true)}</div>`;
   }).join('') + '</div>';
   html += '<h3>Reel symbols <small class="muted">new art, same rules</small></h3><div class="symsets">' + SYMBOL_SETS.map((set) => {
     const own = state.symSets.includes(set.id), on = state.symSet === set.id;
-    return `<button class="symset ${on ? 'on' : ''}" data-symset="${set.id}" ${!own && state.crowns < set.cost ? 'disabled' : ''}>${setStrip(set.id, 9)}
-      <b>${esc(set.name)}</b><span class="small muted">${esc(set.desc)}</span><small>${on ? 'In use' : own ? 'Use' : `${set.cost} 👑`}</small></button>`;
+    return `<button class="symset ${on ? 'on' : ''} ${!own && state.crowns < set.cost ? 'want' : ''}" ${wantTile('symset', set.id, own, set.cost)}>${setStrip(set.id, 9)}
+      <b>${esc(set.name)}</b><span class="small muted">${esc(set.desc)}</span><small>${on ? 'In use' : own ? 'Use' : isSaving('symset', set.id) ? 'Saving' : `${set.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
   html += '<h3>Machine colours</h3><div class="skins">' + SKINS.map((sk) => {
     const own = state.skins.includes(sk.id), on = state.skin === sk.id;
-    return `<button class="skin ${on ? 'on' : ''}" data-skin="${sk.id}" ${!own && (sk.earned || state.crowns < sk.cost) ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
-      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? esc(sk.how || 'Earned') : `${sk.cost} 👑`}</small></button>`;
+    return `<button class="skin ${on ? 'on' : ''} ${!own && !sk.earned && state.crowns < sk.cost ? 'want' : ''}" ${sk.earned ? `data-skin="${sk.id}"` : wantTile('skin', sk.id, own, sk.cost)} ${!own && sk.earned ? 'disabled' : ''} style="--c1:${sk.c1};--c2:${sk.c2};--trim:${sk.trim}">
+      <span class="skin-swatch"></span><b>${esc(sk.name)}</b><small>${on ? 'In use' : own ? 'Use' : sk.earned ? esc(sk.how || 'Earned') : isSaving('skin', sk.id) ? 'Saving' : `${sk.cost} 👑`}</small></button>`;
   }).join('') + '</div>';
   return html + lookShopHtml();
 }
@@ -753,10 +786,16 @@ function applyLooks() { applySkin(); buildMachine(); }
 async function confirmCosmetic(name, cost) {
   return modal({ title: `Buy ${esc(name)}?`, body: `<p>Costs ${cost} crowns. Looks only: it doesn't change the game.</p>`, ok: 'Buy', cancel: 'Cancel' });
 }
+function savingHtml() {
+  const it = savingItem();
+  if (!it) return '';
+  const have = Math.min(state.crowns, it.cost);
+  return `<div class="saving"><div class="kv"><span>${state.crowns >= it.cost ? 'Yours to buy' : 'Saving for'}: <b>${esc(it.name)}</b></span><b>${fmt(have)} of ${fmt(it.cost)}</b></div><div class="progress"><i style="width:${(100 * have) / it.cost}%"></i></div></div>`;
+}
 function renderShop() {
   const ready = adReady(), left = adsLeft(), wait = adWait();
-  let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40) or claim day 7 of the daily bonus. Nothing here is needed to progress.</p>
-    <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today.</p></div>
+  let html = `<div class="hero-card crown"><div><h2>👑 Crowns</h2><p>Crowns are the premium currency. You only get them for free: watch an optional ad for a random amount (5 to 40) or claim day 7 of the daily bonus.</p>
+    <p class="small muted">${left} of ${CONFIG.adsPerDay} ads left today. Every other ad in the game also gives ${CONFIG.adThanks} crowns.</p>${savingHtml()}</div>
     <div class="hero-side"><div class="big-num">${fmt(state.crowns)}</div><div class="small muted">crowns</div>
     <button id="watch-ad" class="btn primary big" ${ready ? '' : 'disabled'}>${ready ? '📺 Watch ad' : left ? `Next ad in ${fmtTime(wait)}` : 'Back tomorrow'}</button></div></div>`;
   html += '<div class="shop-tabs" role="tablist">' + SHOP_TABS.map(([id, label]) => `<button class="sub ${id === shopTab ? 'active' : ''}" role="tab" aria-selected="${id === shopTab}" data-shoptab="${id}">${label}</button>`).join('') + '</div>';
@@ -777,6 +816,12 @@ function renderShop() {
     const sk = SKINS.find((x) => x.id === b.dataset.skin);
     if (!state.skins.includes(sk.id) && !(await confirmCosmetic(sk.name, sk.cost))) return;
     if (buySkin(sk.id)) { sfx('gild'); applySkin(); save(); renderShop(); }
+  }));
+  p.querySelectorAll('[data-want]').forEach((b) => b.addEventListener('click', () => {
+    const w = { kind: b.dataset.want, id: b.dataset.id };
+    state.saving = isSaving(w.kind, w.id) ? null : w;
+    const it = savingItem();
+    sfx('buy'); flash(it ? `Saving for ${it.name}: ${fmt(state.crowns)} of ${fmt(it.cost)} crowns` : 'No longer saving for this'); save(); renderShop();
   }));
   p.querySelectorAll('[data-symset]').forEach((b) => b.addEventListener('click', async () => {
     const set = SYMBOL_SETS.find((x) => x.id === b.dataset.symset);
@@ -833,7 +878,7 @@ function wirePick(root) {
   root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => { if (!state.offer) return; sfx('card'); chooseCard(+b.dataset.card); save(); }));
   root.querySelectorAll('[data-pickad]').forEach((b) => b.addEventListener('click', async () => {
     state.offerAt = Date.now() + 60000; // no auto-pick while the ad plays
-    const watched = await playAd('the extra card');
+    const watched = await playAd('the extra card', 'card');
     state.offerAt = Date.now();
     if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
     if (watched && adExtraDraw()) { sfx('card'); flash('🃏 One extra card on its way after this pick'); save(); renderOffer(); }
@@ -1189,7 +1234,7 @@ async function doCashout(viaAd) {
   if (chipsOnCashout() <= 0) return;
   let watched = false;
   if (viaAd) {
-    watched = await playAd('the extra chips');
+    watched = await playAd('the extra chips', 'cash');
     if (watched === null) flash('No ad available right now. Cashing out as normal.');
   }
   const res = watched ? cashOutWithAd() : cashOut();
@@ -1429,20 +1474,29 @@ function renderBank() {
   if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn big">See the ending</button></div></div>`;
   html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further.</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
-    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button></div></div>`;
+    <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button>
+    ${settings.adOffers !== false && breakAdReady() ? `<button class="btn ad-offer" id="break-ad">📺 Ad: +${notesFor() + CONFIG.breakAd.notes} notes</button><div class="small muted">${CONFIG.breakAd.perDay - (adUses().brk || 0)} of ${CONFIG.breakAd.perDay} left today</div>` : ''}</div></div>`;
   const top = $('bank-top'), inked = ink(html);
   if (top.dataset.h !== inked) {
     top.dataset.h = inked; top.innerHTML = inked;
     if ($('won-again')) $('won-again').addEventListener('click', showWon);
-    $('break').addEventListener('click', async () => {
+    const doBreak = async (viaAd) => {
       if (!canBreak()) return;
-      if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, ${treeFx('keepVault') ? '' : 'the vault, '}${treeFx('keepStakes') ? '' : 'High Stakes, '}Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor())} Bank Note${notesFor() > 1 ? 's' : ''}</b> for the Bank Tree. The chip ladder, gems, mastery, album, trophies and achievements stay. The next break needs ${fmt(bankNeed() * BANK.growth)} coins.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
-      const res = breakBank();
+      if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, ${treeFx('keepVault') ? '' : 'the vault, '}${treeFx('keepStakes') ? '' : 'High Stakes, '}Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor() + (viaAd ? CONFIG.breakAd.notes : 0))} Bank Notes</b> for the Bank Tree. The chip ladder, gems, mastery, album, trophies and achievements stay. The next break needs ${fmt(bankNeed() * BANK.growth)} coins.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
+      let watched = false;
+      if (viaAd) {
+        watched = await playAd('the extra Bank Note', 'brk');
+        if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
+        if (!watched) return;
+      }
+      const res = breakBank(watched);
       if (!res) return;
       sfx('jackpot'); confetti(250); shown = []; machineKey = '';
       bigWin('BANK BROKEN', `+${fmt(res.notes)} Bank Note${res.notes > 1 ? 's' : ''}`, 0);
       save(); scheduleSpin(); renderAll();
-    });
+    };
+    $('break').addEventListener('click', () => doBreak(false));
+    if ($('break-ad')) $('break-ad').addEventListener('click', () => doBreak(true));
   }
   const head = `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3><div class="sky-legend">${TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('')}</div>`;
   if ($('sky-head').dataset.h !== head) { $('sky-head').dataset.h = head; $('sky-head').innerHTML = head; }
@@ -1629,7 +1683,7 @@ function renderRewards() {
     const r = claimDaily(); if (r) { sfx('cash'); confetti(60); flash(`${r.reward.icon} Day ${r.day + 1}: ${r.text}`); save(); renderAll(); } });
   if ($('claim-dbl')) $('claim-dbl').addEventListener('click', async () => {
     if (!dailyDoubleReady()) return;
-    const watched = await playAd('the second bonus');
+    const watched = await playAd('the second bonus', 'daily');
     if (watched === null) { flash('No ad available right now. Try again in a minute.'); return; }
     if (!watched) return;
     const text = doubleDaily(); if (text) { sfx('jackpot'); confetti(80); buzz(60); bigWin('DOUBLED!', text, 0); save(); renderAll(); } });
@@ -1830,6 +1884,7 @@ function renderSettings() {
     ${chk('set-story', settings.storyPopups !== false, 'Open story letters when they arrive', 'off: a short note, read them in More > Story')}
     ${chk('set-welcome', settings.welcomeBack !== false, 'Welcome back summary', 'off: a short note instead of a window')}
     ${navigator.wakeLock ? chk('set-awake', !!settings.keepAwake, 'Keep the screen on', 'while the game is open') : ''}
+    ${Native.isApp ? chk('set-notify', !!settings.notifyFull, 'Tell me when the machine stops', 'one notification at the end of your offline hours') : ''}
     <div class="set">Numbers: ${[['short', '1.23M'], ['sci', '1.23e6'], ['full', '1,234,567']].map(([k, t]) => `<label><input type="radio" name="num" value="${k}" ${settings.numbers === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
     </section>
     <section class="set-group"><h2>Look and reading</h2>
@@ -1844,6 +1899,8 @@ function renderSettings() {
     <p class="small" id="save-msg"></p><button class="btn danger" id="reset">Reset everything</button></section>
     ${Ads.real || CONFIG.privacyUrl ? `<section class="set-group"><h2>Privacy and ads</h2><p class="small muted">Ads only play when you choose to watch one. Your save stays on this device.</p>
     <div class="row-btns">${Ads.real && Ads.privacyOptions ? '<button class="btn" id="ad-privacy">Ad privacy choices</button>' : ''}${CONFIG.privacyUrl ? `<a class="btn" href="${esc(CONFIG.privacyUrl)}" target="_blank" rel="noopener">Privacy policy</a>` : ''}</div></section>` : ''}
+    ${CONFIG.discordUrl || CONFIG.testers.length ? `<section class="set-group"><h2>People</h2>${CONFIG.discordUrl ? `<div class="row-btns"><a class="btn" href="${esc(CONFIG.discordUrl)}" target="_blank" rel="noopener">Join the Discord</a></div>` : ''}
+    ${CONFIG.testers.length ? `<p class="small"><b>Founding Testers</b><br>${CONFIG.testers.map(esc).join(' · ')}</p>` : ''}</section>` : ''}
     <p class="small muted">Idle Slots · all art, music and sound are original and made in the game itself.</p></div>`;
   const p = $('panel-settings');
   p.innerHTML = ink(html);
@@ -1862,6 +1919,7 @@ function renderSettings() {
   toggle('set-welcome', 'welcomeBack');
   if ($('set-awake')) toggle('set-awake', 'keepAwake', keepAwake);
   toggle('set-offers', 'adOffers', updateUI);
+  if ($('set-notify')) $('set-notify').addEventListener('change', (e) => setNotifyFull(e.target));
   p.querySelectorAll('input[name="theme"]').forEach((r) => r.addEventListener('change', () => { settings.theme = r.value; saveSettings(); applyTheme(); }));
   toggle('set-suits4', 'fourSuits', () => { applyTheme(); renderAll(); });
   p.querySelectorAll('input[name="tsize"]').forEach((r) => r.addEventListener('change', () => { settings.textSize = r.value; saveSettings(); applyTextSize(); }));
@@ -2002,6 +2060,7 @@ async function startTutorial() {
 async function welcomeBack(off) {
   if (!off || !(off.earned > 0)) return;
   const offer = settings.adOffers !== false && offlineAdReady();
+  if (offer) Ads.hint('offline');
   const done = () => { state.offlinePending = 0; sfx('cash'); flyCoins($('cabinet'), $('money'), 12); };
   if (settings.welcomeBack === false) { toast(`Welcome back! +${fmt(off.earned)} while you were away`, '💰'); done(); return; }
   const ok = await modal({ title: 'Welcome back!', body: `<p>You were away for ${fmtTime(off.away)}${off.capped ? ` (the machine runs up to ${fmtTime(off.maxSecs)} offline)` : ''}.</p>
@@ -2009,7 +2068,7 @@ async function welcomeBack(off) {
     ${offer ? `<p class="small muted">Watch an optional ad to double it to +${fmt(off.earned * CONFIG.offlineAd.mult)}.</p>` : ''}`,
   ok: offer ? `📺 Double it` : 'Collect', cancel: offer ? 'Collect' : null });
   if (!ok || !offer) { done(); return; }
-  const watched = await playAd('double earnings');
+  const watched = await playAd('double earnings', 'offline');
   if (watched === null) flash('No ad available right now. You keep what you earned.');
   const extra = watched ? doubleOffline() : 0;
   done();
@@ -2041,6 +2100,7 @@ function init() {
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
   $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
   $('auto-btn').addEventListener('click', () => { state.autoOff = !state.autoOff; sfx('buy'); save(); scheduleSpin(); updateUI(); });
+  $('lock-btn').addEventListener('click', lockUp);
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });
   applySkin();
   if (!Native.isApp && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

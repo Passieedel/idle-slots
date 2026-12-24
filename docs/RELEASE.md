@@ -61,6 +61,8 @@ Things only you can do, in a sensible order. Rough costs as of December 2026.
   `android/app/src/main/res/values/strings.xml` > `admob_app_id`
 - [ ] Create one **Rewarded** ad unit. Copy the **ad unit ID** (with a `/`) into `AD_SETUP.rewarded` in `js/ads.js`.
       The reward amount you type in AdMob doesn't matter; the game rolls its own 5 to 40 Crowns.
+- [ ] Optional: one rewarded unit per ad moment, so AdMob shows which moment works. Paste the IDs into `AD_SETUP.places`
+      in `js/ads.js`. An empty one keeps using the unit above.
 - [ ] Privacy & messaging: create a **GDPR message** (European regulations) for the app and publish it.
       Without a published GDPR message, no real ads load in Europe.
 - [ ] Set **max ad content rating** to Teen (the code asks for Teen too) and block categories you don't want, e.g. real-money gambling.
@@ -88,6 +90,7 @@ Things only you can do, in a sensible order. Rough costs as of December 2026.
 - [ ] Bump the version numbers (Android `versionCode`/`versionName`). Optionally bump `CACHE` in `sw.js` for the web version.
 - [ ] Test on a real phone: first-launch consent form, watch an ad to the end (Crowns arrive), close one early (nothing),
       airplane mode (daily bonus still claimable), Android back button, kill and reopen the app (save is kept).
+      Settings > "Tell me when the machine stops" asks for permission, and one notification comes when the offline hours are full.
 
 ## Store forms: what the app does with data
 

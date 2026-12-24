@@ -156,7 +156,8 @@ function second() {
   if (adOn('crowns') && activeSec % 150 === 0 && g('adReady()')) { g('rewardAd()'); adsWatched.crowns++; }
   if (activeSec % 60 === 30) housekeeping();
   if (g('typeof canBreak === "function" && canBreak()') && activeSec % 60 === 45) {
-    const r = g('breakBank()'); ev(`BREAK ${S().stats.breaks}: +${r && r.notes} notes`); mark(); first('break' + S().stats.breaks);
+    const viaAd = adOn('brk') && g('breakAdReady()'); if (viaAd) adsWatched.brk = (adsWatched.brk || 0) + 1;
+    const r = g(`breakBank(${viaAd})`); ev(`BREAK ${S().stats.breaks}: +${r && r.notes} notes`); mark(); first('break' + S().stats.breaks);
     spendNotes(); spendChips(); minuteMark = 0; lastRate = 0; rateDrops = 0;
     return;
   }
