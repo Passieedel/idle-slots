@@ -239,7 +239,7 @@ const CHIP_SHOP = [
   { id: 'charm',    name: 'Lucky Charm',     desc: '1 fewer jinx card per round through the deck',      cost: (l) => 100 * Math.pow(8, l), max: 2 },
   // Opened by hard challenges (see CHALLENGES perk)
   { id: 'hot',      name: 'Hot Streak',      desc: 'Card meter fills ×1.5 faster per level',            cost: (l) => 600 * Math.pow(6, l), max: 5, perk: 'cold' },
-  { id: 'vip',      name: 'VIP Table',       desc: 'All income ×3 per level',                           cost: (l) => 400 * Math.pow(6, l), max: 5, perk: 'grind' },
+  { id: 'vip',      name: 'VIP Table',       desc: 'All income ×2 per level',                           cost: (l) => 400 * Math.pow(6, l), max: 5, perk: 'grind' },
   { id: 'cut',      name: "Croupier's Cut",  desc: 'Chips from cash-outs ×1.25 per level',              cost: (l) => 1500 * Math.pow(8, l), max: 5, perk: 'blind' },
 ];
 
@@ -300,7 +300,7 @@ const CHALLENGES = [
   { id: 'snail',   name: "Snail's Pace",       rule: 'The machine spins 4× slower',                       unlock: { spins: 15000 }, level: 'medium', reward: 'The machine spins 15% faster forever' },
   { id: 'nogems',  name: 'No Jewelry',         rule: 'Your gems do nothing',                              unlock: { smelts: 3, ach: 100 }, level: 'hard', reward: 'All gem effects ×1.5 forever' },
   // Late-game challenges
-  { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, level: 'hard', reward: 'Card meter +25% forever' },
+  { id: 'fog',     name: 'Foggy Glass',        rule: 'The card meter fills 3× slower',                    unlock: { smelts: 4 }, level: 'hard', reward: 'Card meter +25% forever, and the Furnace Hand can smelt for you' },
   { id: 'flat',    name: 'Flat Reels',         rule: 'Level milestones do nothing',                       unlock: { gilds: 1000 }, level: 'expert', reward: 'Milestones give ×2.5 instead of ×2' },
   { id: 'straight',name: 'Straight Game',      rule: 'No wilds and no scatters',                          unlock: { jackpots: 700 }, level: 'expert', reward: 'Wild and scatter chance +0.5% per reel forever' },
   { id: 'nogild',  name: 'No Gold Leaf',       rule: 'You cannot gild reels',                             unlock: { smelts: 7 }, level: 'brutal', reward: 'Gilding gives ×2.5 instead of ×2' },
@@ -363,6 +363,7 @@ const TROPHIES = [
 const AUTOS = {
   burn: { ch: 'sleeve', name: 'Sweeper',       desc: 'Burns jinx cards from your hand as soon as you have the tokens' },
   cash: { ch: 'tight',  name: 'Night Manager', desc: 'Cashes out for you by your own rule (never during a challenge)' },
+  smelt: { ch: 'fog',   name: 'Furnace Hand',  desc: 'Smelts as soon as you have the chips and takes the same Foundry Paths again (never during a challenge)' },
 };
 const AUTO_CASH_MODES = [
   { id: 'off',  name: 'Off' },
@@ -408,7 +409,7 @@ const PATHS = [
 // Dec 18 balance (90-day sim): 3 notes per break, +1 per 3 digits past the line (at most +3, or huge overshoots pay too much).
 // No wait after a break (Pascal: no time gates), so more play means a faster win. The line climbs ×100 per break:
 // sim with ×100 = active (2 h/day) wins ~day 17, casual (25 min/day) ~day 145. Steeper (×300+) and casual players stall.
-const BANK = { open: 5, need: 1e36, digits: 3, maxExtra: 3, growth: 100, base: 3 }; // +1 note per 3 extra digits past the line, at most +3
+const BANK = { open: 4, need: 1e36, digits: 3, maxExtra: 3, growth: 100, base: 3 }; // +1 note per 3 extra digits past the line, at most +3
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.

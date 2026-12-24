@@ -307,7 +307,7 @@ t('hard challenges and trophy cards', () => {
   assert.ok(g('startChallenge("grind")')); assert.ok(g('inC("tight") && inC("snail") && !inC("bare")'), 'combined rules apply');
   g('state.rounds = 12; trackChallenge(); quitChallenge();');
   assert.ok(g('hasPerk("grind")')); assert.ok(!g('hasC("tight")'), 'no reward of the single challenges');
-  const before = g('globalMult()'); assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")')); assert.ok(Math.abs(g('globalMult()') / before - 3) < 1e-9);
+  const before = g('globalMult()'); assert.ok(g('buyShop("chipShop", CHIP_SHOP, "chips", "vip")')); assert.ok(Math.abs(g('globalMult()') / before - 2) < 1e-9);
   g('state.chipsThisSmelt = 1e9; smelt()'); assert.ok(g('hasPerk("grind")'), 'perk survives a smelt');
   const goose = g('SPECIALS.find((x) => x.id === "goose")');
   assert.ok(!g('specUnlocked(SPECIALS.find((x) => x.id === "goose"))')); g('state.trophies.jackpot = 3'); assert.ok(g('specUnlocked(SPECIALS.find((x) => x.id === "goose"))'));
@@ -344,6 +344,21 @@ t('free spins are bounded, count as income and end with the run', () => {
   g('state.freeSpins = 40; newRun()'); assert.equal(g('state.freeSpins'), 0);
   g('state.freeSpins = 16000'); assert.equal(g('load(JSON.stringify(state)).freeSpins'), g('CONFIG.freeSpinKeep'));
   g('state = newState()'); Math.random = real;
+});
+t('buying several chip upgrades, and the Furnace Hand', () => {
+  g('state = newState(); state.stats.cashouts = 30; state.chips = 1e6');
+  const lot = g('shopLot("chipShop", CHIP_SHOP.find((x) => x.id === "house"), "chips", 10)');
+  assert.equal(lot.k, 10); assert.equal(g('buyShopLot("chipShop", CHIP_SHOP, "chips", "house", 10)'), lot.cost <= 1e6 ? 10 : 0);
+  assert.equal(g('shopLot("chipShop", CHIP_SHOP.find((x) => x.id === "speed"), "chips", 10).k'), 6, 'never past the maximum');
+  const k = g('buyShopLot("chipShop", CHIP_SHOP, "chips", "luck", "max")'); assert.ok(k > 1 && g('state.chips >= 0'));
+  assert.ok(g('state.chips < CHIP_SHOP.find((x) => x.id === "luck").cost(state.chipShop.luck)'), 'max leaves nothing for another level');
+  g('state.chips = 1e6'); assert.ok(g('buyAllShop("chipShop", CHIP_SHOP, "chips")') > 5);
+  assert.ok(g('CHIP_SHOP.filter((i) => shopOpen("chipShop", i)).every((i) => i.cost(lvl(state.chipShop, i.id)) > state.chips)'));
+  g('state.stats.smelts = 4; state.challenges.fog = { best: 5, done: true }; pickPath(PATHS[0].opts[1].id); state.chipsThisSmelt = smeltNeed() * 2');
+  assert.ok(!g('tickAuto().smelt'), 'off until you switch it on');
+  const taken = g('state.paths.join()'); g('state.auto.smelt = true'); assert.ok(g('tickAuto().smelt.gold') > 0);
+  assert.equal(g('state.stats.smelts'), 5); assert.equal(g('state.paths.join()'), taken, 'same paths again');
+  g('state = newState()');
 });
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
@@ -507,7 +522,7 @@ t('break the bank', () => {
   g('state.earned = 1e60'); assert.ok(g('canBreak()'), 'no wait after a break (Pascal: no time gates)');
 });
 t('bank tree', () => {
-  g('state = newState(); syncDeck(); state.notes = 3; state.stats.smelts = 5');
+  g('state = newState(); syncDeck(); state.notes = 3; state.stats.smelts = BANK.open');
   assert.equal(g('TREE.size'), 200); assert.equal(g('TREE.nodes.length'), 201);
   assert.equal(g('TREE.nodes.filter((n) => n.root).length'), 4, 'one starting star per branch');
   assert.ok(g('TREE.nodes.every((n) => n.links.every((l) => TREE.byId[l].links.includes(n.id)))'), 'links go both ways');
