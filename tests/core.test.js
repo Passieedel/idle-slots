@@ -334,6 +334,7 @@ t('test pass fixes (Dec 12)', () => {
   assert.ok(Math.abs(g('state.lastRolls[0] - r1.total / turboMult() / 3')) <= 1e-9 * g('r1.total + 1'), 'stored roll has no turbo and no multi-spin');
 });
 t('free spins are bounded, count as income and end with the run', () => {
+  const real = Math.random; let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // earlier checks pin Math.random
   g('state = newState(); state.chipShop.scatter = 45; state.stats.cashouts = 20; state.speedLvl = 1; state.rows = Array.from({ length: 5 }, () => ({ reels: Array(5).fill(9), gold: Array(5).fill(0) })); state.freeSpins = 5; state.freeMult = 3; state.lastRolls = []');
   g('var free = 0; while (state.freeSpins > 0) { resolveSpin(false, 1); free++; if (free > 500) break; }');
   assert.equal(g('free'), 5 + g('CONFIG.freeSpinRetrigger'), 'a round wins at most a fixed number of extra spins');
@@ -342,7 +343,7 @@ t('free spins are bounded, count as income and end with the run', () => {
   assert.ok(Math.abs(g('state.lastRolls[0] * 4 - fr.total')) <= 1e-9 * g('fr.total + 1'), 'without the free spin bonus');
   g('state.freeSpins = 40; newRun()'); assert.equal(g('state.freeSpins'), 0);
   g('state.freeSpins = 16000'); assert.equal(g('load(JSON.stringify(state)).freeSpins'), g('CONFIG.freeSpinKeep'));
-  g('state = newState()');
+  g('state = newState()'); Math.random = real;
 });
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
