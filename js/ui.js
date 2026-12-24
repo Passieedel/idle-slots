@@ -246,7 +246,7 @@ let spinTimer = null;
 function scheduleSpin() {
   clearTimeout(spinTimer);
   if (document.hidden) return; // paused in the background; offline time is paid on return
-  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, CONFIG.freeSpinInterval); return; }
+  if (state.freeSpins > 0) { spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, freeSpinDelay()); return; }
   if (!autoSpinning()) { spinBar(0); return; }
   spinBar(spinDelay());
   spinTimer = setTimeout(() => { doSpin(false, multiK()); scheduleSpin(); }, spinDelay());

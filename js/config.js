@@ -29,6 +29,8 @@ const CONFIG = {
   freeSpinsPerExtra: 3,
   freeSpinMult: (l) => 3 + 0.5 * l,
   freeSpinInterval: 520,
+  freeSpinRetrigger: 10, // extra free spins one round can win at most, so a big machine never spins free forever
+  freeSpinKeep: 300,     // most free spins an old save keeps on load
   freeSpinCardPts: 5,
 
   // Combos per payline: mult = payout multiplier

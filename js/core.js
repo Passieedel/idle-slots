@@ -27,6 +27,7 @@ function freshRun(s) {
     chTimed: false,       // this run already set a challenge time
     peakRate: 0,          // best chips per minute seen this run (for the Night Manager)
     dropSec: 0,
+    freeSpins: 0, freeMult: 1, freeExtra: 0, // free spins end with the run; freeExtra = won during this round
   };
 }
 
@@ -38,7 +39,6 @@ function newState() {
     album: [], framed: {}, frames: 0, cut: [], specOff: {}, deck: null, plan: null, deckSeen: [], cardsNew: [], stakes: 0, mastery: {}, story: [],
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, boostUntil: 0, chipBonus: 0,
-    freeSpins: 0, freeMult: 1,
     challenge: null, challenges: {},
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
@@ -714,6 +714,8 @@ function spinInterval() {
 // Above 2 spins per second the machine spins slower, but every spin counts multiple times
 const multiK = () => { const i = spinInterval(); return i < 500 ? Math.ceil(500 / i) : 1; };
 const spinDelay = () => spinInterval() * multiK();
+// Free spins are never slower than the machine itself
+const freeSpinDelay = () => (autoSpinning() ? Math.min(CONFIG.freeSpinInterval, spinDelay()) : CONFIG.freeSpinInterval);
 
 function luckPoints(r) {
   const g = activeGem(r);
@@ -976,8 +978,9 @@ function scoreRow(syms) {
 // One spin of the machine. Returns the full result for the UI to animate.
 function resolveSpin(manual = false, k = 1) {
   const free = state.freeSpins > 0;
-  if (free) state.freeSpins--;
-  const gm = globalMult() * (free ? state.freeMult : 1) * k;
+  const payMult = free ? state.freeMult : 1;
+  if (free) state.freeSpins--; else state.freeExtra = 0;
+  const gm = globalMult() * payMult * k;
   let total = 0, scatters = 0;
   const lines = state.rows.map((row, r) => {
     const syms = row.reels.map(() => rollReel(rowWeights(r)));
@@ -1011,12 +1014,15 @@ function resolveSpin(manual = false, k = 1) {
   let freeStarted = 0;
   if (scatters >= 3) {
     freeStarted = CONFIG.freeSpinsBase + CONFIG.freeSpinsPerExtra * (scatters - 3);
-    if (!state.freeSpins) state.freeMult = CONFIG.freeSpinMult(lvl(state.chipShop, 'bonus')) + trophyBoost('free');
+    if (free) { // won during free spins: a few extra, up to a fixed number per round
+      freeStarted = Math.min(freeStarted, Math.max(0, CONFIG.freeSpinRetrigger - state.freeExtra));
+      state.freeExtra += freeStarted;
+    } else state.freeMult = CONFIG.freeSpinMult(lvl(state.chipShop, 'bonus')) + trophyBoost('free');
     state.freeSpins += freeStarted;
     state.stats.freeRounds++;
     addMeter(CONFIG.freeSpinCardPts);
   }
-  if (!free) { state.lastRolls.push(total / turboNow() / boostNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift(); }
+  state.lastRolls.push(total / payMult / turboNow() / boostNow() / k); if (state.lastRolls.length > 10) state.lastRolls.shift();
   return { lines, total, free, k, scatters, freeStarted, manual };
 }
 
@@ -1051,7 +1057,7 @@ function medianRoll() {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-// lastRolls hold one plain spin (no turbo, no Ad Boost, no multi-spin), so offline time and Time Warp never pay a boost that has run out
+// lastRolls hold one plain spin (no turbo, no Ad Boost, no multi-spin, no free spin bonus), so offline time and Time Warp never pay a boost that has run out
 const turboNow = () => (Date.now() < state.turboUntil ? turboMult() : 1);
 const boostNow = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.mult : 1);
 const baseIncomePerSec = () => (autoOn() ? medianRoll() * multiK() / (spinDelay() / 1000) : 0);
@@ -1502,6 +1508,7 @@ function load(raw) {
     s.chTimes = s.chTimes || {};
     // Challenges scored card draws before Dec 18; now decks. Beaten ones count as the goal, the rest start over.
     if (data.chV !== 2) { for (const t of CHALLENGES) if (s.challenges && s.challenges[t.id]) s.challenges[t.id].best = s.challenges[t.id].done ? t.goal : 0; s.chV = 2; }
+    s.freeSpins = Math.min(CONFIG.freeSpinKeep, s.freeSpins || 0); // before 1.3.1 free spins could refill themselves forever
     if (!Array.isArray(s.paths)) s.paths = [];
     s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
     s.tree = s.tree && typeof s.tree === 'object' ? s.tree : {}; s.won = s.won || 0;

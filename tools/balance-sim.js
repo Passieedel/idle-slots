@@ -70,17 +70,22 @@ function spendTree() {
     g(`buyNode('${id}')`);
   }
 }
+let freeAcc = 0;
 let roostAt = -1, bankAt = -1;
 for (let sec = 0; sec < hours * 3600; sec++) {
   now += 1000;
   const st = S();
   // spins
-  if (g('autoOn()')) {
+  // Like the app: while there are free spins, only free spins run
+  if (S().freeSpins > 0) {
+    freeAcc += 1000 / g('freeSpinDelay()');
+    const k = g('multiK()');
+    while (freeAcc >= 1) { freeAcc--; if (S().freeSpins > 0) g(`resolveSpin(false, ${k})`); }
+  } else if (g('autoOn()')) {
     spinAcc += 1000 / g('spinDelay()');
     const k = g('multiK()'); const respin = 1 - Math.pow(0.97, g("lvl(state.chipShop,'respin')"));
     while (spinAcc >= 1) { spinAcc--; g(`resolveSpin(false, ${k})`); if (rnd() < respin) g('resolveSpin(false, 1)'); }
   } else { g('resolveSpin(true, 1); resolveSpin(true, 1)'); } // lever: 2 pulls a second
-  let free = 0; while (st.freeSpins > 0 && free++ < 2) g('resolveSpin(false, 1)');
   g('tickWheel(1); tickGulls(1); tickHand(1); state.money += interestPerSec();');
   if (sec % 60 === 15) {
     if (g('roostOpen()')) { if (roostAt < 0) { roostAt = T(); ev('Gull Roost opens'); } spendShop('ROOST_SHOP', 'roost', 'shards'); }
