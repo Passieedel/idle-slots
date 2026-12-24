@@ -702,11 +702,11 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
 .sticker { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; background: var(--sbg, var(--sheet)); border: 2px solid var(--ink); box-shadow: 0 0 0 3px #f7efdc, 3px 3px 0 3px var(--ink); color: var(--ink); }
 .sticker svg { width: 30px; height: 30px; }
 .sticker.blank { background: transparent; border-style: dashed; box-shadow: none; font-weight: 900; color: var(--muted); }
-.stickers .sticker { position: absolute; width: 36px; height: 36px; }
-.stickers .sticker svg { width: 26px; height: 26px; }
-.stickers .slot0 { top: -10px; left: -12px; transform: rotate(-11deg); }
-.stickers .slot1 { top: -8px; right: -12px; transform: rotate(9deg); }
-.stickers .slot2 { bottom: 54px; left: -14px; transform: rotate(6deg); }
+.stickers .sticker { position: absolute; width: 22px; height: 22px; border-width: 1px; box-shadow: 1px 1px 0 var(--ink); opacity: .9; }
+.stickers .sticker svg { width: 16px; height: 16px; }
+.stickers .slot0 { bottom: 10px; left: 10px; transform: rotate(-4deg); }
+.stickers .slot1 { bottom: 10px; right: 10px; transform: rotate(3deg); }
+.stickers .slot2 { bottom: 10px; right: 38px; transform: rotate(-2deg); }
 .sticker-grid, .back-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 10px; }
 .sticker-tile, .back-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 10px; background: var(--sheet); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
 .sticker-tile small, .back-tile small { font-size: .72rem; line-height: 1.25; }
