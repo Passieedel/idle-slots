@@ -127,7 +127,8 @@ FORGE.tiers.slice(1).forEach((t, i) => achAdd('prestige', 'gem' + i, `${t.name} 
 achFamily('prestige', 'brk', ['Broke the Bank', 'Serial Safecracker', 'The Bank Gave Up'], [1, 5, 25], () => state.stats.breaks || 0, 'times breaking the bank', [null, null, null]);
 achFamily('prestige', 'tree', ['First Star', 'Stargazer', 'Constellation', 'Half the Sky', 'Night Chart', 'Every Star'], [1, 10, 25, 100, 150, 200], () => (typeof treeCount === 'function' ? treeCount() : 0), 'stars in the Bank Tree', [null, null, null, null, null, null]);
 achAdd('prestige', 'keystone', 'Keystone', 'Buy a keystone at the end of a Bank Tree branch', { test: () => ['vK', 'pK', 'fK', 'lK'].some((id) => state.tree && state.tree[id]) });
-achAdd('prestige', 'won', 'Own the Bank', 'Buy the centre star of the Bank Tree and win the game', { test: () => !!state.won, reward: null });
+achAdd('prestige', 'won', 'Own the Bank', 'Buy the centre star of the Bank Tree and win the game', { test: () => everWon(), reward: null });
+achAdd('prestige', 'pier2', 'Across the Bay', 'Open a second pier', { test: () => pierCount() >= 1, reward: null });
 achFamily('prestige', 'roost', ['A Few Gulls', 'A Flock', 'The Sky Goes Dark'], [100, 1e6, 1e12], achFv('bestGulls'), 'gulls in the roost at once');
 achFamily('prestige', 'paths', ['Fork in the Road', 'Pathfinder'], [1, 4], () => (state.paths || []).length, 'Foundry Paths picked since a smelt');
 achFamily('prestige', 'goldh', ['Gold Nugget', 'Gold Bar', 'Gold Reserve'], [10, 100, 1000], achFv('bestGold'), 'gold at once', [null, null, null]);
@@ -226,7 +227,8 @@ ACHIEVEMENTS[ACHIEVEMENTS.length - 1].goal = achBase().length;
 // ---------------------------------------------------------------------------
 // Checking and rewards
 // ---------------------------------------------------------------------------
-const achDone = (a) => (a.val ? a.val() >= a.goal : a.test());
+// Lifetime counters run on over every pier (see lifetime in core.js)
+const achDone = (a) => lifetime(() => (a.val ? a.val() >= a.goal : a.test()));
 function achRewardText(r) {
   if (!r) return '';
   return Object.keys(r).map((k) => {

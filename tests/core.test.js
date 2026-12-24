@@ -392,6 +392,20 @@ t('Harlan\'s Wager, saved decks and card families', () => {
   const c0 = g('handFx().chips'); g('state.hand = [specId("chip"), specId("generous"), specId("croupier")]'); assert.ok(Math.abs(g('handFx().chips') / c0 - 1.2) < 1e-9);
   g('state = newState()');
 });
+t('a second pier after the win', () => {
+  g('state = newState(); buildPocketMap(); state.stats.spins = 5000; state.stats.bestReels = 25; state.crowns = 77; state.chips = 9; state.gold = 5; state.vault = { golden: 3 }; state.story = ["key"]; state.ach = { x: 1 }; state.coll.stickers = ["a"]');
+  assert.ok(!g('openPier("tide")'), 'only after the win'); g('state.won = Date.now(); state.tree = { c: 1 }');
+  assert.ok(!g('openPier("nope")') && !g('openPier(null)')); assert.ok(g('openPier("tide")'));
+  assert.equal(g('[state.crowns, state.chips, state.gold, state.won, state.stats.spins, Object.keys(state.vault).length, Object.keys(state.tree).length].join()'), '77,0,0,0,0,0,0');
+  assert.ok(g('state.ach.x && state.story.includes("key") && state.coll.stickers.includes("a") && everWon()'));
+  g('state.stats.spins = 10; state.stats.bestReels = 3'); assert.equal(g('lifetime(() => state.stats.spins)'), 5010); assert.equal(g('lifetime(() => state.stats.bestReels)'), 25); assert.equal(g('state.stats.spins'), 10);
+  assert.ok(g('incomeFactors().some(([n, v]) => n === "High Tide" && v === 10)'));
+  g('state = load(JSON.stringify(state)); state.won = 1'); assert.ok(!g('openPier("tide")'), 'each rule once'); assert.ok(g('openPier("nights")'));
+  assert.ok(g('pierHas("tide") && pierHas("nights")')); assert.equal(g('offlineHours()'), g('2 * CONFIG.offlineBaseHours')); assert.equal(g('state.pastStats.spins'), 5010);
+  g('state.piers.push({ rule: "furnace" }, { rule: "dealer" }, { rule: "bank" }); state.chipShop = { luck: 7 }; state.chipsThisSmelt = 1e9; smelt()'); assert.equal(g('state.chipShop.luck'), 7);
+  g('state.rounds = 9'); assert.equal(g('jinxInDeck()'), 0);
+  g('state = newState()');
+});
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
   assert.equal(g('new Set(ACHIEVEMENTS.map((a) => a.id)).size'), g('ACHIEVEMENTS.length'), 'ids are unique');

@@ -464,7 +464,7 @@ function bankGoal() {
   const star = stars[0], cost = star ? nodeCost(star) : 0;
   if (star && state.notes >= cost) return Object.assign({ title: star.kind === 'crown' ? 'Light the centre star' : 'Buy a star', text: star.kind === 'crown' ? 'Every other star shines. The one in the middle is yours now.' : `You have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} for the Bank Tree. A star is kept forever. ${treeCount()} of ${TREE.size} so far.`, p: 1 }, go);
   if (canBreak()) return Object.assign({ title: 'Break the Bank', text: `This run earned enough to break the Bank for ${fmt(notesFor())} Bank Notes. Notes buy stars in the Bank Tree.`, p: 1 }, go);
-  if (state.won) return null;
+  if (state.won) return { title: 'Open the next pier', text: 'You own this one. Start again across the bay with a rule of your choice that stays forever.', p: 1, cta: 'Bank', act: () => switchTab('bank') };
   const need = bankNeed(), p = Math.log10(Math.max(1, state.earned || 0)) / Math.log10(need);
   return { title: `Break the Bank${state.stats.breaks ? ` again (${state.stats.breaks + 1})` : ''}`, text: `Earn ${fmt(need)} coins in one run. A break pays Bank Notes, and notes buy stars. Stars: ${treeCount()} of ${TREE.size}.`, p: Math.min(0.99, p) };
 }
@@ -1525,7 +1525,7 @@ function renderBank() {
   const can = canBreak(), need = bankNeed(), digits = Math.log10(Math.max(1, state.earned || 0));
   const grow = Math.round(Math.log10(BANK.growth));
   let html = '';
-  if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn big">See the ending</button></div></div>`;
+  if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn">See the ending</button></div></div>${pierHtml()}`;
   html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further.</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
     <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button>
@@ -1534,6 +1534,7 @@ function renderBank() {
   if (top.dataset.h !== inked) {
     top.dataset.h = inked; top.innerHTML = inked;
     if ($('won-again')) $('won-again').addEventListener('click', showWon);
+    top.querySelectorAll('[data-pier]').forEach((b) => b.addEventListener('click', () => nextPier(b.dataset.pier)));
     const doBreak = async (viaAd) => {
       if (!canBreak()) return;
       if (!(await modal({ title: 'Break the bank?', body: `<p>Chips, the chip shop, gold, ${treeFx('keepVault') ? '' : 'the vault, '}${treeFx('keepStakes') ? '' : 'High Stakes, '}Foundry Paths, the flock and your run reset.</p><p>You get <b>${fmt(notesFor() + (viaAd ? CONFIG.breakAd.notes : 0))} Bank Notes</b> for the Bank Tree. The chip ladder, gems, mastery, album, trophies and achievements stay. The next break needs ${fmt(bankNeed() * BANK.growth)} coins.</p>`, ok: 'Break it', cancel: 'Not yet' }))) return;
@@ -1558,6 +1559,24 @@ function renderBank() {
   skyView();
   renderSkyState();
 }
+// After the win: the next pier, with one rule that stays forever
+function pierHtml() {
+  const left = pierRulesLeft(), n = pierCount() + 2;
+  return `<div class="card pier"><h3>Pier ${n} <small class="muted">whenever you like</small></h3>
+    <p class="small">There is a dark pier across the bay, and Harlan knows who has the key. You start there with an empty machine and one rule that stays yours for good.</p>
+    <div class="pier-rules">${left.length ? left.map((r) => `<button class="pier-rule" data-pier="${r.id}"><b>${r.name}</b><small>${r.desc}</small></button>`).join('') : '<button class="pier-rule" data-pier=""><b>Open the next pier</b><small>You have every rule already</small></button>'}</div>
+    <p class="small muted">Comes along: achievements and their bonuses, story, collection, looks, crowns and crown upgrades, saved decks. Starts over: everything else, the Bank Tree too.</p></div>`;
+}
+async function nextPier(id) {
+  const r = PIER_RULES.find((x) => x.id === id), n = pierCount() + 2;
+  if (!(await modal({ title: `Open pier ${n}?`, body: `${r ? `<p><b>${r.name}</b>: ${r.desc}. Yours forever.</p>` : ''}<p>Coins, chips, gold, the vault, gems, the wheel, challenges, your album and the Bank Tree start over. This can't be undone.</p>`, ok: 'Open it', cancel: 'Stay here' }))) return;
+  if (!openPier(id || null)) return;
+  shown = []; machineKey = ''; spinLog = []; shownMoney = state.money; sky.built = false; wagerPick = null;
+  for (const k of Object.keys(lastMs)) delete lastMs[k];
+  sfx('jackpot'); confetti(200);
+  applySkin(); buildWheel(); save(); scheduleSpin(); switchTab('machine');
+  bigWin(`PIER ${n}`, r ? r.name : 'The lights come on', 0);
+}
 // The ending: buying the centre star
 function showWon() {
   const ov = document.createElement('div');
@@ -1569,7 +1588,7 @@ function showWon() {
   ov.innerHTML = `<svg class="won-stars" aria-hidden="true">${stars}</svg>` + ink(`<div class="won-inner"><div class="won-kicker">The Lucky Gull</div><h1>YOU OWN<br>THE BANK</h1>
     <p>Two hundred stars, one centre. The bank on the high street is yours now, vault, ledgers and all. You won the game.</p>
     <div class="won-stats"><div><b>${fmtTime(played)}</b><small>since your first spin</small></div><div><b>${fmt(state.stats.breaks || 0)}</b><small>banks broken</small></div><div><b>${fmt(state.stats.smelts)}</b><small>smelts</small></div><div><b>${fmt(state.stats.cashouts)}</b><small>cash-outs</small></div><div><b>${fmt(state.stats.spins)}</b><small>spins</small></div>${ach ? `<div><b>${ach}</b><small>achievements</small></div>` : ''}</div>
-    <p class="small">The machine keeps spinning if you want to play on. Nothing resets.</p>
+    <p class="small">Play on as long as you like. When you are ready, a dark pier across the bay is waiting in Prestige › Bank.</p>
     <button class="btn primary big" id="won-close">Keep playing</button></div>`);
   document.body.appendChild(ov);
   sfx('jackpot'); confetti(300); buzz(120);
@@ -1763,7 +1782,7 @@ function renderAchievements() {
     .sort((x, y) => (y.got - x.got) || x.i - y.i);
   html += '<div class="ach-list">' + shown.map(({ a, got }) => {
     const hidden = a.secret && !got;
-    const cur = a.val ? Math.min(a.val(), a.goal) : 0;
+    const cur = a.val ? Math.min(lifetime(a.val), a.goal) : 0;
     const bar = a.val && !got ? `<div class="progress thin"><i style="width:${Math.max(2, (100 * cur) / a.goal)}%"></i></div><div class="small muted">${fmt(cur)} / ${fmt(a.goal)}</div>` : '';
     return `<div class="ach ${got ? 'got' : ''} ${hidden ? 'hidden-ach' : ''}"><div class="ach-mark">${got ? '✓' : hidden ? '?' : ''}</div>
       <div class="ach-main"><div class="ach-name">${hidden ? 'Secret achievement' : esc(a.name)}</div><div class="small">${hidden ? 'Keep playing to find it.' : esc(a.desc)}</div>${hidden ? '' : bar}</div>
@@ -1788,7 +1807,7 @@ function renderGuide() {
     + `<p class="small muted">A straight is a run of neighbouring symbols, like ${[0, 1, 2, 3].map(symName).join('-')}. Five of the top symbol (${symName(6)}) is the Mega Jackpot.</p>
       <h2>How it works</h2><p class="small"><b>Run:</b> buy reels and levels, gild reels at their cap.<br><b>Cash Out:</b> from ${CONFIG.cashoutMinLevels} levels, trade the run for chips.<br>
       <b>Smelt:</b> after ${fmt(smeltNeed())} chips, melt everything into gold and a gem.<br><b>Cards:</b> gilding fills the card meter; your hand forms a poker hand.<br><b>Deck builder:</b> your deck holds at least 52 cards and has no upper limit. Swap weak number cards for casino cards (also copies) under Cards > Deck.<br>
-      ${bankOpen() ? '<b>Break the Bank:</b> earn the bank\'s line in one run, break it for Bank Notes and spend them on the Bank Tree. Buy all 200 stars and the centre star opens: buying it wins the game.<br>' : ''}
+      ${bankOpen() ? '<b>Break the Bank:</b> earn the bank\'s line in one run, break it for Bank Notes and spend them on the Bank Tree. Buy all 200 stars and the centre star opens: buying it wins the game. After that you can open a new pier with one rule that stays forever.<br>' : ''}
       <b>Offline:</b> your machine keeps earning (median of your last 10 spins) for up to ${offlineHours()} hours.<br>
       <b>Milestones:</b> every reel's power doubles at levels ${CONFIG.milestones.join(', ')} and every ${CONFIG.milestoneEvery} after that.<br>
       <b>Speed and luck:</b> chip upgrades on the Cash Out tab. Your first run starts on the lever; from the 3rd reel on the machine spins by itself.<br>
@@ -2003,7 +2022,7 @@ function renderSettings() {
 
 // Stats: everything the game counts, in one place (More > Stats)
 function renderStats() {
-  const st = state.stats, f = state.feats || {};
+  const st = addStats(state.stats, state.pastStats), f = state.feats || {};
   const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   const n = (x) => fmt(x || 0);
   const days = Math.max(1, Math.round((Date.now() - (state.created || Date.now())) / 86400000));
@@ -2023,6 +2042,7 @@ function renderStats() {
       ['Best cash-out', `${n(st.bestChips)} chips`],
       ['Smelts', n(st.smelts)],
       ['Bank breaks', n(st.breaks)],
+      ...(pierCount() ? [['Pier', `${pierCount() + 1} · ${state.piers.map((p) => (PIER_RULES.find((r) => r.id === p.rule) || {}).name).filter(Boolean).join(', ')}`]] : []),
       ['Chip ladder', `${state.ladder} rung${state.ladder === 1 ? '' : 's'}`],
     ]],
     ['Coins', [
