@@ -34,6 +34,7 @@ Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 | File | What it holds |
 |---|---|
 | `js/config.js` | All game data and balance numbers |
+| `js/nightchart.js` | After Hours, the secret layer after the win: the back of the star chart, its riddles, secret cards and lantern |
 | `js/core.js` | Game rules and state (no DOM) |
 | `js/fx.js` | SVG symbols, synthesized sound, coins and confetti |
 | `js/cardart.js` | The print on every casino card (add one per new card in `SPECIALS`) |

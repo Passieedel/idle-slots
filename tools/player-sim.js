@@ -28,7 +28,7 @@ const M = Object.create(Math); M.random = rnd;
 const store = {};
 const ctx = { console, Math: M, Date: VDate, JSON, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: () => {} }, scheduleSpin: () => {}, btoa: () => '', atob: () => '', encodeURIComponent, decodeURIComponent, escape, unescape };
 vm.createContext(ctx);
-const files = ['config', 'core', 'story', 'achievements'].concat(fs.existsSync(path.join(__dirname, '..', 'js', 'skilltree.js')) ? ['skilltree'] : []);
+const files = ['config', 'nightchart', 'core', 'story', 'achievements'].concat(fs.existsSync(path.join(__dirname, '..', 'js', 'skilltree.js')) ? ['skilltree'] : []);
 // PRE='TREE_POWER = 0.5' swaps a const in config.js before it runs (for values used while the data is built).
 const pre = (src) => (process.env.PRE || '').split(';').filter(Boolean).reduce((t, a) => { const k = a.split('=')[0].trim(); return t.replace(new RegExp('const ' + k + ' = [^;]+;'), 'const ' + a.trim() + ';'); }, src);
 vm.runInContext(pre(files.map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')), ctx);
@@ -70,6 +70,7 @@ function spendShop(items, key, cur) {
 // Bank Notes: the skill tree (cheapest open star first, the centre when it opens), or the old Bank shop
 function spendNotes() {
   if (g('typeof buyNode === "function"')) {
+    spendNight();
     for (;;) {
       // a sensible player: Bank Note and bank-line stars first, else the branch with the fewest stars (spread out), cheapest first
       const id = g(`(() => { const o = TREE.nodes.filter((n) => treeOpen(n.id) && state.notes >= nodeCost(n)); if (!o.length) return '';
@@ -81,6 +82,29 @@ function spendNotes() {
       if (S().won) first('won', 'WON: the centre node is bought');
     }
   } else if (g('typeof BANK_SHOP !== "undefined"')) spendShop('BANK_SHOP', 'bank', 'notes');
+}
+// After Hours (js/nightchart.js): the player turns the chart over right after the win and lights what they can.
+// Wagers and lever pulls are not played here: the wager counts as won a day after the chart is turned, 10 pulls per minute.
+let nightDay = 0;
+function spendNight() {
+  if (g('nightSeen()')) { g('openNight()'); nightDay = day(); first('night', 'the chart is turned over'); mark(); }
+  if (!S().night) return;
+  g('feat("pulls", 10)');
+  if (day() > nightDay + 1 && !S().wagers.won) S().wagers.won = 1;
+  for (const C of g('checkNight()')) { ev(`riddle solved: ${C.name}`); mark(); }
+  for (;;) {
+    const id = g(`(() => { const o = NIGHT.nodes.filter((n) => nightOpen(n.id) && state.notes >= n.cost); if (!o.length) return ''; o.sort((a, b) => a.cost - b.cost || a.b - b.b); return o[0].id; })()`);
+    if (!id) break;
+    g(`buyNight('${id}')`); mark();
+    if (/-10$/.test(id)) ev(`finished ${id}, ${g('nightStars()')} stars, break ${S().stats.breaks}, pier ${g('pierCount()') + 1}`);
+    if (id === 'n-lantern') first('lantern', 'THE LANTERN IS LIT');
+  }
+  while (g('nightDone("lantern")') && g('buyOil()')) mark();
+  // the next pier: once won here, with every riddle solved that can be, and every star behind them lit
+  if (S().won && g('pierCount() < 6 && CONSTELLATIONS.every((C) => nightFound(C.id) || C.count === "piers") && !NIGHT.nodes.some((n) => nightOpen(n.id))')) {
+    ev(`PIER ${g('pierCount()') + 2} after ${S().stats.breaks} breaks`); mark();
+    g('openPier(pierRulesLeft()[0].id)');
+  }
 }
 function spendCrowns() {
   // Crown upgrades first (kept forever), cheapest first
@@ -101,7 +125,7 @@ function housekeeping() {
     g('autoMerge()');
     g('while (state.gems.length >= chestSize() - 1) { const free = state.gems.filter((x) => !state.sockets.includes(x.id)).sort((a, b) => traitValue(a) - traitValue(b)); if (!free.length || !breakGem(free[0].id)) break; }');
   }
-  if (S().notes > 0) spendNotes();
+  if (S().notes > 0 || S().won || S().night) spendNotes();
   spendCrowns();
   const got = g('checkAchievements().length'); if (got) mark();
 }
@@ -209,6 +233,7 @@ function session(minutes) {
   g('state.lastSeen = Date.now()');
 }
 
+// SAVE_WON=/tmp/won.json writes the game at the end of the day it is won, and stops there
 // SAVE_AT=10 SAVE=/tmp/d10.json writes the game after day 10; LOAD=/tmp/d10.json starts from such a file (days count on from there)
 let d0 = 0;
 if (process.env.LOAD) { const o = JSON.parse(fs.readFileSync(process.env.LOAD, 'utf8')); now = t0 + o.day * 864e5; d0 = o.day; g(`state = load(${JSON.stringify(JSON.stringify(o.state))})`); }
@@ -219,13 +244,15 @@ for (let d = d0; d < days; d++) {
     if (at > now) now = at;
     session(minutes);
   }
+  if (process.env.PROGRESS && S().night) process.stderr.write(`day ${d + 1}: pier ${g('pierCount()') + 1}, night ${g('nightStars()')}, oil ${S().night.oil}, best ${S().stats.bestMoney.toExponential(1)}, `);
   if (process.env.PROGRESS) process.stderr.write(`day ${d + 1}: smelts ${S().stats.smelts}, breaks ${S().stats.breaks || 0}, stars ${g('typeof treeCount === "function" ? treeCount() : 0')}\n`);
   if (process.env.SAVE_AT && +process.env.SAVE_AT === d + 1) fs.writeFileSync(process.env.SAVE, JSON.stringify({ day: d + 1, state: S() }));
+  if (process.env.SAVE_WON && S().won) { fs.writeFileSync(process.env.SAVE_WON, JSON.stringify({ day: d + 1, state: S() })); console.log(log.join('\n')); process.exit(0); }
   if ([7, 14, 30, 60, 90].includes(d + 1)) {
     const st = S();
     snapshots[d + 1] = { smelts: st.stats.smelts, breaks: st.stats.breaks || 0, ladder: st.ladder, stakes: st.stakes || 0, cashouts: st.stats.cashouts,
       ach: g('achCount()'), chDone: g('Object.values(state.challenges).filter((t) => t.done).length'), cards: g('SPECIALS.filter(specUnlocked).length'),
-      gold: Math.round(st.gold), notes: st.notes || 0, tree: g('typeof treeCount === "function" ? treeCount() : null'), won: !!(st.won || (st.stats && st.stats.won)) };
+      gold: Math.round(st.gold), notes: st.notes || 0, tree: g('typeof treeCount === "function" ? treeCount() : null'), won: !!(st.won || (st.stats && st.stats.won)), night: g('nightStars()'), oil: st.night ? st.night.oil : 0, pier: g('pierCount()') + 1 };
   }
 }
 

@@ -192,6 +192,12 @@ const GAZETTE = [
   { t: 'Pier now visible from space, say astronauts who were not asked.', when: () => Object.keys(state.tree || {}).length >= 150 },
   { t: 'The Lucky Gull: still open, still lucky. Nothing else to report.', when: () => everWon() },
   { t: 'New arcade opens across the bay. Same machine noises, different gulls.', when: () => pierCount() >= 1 },
+  { t: 'Dot counts the stars on the chart again. Still gets one too many. Blames the window.', when: () => nightSeen() },
+  { t: 'Reader writes: "There is a light at the very edge of the map." Editor suggests zooming out more often.', when: () => nightSeen() },
+  { t: 'Old photograph of the pier found. Everybody in it is waving at somebody behind the camera.', when: () => !!state.night },
+  { t: 'Gull seen posing for a constellation. Demands royalties in chips.', when: () => nightStars() >= 5 },
+  { t: 'Two shores now lit after dark. Moths write a letter of thanks.', when: () => nightStars() >= 50 },
+  { t: 'Lantern at the Gull burns all night. Lighthouse files a complaint, then withdraws it.', when: () => nightDone('lantern') },
   { t: 'Teo seen carrying one light bulb from pier to pier. "Tradition," he says.', when: () => pierCount() >= 1 },
 ];
 const gazetteLines = () => GAZETTE.filter((g) => !g.when || g.when());

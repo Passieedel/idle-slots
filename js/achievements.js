@@ -22,6 +22,7 @@ const ACH_CATS = [
   { id: 'collect',  name: 'Collection' },
   { id: 'meme',     name: 'Odd Jobs' },
   { id: 'secret',   name: 'Secrets' },
+  { id: 'night',    name: 'After Hours', night: true }, // hidden until the chart is turned over (js/nightchart.js)
 ];
 
 const ACHIEVEMENTS = [];
@@ -83,7 +84,7 @@ achFamily('cards', 'draw', ['First Card', 'Card Counter', 'Dealer\'s Friend', 'T
 achFamily('cards', 'album', ['Scrapbook', 'Half a Deck', 'Thirty Cards', 'Forty Cards', 'The Full Album'], [10, 26, 30, 40, 52], () => state.album.length, 'cards in your album', [null, null, null, null, null]);
 HANDS.filter((h) => h.id !== 'high').forEach((h, i) => achAdd('cards', 'h_' + h.id, h.name === 'Pair' ? 'Pocket Pair' : h.name, `Hold a ${h.name.toLowerCase()} in your hand`, { test: achFlag('h_' + h.id), reward: h.id === 'royal' ? null : h.id === 'sflush' ? null : i >= 5 ? { shards: 2 } : null }));
 achFamily('cards', 'round', ['Around the Deck', 'Shuffle Master', 'Fifty Rounds'], [3, 10, 50], () => state.stats.rounds || 0, 'rounds through the deck', [null, null, null]);
-achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.filter((sp) => !(sp.unlock.daily > 100)).length], () => SPECIALS.filter(specUnlocked).length, 'casino cards unlocked', [null, null, null, { gold: 5 }]);
+achFamily('cards', 'spec', ['First Casino Card', 'Card Cabinet', 'Collector\'s Case', 'Every Casino Card'], [1, 15, 25, SPECIALS.filter((sp) => !sp.night && !(sp.unlock.daily > 100)).length], () => SPECIALS.filter((sp) => !sp.night && specUnlocked(sp)).length, 'casino cards unlocked', [null, null, null, { gold: 5 }]);
 achFamily('cards', 'jinx', ['Bad Luck Be Gone', 'Jinx Sweeper', 'Curse Breaker'], [3, 25, 100], () => state.stats.jinxBurned || 0, 'jinx cards burned', [null, null, null]);
 ['Hearts', 'Diamonds', 'Clubs', 'Spades'].forEach((suit, s) =>
   achAdd('cards', 'suit' + s, `All the ${suit}`, `All 13 ${suit.toLowerCase()} in your album`, { val: () => state.album.filter((c) => cardSuit(c) === s).length, goal: 13 }));
@@ -100,7 +101,7 @@ achFamily('deck', 'penny', ['Spare Change', 'Penny Jar'], [3, 6], achFv('pennies
 achAdd('deck', 'cheat', 'Cheat Sheet', "Reach a challenge's goal with the card that helps it in your hand", { test: achFlag('cheat'), reward: null });
 achFamily('deck', 'helper', ['Study Guide', 'Tutor', 'Every Trick in the Book'], [3, 7, SPECIALS.filter((sp) => sp.helps).length], () => SPECIALS.filter((sp) => sp.helps && specUnlocked(sp)).length, 'challenge helper cards unlocked',
   [null, { shards: 3 }, { gold: 3 }]);
-achFamily('deck', 'mixed', ['Two-Faced', 'Mixed Bag', 'Every Shade of Grey'], [3, 10, SPECIALS.filter((sp) => sp.risky).length], () => SPECIALS.filter((sp) => sp.risky && specUnlocked(sp)).length, 'mixed cards unlocked',
+achFamily('deck', 'mixed', ['Two-Faced', 'Mixed Bag', 'Every Shade of Grey'], [3, 10, SPECIALS.filter((sp) => sp.risky && !sp.night).length], () => SPECIALS.filter((sp) => sp.risky && !sp.night && specUnlocked(sp)).length, 'mixed cards unlocked',
   [null, null, { gold: 3 }]);
 achFamily('deck', 'gwin', ['Beginner\'s Luck', 'Let It Ride'], [1, 10], achFv('gambleWin'), 'wins at Double or Nothing', [null, null]);
 achAdd('deck', 'gloss', 'Easy Come, Easy Go', 'Lose at Double or Nothing', { test: () => (state.feats.gambleLoss || 0) > 0 });
@@ -183,7 +184,7 @@ achAdd('secret', 'guide', 'Read the Manual', 'Open the guide', { test: achFlag('
 achAdd('secret', 'gazette', 'Read All About It', 'Tap the Pier Gazette for the next headline', { test: () => (state.feats.gazette || 0) >= 1, secret: true });
 achAdd('secret', 'gazette25', 'Hold the Front Page', 'Tap the Pier Gazette 25 times', { test: () => (state.feats.gazette || 0) >= 25, secret: true });
 achAdd('secret', 'idle', 'Hands Off', 'Leave the game open for 10 minutes without a tap', { test: achFlag('idle'), secret: true, reward: { spins: 2 } });
-achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal').every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: null });
+achAdd('secret', 'allcats', 'Completionist', 'Earn an achievement in every category', { test: () => ACH_CATS.filter((c) => c.id !== 'secret' && c.id !== 'goal' && !c.night).every((c) => ACHIEVEMENTS.some((a) => a.cat === c.id && state.ach[a.id])), secret: true, reward: null });
 
 // --- Collection (Dec 18): card variants, stickers, card backs, earned machine looks ---------
 achFamily('collect', 'foil', ['Shiny!', 'Foil Collector', 'Hall of Mirrors'], [1, 10, 25], () => foilKinds(), 'different foil cards', [null, null, { gold: 5 }]);
@@ -215,6 +216,39 @@ achAdd('meme', 'm_gone', 'Gone Fishing', 'Come back after three days away', { te
 achAdd('meme', 'm_farm', 'Bet the Farm', 'Lose at Double or Nothing while holding over a trillion coins', { test: achFlag('farm'), secret: true });
 achAdd('meme', 'm_mute', 'Silent Treatment', 'Play 30 minutes with the music and the sound off', { val: () => Math.floor((state.feats.muteSec || 0) / 60), goal: 30 });
 achAdd('meme', 'm_fashion', 'Fashion Victim', 'Change the machine colour 20 times', { val: achFv('skinSwap'), goal: 20 });
+
+// --- After Hours (Dec 24): the secret layer after the win. None of it shows before the chart is turned over,
+// and none of it counts for the milestones or the Gilded Gull. All of it needs state.night.
+const nightVal = (fn) => () => (state.night ? fn() : 0);
+const nightTest = (fn) => () => !!state.night && !!fn();
+const nAdd = (id, name, desc, o) => achAdd('night', id, name, desc, o);
+const nFam = (id, names, goals, val, what, rewards) => achFamily('night', id, names, goals, nightVal(val), what, rewards);
+nAdd('n_found', 'The Other Side', 'Turn Wil\'s chart over', { test: nightTest(() => true), reward: { card: 'blank' } });
+nFam('n_star', ['Company', 'A Full Table', 'Standing Room', 'The Whole Promenade', 'Nearly Everybody', 'Nobody Left Out'], [1, 10, 25, 50, 75, 99], () => nightStars(), 'stars on the back of the chart', [null, { card: 'clerk' }]);
+CONSTELLATIONS.filter((C) => C.count).forEach((C) => nAdd('n_see_' + C.id, `Found: ${C.name}`, C.how, { test: () => nightFound(C.id) }));
+CONSTELLATIONS.forEach((C) => nAdd('n_fin_' + C.id, `${C.name}, Finished`, `Light every star of ${C.name}`, { test: () => nightDone(C.id), reward: { card: C.card } }));
+nAdd('n_lantern', 'The Last Bulb', 'Light the lantern in the middle', { test: () => nightDone('lantern'), reward: { card: 'lantern' } });
+nFam('n_oil', ['Topped Up', 'Burning Bright', 'Seen from Sea', 'Seen from Space', 'Brighter than the Day'], [1, 5, 10, 25, 50], () => state.night.oil, 'flasks of oil in the lantern');
+nFam('n_pier', ['Third Pier Lucky', 'Pier Pressure', 'Coastline', 'Landlord of the Sea'], [3, 4, 6, 8], () => pierCount() + 1, 'piers opened', [{ card: 'ferry' }]);
+nAdd('n_rules', 'House Rules', 'Collect every pier rule', { test: nightTest(() => !pierRulesLeft().length) });
+nAdd('n_again', 'Second Nature', 'Light the centre star again on a later pier', { test: nightTest(() => pierCount() > 0 && state.won) });
+nFam('n_brk', ['Repeat Offender', 'Known to the Police', 'The Bank Sends Flowers'], [60, 80, 120], NIGHT_COUNTS.breaks, 'times breaking the bank', [{ card: 'strongbox' }]);
+nFam('n_smelt', ['Two Hundred Fires', 'Ines Buys a Fan', 'The Sun Is Jealous'], [200, 400, 800], NIGHT_COUNTS.smelts, 'smelts');
+nFam('n_coin', ['Googol', 'Out of Zeros', 'The Calculator Gave Up', 'More than Atoms'], [1e100, 1e140, 1e180, 1e220], () => state.stats.bestMoney || 0, 'coins at once', [null, { card: 'undertow' }]);
+nFam('n_wag', ['Harlan Sighs', 'Harlan Sells the Umbrella', 'Harlan Laughs'], [3, 10, 25], NIGHT_COUNTS.wagers, 'wagers won', [null, { card: 'umbrella' }]);
+nAdd('n_triple', 'Three Hands Behind Your Back', 'Win Harlan\'s Wager with three handicaps at once', { test: nightTest(() => state.wager && state.wager.won && state.wager.rules.length === 3) });
+nFam('n_spin', ['Ten Million Turns', 'Still Going', 'She Never Sleeps'], [1e7, 2.5e7, 1e8], () => state.stats.spins, 'spins');
+nFam('n_jack', ['Hearing Bells', 'Always Hearing Bells', 'What Bells?'], [25000, 1e5, 5e5], NIGHT_COUNTS.jackpots, 'jackpots');
+nFam('n_wheel', ['Wheelwright', 'Perpetual Carnival'], [10000, 50000], NIGHT_COUNTS.wheelSpins, 'wheel spins');
+nFam('n_round', ['Dot Needs a Chair', 'Dot Needs a Holiday'], [250, 1000], NIGHT_COUNTS.rounds, 'rounds through the deck');
+nFam('n_card', ['Night Dealer', 'Midnight Deck', 'Every Secret Card'], [5, 10, NIGHT_CARDS.length], () => nightCards(), 'After Hours cards unlocked');
+nAdd('n_hand', 'Midnight Hand', 'Five different After Hours cards in your hand at once', { test: nightTest(() => NIGHT_CARDS.filter((c) => inHand(c.id)).length >= 5) });
+nAdd('n_flip', 'Which Way Is Up', 'Turn the chart over 30 times', { val: nightVal(() => state.feats.flips || 0), goal: 30 });
+nAdd('n_moth', 'Moth', 'Tap the lantern 20 times before it burns', { test: nightTest(() => (state.feats.moth || 0) >= 20), secret: true });
+nAdd('n_watch', 'Keeper of the Lights', 'Look at the back of the chart for five minutes in a row', { test: nightTest(() => state.feats.nightWatch), secret: true });
+ACHIEVEMENTS.filter((a) => a.cat === 'night').forEach((a) => { a.extra = true; a.night = true; });
+// Achievements the player may know about
+const knownAch = () => ACHIEVEMENTS.filter((a) => !a.night || state.night);
 
 // --- Milestones: the long goal. Counted over all other achievements; the last one gives a machine colour you can't buy.
 const achBase = () => ACHIEVEMENTS.filter((a) => a.cat !== 'goal' && !a.extra);
@@ -311,7 +345,7 @@ const pctA = (v) => { const p = v * 100; return (p >= 10 ? Math.round(p) : p >= 
 const ACH_CAT_PERKS = {
   goal: ['income', 'chips'], machine: ['speed', 'first'], combos: ['luck', 'first'], coins: ['income', 'start'], reels: ['first', 'income'],
   cards: ['card', 'luck'], deck: ['card', 'chips'], wheel: ['wheel', 'card'], prestige: ['chips', 'start'], challenge: ['chips', 'card'],
-  mastery: ['income', 'luck'], meme: ['luck', 'income'], story: ['start', 'offline'], loyal: ['offline', 'wheel'], daily: ['offline', 'income'], secret: ['income', 'luck'],
+  mastery: ['income', 'luck'], meme: ['luck', 'income'], story: ['start', 'offline'], loyal: ['offline', 'wheel'], daily: ['offline', 'income'], secret: ['income', 'luck'], night: ['income', 'chips', 'card'],
 };
 const ACH_ROW = { size: 10, bonus: 0.01 };
 (function assignPerks() {
@@ -325,7 +359,7 @@ const ACH_ROW = { size: 10, bonus: 0.01 };
     let kind;
     if (rank > 0) kind = ACHIEVEMENTS.find((x) => x.id.replace(/\d+$/, '') === f && x.perk).perk[0];
     else { turn[a.cat] = (turn[a.cat] || 0) + 1; kind = kinds[(turn[a.cat] - 1) % kinds.length]; }
-    const size = (1 + 0.5 * Math.min(rank, 4)) * (a.secret ? 2 : 1) * (a.cat === 'goal' ? 5 : 1) * (a.extra ? 0.5 : 1);
+    const size = (1 + 0.5 * Math.min(rank, 4)) * (a.secret ? 2 : 1) * (a.cat === 'goal' ? 5 : 1) * (a.night ? 3 : a.extra ? 0.5 : 1);
     a.perk = [kind, ACH_PERKS[kind].per * size];
   }
 })();
