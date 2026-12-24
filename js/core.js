@@ -394,7 +394,12 @@ function addCard(id) {
 }
 function removeCard(id) {
   const p = editPlan();
-  if (!inDeck(id, p) || deckCount(p) - 1 < deckMin()) return false;
+  if (!inDeck(id, p)) return false;
+  if (deckCount(p) - 1 < deckMin()) { // at the minimum the best number card you took out comes back in its place
+    if (!p.cut.length) return false;
+    const back = p.cut.reduce((a, c) => (cardRank(c) > cardRank(a) ? c : a));
+    p.cut = p.cut.filter((c) => c !== back);
+  }
   p.deck.splice(p.deck.lastIndexOf(id), 1);
   tidyPlan();
   return true;
@@ -513,7 +518,7 @@ function takeCard(c) {
   const before = bestHand(normalHand());
   state.hand.push(c);
   state.stats.draws = (state.stats.draws || 0) + 1;
-  if (wheelOpen() && !inHand('spoke')) state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1); // the wheel gets spins from cards and time
+  if (wheelOpen() && !inHand('spoke')) addSpins(1); // the wheel gets spins from cards and time
   if (isJinx(c)) hook('card', { jinx: true, label: cardLabel(c) });
   else if (isSpec(c)) {
     const id = specOf(c).id, variant = rollVariant(c);
@@ -534,7 +539,7 @@ function takeCard(c) {
 function finishRound() {
   state.suitStack = [0, 1, 2, 3].map((s) => (state.suitStack[s] || 0) + handSuitSum(s));
   const key = inHand('key'), heir = inHand('heirloom'), finale = inHand('finale');
-  if (finale) { earn(Math.max(500, incomePerSec() * 900)); state.wheelSpins = Math.min(wheelCap() + 3, state.wheelSpins + 3); feat('finales'); }
+  if (finale) { earn(Math.max(500, incomePerSec() * 900)); addSpins(3); feat('finales'); }
   state.rounds++;
   state.stats.rounds = (state.stats.rounds || 0) + 1;
   state.hand = [];
@@ -548,7 +553,7 @@ function finishRound() {
 }
 function onSpecialDraw(id) {
   switch (id) {
-    case 'croupier': state.wheelSpins = Math.min(wheelCap() + 2, state.wheelSpins + 2); return '+2 wheel spins';
+    case 'croupier': addSpins(2); return '+2 wheel spins';
     case 'chip': { const v = Math.max(50, incomePerSec() * 60); earn(v); return `+${fmt(v)} coins`; }
     case 'generous': state.extraChoice += 3; return 'your next 3 draws offer 1 extra card';
     case 'tablecash':
@@ -559,7 +564,7 @@ function onSpecialDraw(id) {
     case 'mint': { const v = Math.max(100, incomePerSec() * 180); earn(v); return `+${fmt(v)} coins`; }
     case 'sidebet': state.chipBonus += 0.05; return '+5% chips on your next cash-out';
     case 'jar': state.tokens += 10; return '+10 tokens';
-    case 'spinner': state.wheelSpins = Math.min(wheelCap() + 4, state.wheelSpins + 4); return '+4 wheel spins';
+    case 'spinner': addSpins(4); return '+4 wheel spins';
     case 'encore':
       state.freeMult = state.freeSpins ? Math.max(state.freeMult, 2) : 2;
       state.freeSpins += 5; scheduleSpin(); return '5 free spins at ×2';
@@ -583,7 +588,7 @@ function onSpecialDraw(id) {
       if (!last || last === 'echo' || !ON_DRAW.has(last)) return 'nothing to repeat yet';
       feat('echoes'); return `${specById(last).name} again: ${onSpecialDraw(last)}`;
     }
-    case 'coffee': state.wheelSpins = Math.min(wheelCap() + 1, state.wheelSpins + 1); state.meter += 0.25 * cardNeed(); return '+1 wheel spin, card meter +25%';
+    case 'coffee': addSpins(1); state.meter += 0.25 * cardNeed(); return '+1 wheel spin, card meter +25%';
     default: { const sp = specById(id); return sp.gain ? applyGain(sp.gain) : sp.desc; }
   }
 }
@@ -624,6 +629,13 @@ function toggleCut(c) {
 function cutWhere(test) {
   let n = 0;
   for (let c = 0; c < 52; c++) if (test(c) && !nextDeck().cut.includes(c) && toggleCut(c)) n++;
+  return n;
+}
+// Take out the weakest number cards until the planned deck is at its minimum
+function trimDeck() {
+  let n = 0;
+  const low = Array.from({ length: 52 }, (_, c) => c).filter((c) => !nextDeck().cut.includes(c)).sort((a, b) => cardRank(a) - cardRank(b));
+  for (const c of low) { if (!toggleCut(c)) break; n++; }
   return n;
 }
 function uncutAll() { const p = editPlan(), n = p.cut.length; p.cut = []; tidyPlan(); return n; }
@@ -989,7 +1001,7 @@ function resolveSpin(manual = false, k = 1) {
       shards = (combo.key === 'mega' ? 5 : 1) * (eventOn('gem') ? 2 : 1);
       state.shards += shards;
       state.stats.jackpots++;
-      state.wheelSpins = Math.min(wheelCap(), state.wheelSpins + 1);
+      addSpins(1);
     }
     return { syms, combo, win, shards };
   });
@@ -1103,6 +1115,7 @@ function newRun() {
   state.chipBonus = 0;
   state.lastRolls = [];
   state.hand = startingCards();
+  state.wheelSpins = startSpins(); state.wheelTimer = 0; // wheel spins reset every cash-out (upgrades stay)
   for (const c of state.hand) if (!state.album.includes(c)) state.album.push(c);
 }
 function collectChips() {
@@ -1317,14 +1330,16 @@ function bestGemTier() {
 // Prize wheel
 // ---------------------------------------------------------------------------
 const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 'table')) / (eventOn('wheel') ? 2 : 1) * treeFx('wheel');
-const wheelCap = () => CONFIG.wheelCap + 5 * lvl(state.tokenShop, 'tray') + 3 * lvl(state.crownUps, 'tray');
+// Pascal, Dec 18: no cap on stored wheel spins, save them up as long as you like. They reset at every cash-out;
+// only the wheel upgrades carry over. The old tray upgrades now hand out spins at the start of each run.
+const addSpins = (n) => { state.wheelSpins += n; };
+const startSpins = () => CONFIG.wheelStartPer.token * lvl(state.tokenShop, 'tray') + CONFIG.wheelStartPer.crown * lvl(state.crownUps, 'tray');
 const wheelOpen = () => !inC('closed') && state.stats.cashouts >= GATES.wheelCashouts;
 function tickWheel(dt) {
   if (!wheelOpen() || inHand('spoke')) return;
-  if (state.wheelSpins >= wheelCap()) { state.wheelTimer = 0; return; }
   state.wheelTimer += dt;
   const need = wheelSecs();
-  while (state.wheelTimer >= need && state.wheelSpins < wheelCap()) { state.wheelTimer -= need; state.wheelSpins++; }
+  if (state.wheelTimer >= need) { const k = Math.floor(state.wheelTimer / need); state.wheelTimer -= k * need; state.wheelSpins += k; }
 }
 function pockets() {
   const p = {};
@@ -1350,7 +1365,9 @@ function buildPocketMap() {
 const wheelMult = () => (1 + achP('wheel')) * Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
 const prizeStrength = (id) => Math.pow(1.5, lvl(state.tokenShop, 'power_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.tokenShop, 'power_turbo');
-const spinsPerTurn = () => 1 + lvl(state.tokenShop, 'multi');
+// Multi-spin (Pascal, Dec 18): each turn uses a share of your saved spins. Starts small, grows slowly, never reaches all of them.
+const multiShare = (l = lvl(state.tokenShop, 'multi')) => CONFIG.multiSpin.max * (1 - Math.pow(CONFIG.multiSpin.keep, l));
+const spinsPerTurn = () => Math.max(1, Math.floor(state.wheelSpins * multiShare() + 1e-9));
 function grantPrize(id, n) {
   const s = prizeStrength(id) * Math.pow(n, CONFIG.wheelMultiPower);
   switch (id) {
@@ -1733,7 +1750,7 @@ function fxCardFactors() {
 }
 function applyGain(g) {
   const out = [];
-  if (g.spins) { state.wheelSpins = Math.min(wheelCap() + g.spins, state.wheelSpins + g.spins); out.push(`+${g.spins} wheel spins`); }
+  if (g.spins) { addSpins(g.spins); out.push(`+${g.spins} wheel spins`); }
   if (g.tokens) { state.tokens += g.tokens; out.push(`+${g.tokens} tokens`); }
   if (g.shards) { state.shards += g.shards; out.push(`+${g.shards} gem shards`); }
   if (g.meter) { state.meter += g.meter * cardNeed(); out.push(`card meter +${Math.round(g.meter * 100)}%`); }
