@@ -60,20 +60,59 @@ function flash(msg, icon = '') {
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => el.classList.remove('show'), 2600);
 }
-let toastQueue = [], toastBusy = false;
-function toast(msg, icon = '✨') {
-  toastQueue.push({ msg, icon });
+// News for the player. On the Machine it runs in the Pier Gazette strip, elsewhere it sits at the bottom, so the coins stay in view.
+// go: the tab (or a function) a tap opens. News about a tab that isn't open yet waits until it is.
+let toastQueue = [], toastBusy = false, toastTimer = null, stripNews = null;
+let toastHeld = {};
+function toast(msg, icon = '✨', go = null) {
+  if (typeof go === 'string' && !tabSeen(go)) { toastHeld[go] = (toastHeld[go] || []).concat({ msg, icon, go }).slice(-2); return; }
+  toastQueue.push({ msg, icon, go });
   if (!toastBusy) nextToast();
 }
+function releaseToasts(id) {
+  const held = toastHeld[id] || [];
+  delete toastHeld[id];
+  for (const x of held) toast(x.msg, x.icon, x.go);
+}
+const newsInStrip = () => tab === 'machine' && settings.gazette !== false;
 function nextToast() {
   const t = $('toast');
-  if (!toastQueue.length) { toastBusy = false; t.classList.remove('show'); return; }
+  clearTimeout(toastTimer);
+  t.classList.remove('show'); document.body.classList.remove('toasting');
+  const wasStrip = !!stripNews;
+  stripNews = null;
+  if (!toastQueue.length) { toastBusy = false; if (wasStrip) gazetteTick(true); return; }
   toastBusy = true;
-  let items = [toastQueue.shift()];
-  if (toastQueue.length >= 2) { items = items.concat(toastQueue); toastQueue = []; }
-  t.innerHTML = ink(items.map((x) => `<div class="toast-line"><span class="toast-ico">${x.icon}</span><span>${esc(x.msg)}</span></div>`).join(''));
-  t.classList.add('show');
-  setTimeout(() => { t.classList.remove('show'); setTimeout(nextToast, 350); }, 4200);
+  if (newsInStrip()) {
+    stripNews = toastQueue.shift();
+    toastTimer = setTimeout(nextToast, stripShow(`<span class="toast-ico">${stripNews.icon}</span> ${esc(stripNews.msg)}${stripNews.go ? ' ›' : ''}`));
+    return;
+  }
+  const items = toastQueue.splice(0, 2);
+  t.innerHTML = ink(items.map((x, i) => `<button type="button" class="toast-line" data-i="${i}"><span class="toast-ico">${x.icon}</span><span>${esc(x.msg)}${x.go ? ' ›' : ''}</span></button>`).join(''));
+  t.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => openNews(items[+b.dataset.i])));
+  t.classList.add('show'); document.body.classList.add('toasting');
+  toastTimer = setTimeout(() => { t.classList.remove('show'); document.body.classList.remove('toasting'); toastTimer = setTimeout(nextToast, 350); }, 4200);
+}
+// A tap on a message: go where it points, or just put it away
+function openNews(x) {
+  sfx('buy');
+  if (x && typeof x.go === 'function') x.go();
+  else if (x && x.go) switchTab(x.go);
+  nextToast();
+}
+// One line of text in the strip. What doesn't fit rolls past once. Returns how long it needs (ms).
+function stripShow(html) {
+  const el = $('gazette'), still = reducedMotion();
+  el.classList.remove('hidden');
+  el.classList.toggle('still', still);
+  el.innerHTML = `<span class="gz-run">${ink(html)}</span>`;
+  el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh');
+  const run = el.firstChild, over = still ? 0 : run.offsetWidth - (el.clientWidth - 20);
+  if (over <= 0) return 4200;
+  const ms = over * 22; // about 45 px a second: slow enough to read along
+  run.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${over}px)` }], { duration: ms, delay: 1400, easing: 'linear', fill: 'forwards' });
+  return Math.max(4200, ms + 3000);
 }
 // Modal dialogs replace browser confirm() popups
 // One at a time: a dialog that comes while another is open waits for its turn (it used to replace it, and one Enter answered both)
@@ -128,7 +167,9 @@ function renderTabs() {
 const AD_NEAR = { machine: 'boost', cashout: 'cash', shop: 'crowns', rewards: 'daily', bank: 'brk' };
 function switchTab(id) {
   if (tab === 'machine' && id !== 'machine') $('bigwin').classList.remove('show'); // banners belong to the Machine
-  if (id === 'cashout' && tab !== 'cashout') cashView = 'cash';
+  if (id === 'cashout' && tab !== 'cashout') { cashView = 'cash'; ladderOpen = false; }
+  if (id !== 'cashout') cashDone = 0;
+  if (id === 'smelter' && tab !== 'smelter') smeltView = 'smelt';
   if (GEAR.includes(id)) lastGear = id;
   if (tab === 'cards' && id !== 'cards' && deckSeen) { state.cardsNew = []; deckSeen = false; } // seen: the "new" tags go once the player leaves Cards after looking at the Deck view
   if (id === 'cards' && tab !== 'cards') cardsView = 'hand';
@@ -179,13 +220,14 @@ function updateTabs() {
   for (const t of TABS) {
     if (!state.tabsSeen[t.id] && t.open()) {
       state.tabsSeen[t.id] = true;
-      if (t.id !== 'machine' && t.id !== 'guide' && t.id !== 'settings' && t.id !== 'stats' && t.id !== 'story') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon); }
+      if (t.id !== 'machine' && t.id !== 'guide' && t.id !== 'settings' && t.id !== 'stats' && t.id !== 'story') { state.tabsNew[t.id] = true; toast(`New: ${t.name}`, t.icon, t.id); }
+      releaseToasts(t.id);
     }
   }
   // A challenge that just opened gets announced once (older saves learn their open list silently)
   if (!state.chOpen) state.chOpen = CHALLENGES.filter(challengeUnlocked).map((t) => t.id);
   else if (state.tabsSeen.challenges) for (const t of CHALLENGES) {
-    if (state.chOpen.indexOf(t.id) < 0 && challengeUnlocked(t)) { state.chOpen.push(t.id); state.tabsNew.challenges = true; toast(`New challenge: ${t.name}`, '🏆'); }
+    if (state.chOpen.indexOf(t.id) < 0 && challengeUnlocked(t)) { state.chOpen.push(t.id); state.tabsNew.challenges = true; toast(`New challenge: ${t.name}`, '🏆', 'challenges'); }
   }
   // One alert at a time: only the most urgent tab gets a marker, so the bar never shows a row of dots
   const top = topAlert();
@@ -268,7 +310,7 @@ function buildMachine() {
 const NO_ASPECT = !(window.CSS && CSS.supports && CSS.supports('aspect-ratio', '1 / 1'));
 function fitReels() {
   if (!NO_ASPECT) return;
-  document.querySelectorAll('.reel').forEach((r) => { r.style.height = Math.round(r.offsetWidth * 1.05) + 'px'; });
+  document.querySelectorAll('.reel').forEach((r) => { r.style.height = Math.round(r.offsetWidth * (window.innerWidth <= 640 ? 0.85 : 1.05)) + 'px'; });
 }
 window.addEventListener('resize', () => fitReels());
 const structureKey = () => state.rows.map((r) => r.reels.length).join(',') + '|' + rowCap() + '|' + state.sockets.map((g) => (g ? g.id : 0)).join(',');
@@ -534,8 +576,9 @@ function updateUI() {
   if (state.freeSpins > 0) badges.push(`<span class="badge free">🎟️ ${state.freeSpins} free spins · ×${state.freeMult}</span>`);
   if (state.chipBonus > 0) badges.push(`<span class="badge chip">🟡 +${Math.round(state.chipBonus * 100)}% chips next cash-out</span>`);
   if (ch) badges.push(`<span class="badge chal">🏆 ${ch.name}: ${fmtDecks(chScore())}/${ch.goal} decks</span>`);
-  // the ad offer goes last, so in the one-row strip the status badges stay in view
-  if (tab === 'machine' && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
+  // Not before the first cash-out: a new player should meet the game first.
+  // The ad offer goes last, so in the one-row strip the status badges stay in view
+  if (tab === 'machine' && state.stats.cashouts > 0 && settings.adOffers !== false && boostReady()) badges.push(`<button class="badge ad-offer" data-boost="1">📺 ${bLeft > 0 ? '+1 hour' : `×${CONFIG.adBoost.mult} income for 1 hour`}</button>`);
   const bh = badges.join('');
   if (document.body.dataset.tab !== tab) document.body.dataset.tab = tab; // the Machine keeps a fixed badge strip (style.css)
   if ($('badges').dataset.h !== bh) { $('badges').dataset.h = bh; $('badges').innerHTML = ink(bh); }
@@ -543,12 +586,13 @@ function updateUI() {
   // card meter
   const need = cardNeed();
   const showMeter = state.stats.gilds > 0 || state.tabsSeen.cards;
-  $('meter').classList.toggle('hidden', !showMeter || (tab !== 'machine' && tab !== 'cards'));
-  if (showMeter) {
-    $('meter-fill').style.width = Math.min(100, (100 * state.meter) / need) + '%';
-    $('meter').setAttribute('aria-valuenow', Math.round(Math.min(100, (100 * state.meter) / need)));
-    $('meter-text').textContent = `Card meter ${fmt(state.meter)}/${fmt(need)} · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''} · ${bestHand(normalHand()).name}${state.offer ? ' · pick a card below' : ''}`;
-  }
+  // On the Machine the bar has its place from the first spin, so nothing moves when the cards begin
+  $('meter').classList.toggle('hidden', !(tab === 'machine' || (showMeter && tab === 'cards')));
+  $('meter-fill').style.width = Math.min(100, (100 * state.meter) / need) + '%';
+  $('meter-fill').setAttribute('aria-valuenow', Math.round(Math.min(100, (100 * state.meter) / need)));
+  // .wd: only where there is room for it (style.css)
+  const mt = showMeter ? `Card<span class="wd"> meter</span> ${fmt(state.meter)}/${fmt(need)}<span class="wd"> · hand ${state.hand.length}/${deckSize()}${state.rounds ? ` · round ${state.rounds + 1}` : ''}</span> · ${bestHand(normalHand()).name}` : 'Gild a reel to start your cards';
+  if ($('meter-text').dataset.h !== mt) { $('meter-text').dataset.h = mt; $('meter-text').innerHTML = `<span>${mt}</span>`; }
   if (state.offer && state.offerAt > Date.now() + AD_HOLD) state.offerAt = Date.now(); // the clock was set back
   if (state.offer && Date.now() - (state.offerAt || 0) > PICK_SECS * 1000) chooseCard(state.offer[rand(state.offer.length)]);
   pickTimer();
@@ -585,7 +629,7 @@ function updateMachine() {
     const k = levelsToBuy(r, c, buyMode);
     const cost = levelCost(gIndex(r, c), l, Math.max(1, k));
     b.className = 'lvl' + (state.money >= cost ? ' can' : '');
-    b.querySelector('.lvl-top').textContent = `Lv ${l}/${cap}`;
+    b.querySelector('.lvl-top').innerHTML = `Lv ${l}<span class="lvl-cap">/${cap}</span>`;
     b.querySelector('.lvl-cost').innerHTML = `${k > 1 ? `<span class="lvl-k">+${k}</span>` : ''}${fmt(cost)}`;
     const nx = Math.min(nextMilestone(l), cap), pv = prevMilestone(l);
     b.querySelector('.lvl-bar i').style.width = Math.min(100, (100 * (l - pv)) / Math.max(1, nx - pv)) + '%';
@@ -641,7 +685,7 @@ function updateMachine() {
     }
     return updateBreakdown();
   }
-  if (goal.classList.contains('picking')) { goal.classList.remove('picking'); goal.style.height = ''; }
+  if (goal.classList.contains('picking')) { goal.classList.remove('picking'); goal.style.height = ''; pickReturn(); }
   const g = nextGoal();
   const gk = g.title + g.text;
   if ($('goal').dataset.k !== gk) {
@@ -909,10 +953,33 @@ function wirePick(root) {
 }
 // The croupier's countdown bar in every open choice
 function pickTimer() {
+  const mp = $('meter-pick');
+  mp.classList.toggle('hidden', !state.offer);
+  $('meter').classList.toggle('picking', !!state.offer);
   if (!state.offer) return;
   const left = Math.max(0, PICK_SECS - (Date.now() - (state.offerAt || 0)) / 1000);
+  const mpt = left > PICK_SECS ? 'Pick a card' : `Pick a card · ${Math.ceil(left)}s`;
+  if (mp.textContent !== mpt) mp.textContent = mpt;
   document.querySelectorAll('.pick-timer i').forEach((i) => { i.style.width = Math.min(100, (100 * left) / PICK_SECS) + '%'; });
   document.querySelectorAll('.pick-left').forEach((e) => { e.textContent = left > PICK_SECS ? 'ad playing' : `croupier picks in ${Math.ceil(left)}s`; });
+}
+// The meter turns into this button while a card waits: on a phone the choice itself sits below the slots, out of view.
+// After the pick the screen goes back to where it was, unless the player scrolled on.
+let pickBack0 = null;
+function goPick() {
+  sfx('buy');
+  if (tab === 'cards') { cardsView = 'hand'; renderCards(); window.scrollTo(0, 0); return; }
+  const g = $('goal').getBoundingClientRect(), from = window.scrollY;
+  if (g.top >= $('meter').getBoundingClientRect().bottom && g.bottom <= pageBottom()) return pulse($('goal'));
+  const to = Math.max(0, from + g.bottom - pageBottom() + 12);
+  pickBack0 = { from, to };
+  window.scrollTo({ top: to, behavior: reducedMotion() ? 'auto' : 'smooth' });
+}
+// The lowest visible pixel: phones have the tab bar there
+const pageBottom = () => (getComputedStyle($('tabs')).position === 'fixed' ? $('tabs').getBoundingClientRect().top : window.innerHeight);
+function pickReturn() {
+  const p = pickBack0; pickBack0 = null;
+  if (p && tab === 'machine' && Math.abs(window.scrollY - p.to) < 120) window.scrollTo({ top: p.from, behavior: reducedMotion() ? 'auto' : 'smooth' });
 }
 function renderOffer() {
   if (tab === 'cards') renderCards();
@@ -953,30 +1020,30 @@ hooks.round = (e) => {
 hooks.offer = () => renderOffer();
 hooks.won = () => setTimeout(showWon, 600);
 hooks.symbolUnlock = (list) => { sfx('gild'); for (const i of list) toast(`New symbol: ${symName(i)} now lands on your reels`, symSvg(i)); };
-hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards > Deck if it fits your plan.`, specThumb(sp)); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
+hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards > Deck if it fits your plan.`, specThumb(sp), () => { switchTab('cards'); cardsView = 'deck'; renderCards(); }); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
 // Achievements and trophies come in bursts: they wait here and leave as one line, at most every 40 seconds
 let achWait = [], achNote = null, achNoteAt = 0;
 hooks.achievement = (list) => { if (!achWait.length) sfx('gild'); achWait = achWait.concat(list); noteAch(); };
 function noteAch() {
   if (achNote) return;
-  achNote = setTimeout(() => { achNote = null; achNoteAt = Date.now(); const l = achWait; achWait = []; if (l.length) achLine(l); }, Math.max(3000, achNoteAt + 40000 - Date.now()));
+  achNote = setTimeout(() => { achNote = null; achNoteAt = Date.now(); if (!tabSeen('achievements')) { noteAch(); return; } const l = achWait; achWait = []; if (l.length) achLine(l); }, Math.max(3000, achNoteAt + 40000 - Date.now()));
 }
 function achLine(list) {
   if (list.length > 1) {
     const sum = {};
     for (const a of list) for (const k of Object.keys(a.reward || {})) if (typeof a.reward[k] === 'number') sum[k] = (sum[k] || 0) + a.reward[k];
     const paid = achRewardText(sum);
-    toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}! See More > Achievements.`, '🏅');
+    toast(`${list.length} achievements earned${paid ? `: ${paid}` : ''}!`, '🏅', 'achievements');
     return;
   }
   const a = list[0];
-  if (a.trophy) toast(a.trophy, '🏅');
-  else toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅');
+  if (a.trophy) toast(a.trophy, '🏅', 'rewards');
+  else toast(`Achievement: ${a.name} · ${[achPerkText(a), a.reward ? achRewardText(a.reward) : ''].filter(Boolean).join(', ')}`, '🏅', 'achievements');
 }
 hooks.trophy = (a, n, have) => { hooks.achievement([{ trophy: `${a.name} ${ROMAN[n - 1]}: ${fmt(a.tiers[n - 1])} ${a.what}. Permanent ${TROPHY_BOOSTS[a.boost](+(a.per * (n - have)).toFixed(2))}.` }]); };
-hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆'); };
-hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good.`, '🏆'); };
-hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆'); if (t.id === 'closed') buildWheel(); };
+hooks.challengeRecord = ({ t, min, old }) => { sfx('big'); toast(`New record in ${t.name}: ${fmtTime(min * 60)} (was ${fmtTime(old * 60)})`, '🏆', 'challenges'); };
+hooks.dailyChallenge = (dc) => { sfx('big'); confetti(80); toast(`Daily Challenge won! ${dc.t.name} bonus is now ×${chBonus(dc.t.id).toFixed(2)} for good.`, '🏆', 'challenges'); };
+hooks.challengeDone = (t) => { sfx('big'); confetti(100); toast(`Challenge ${t.name} beaten! Reward: ${t.reward}.`, '🏆', 'challenges'); if (t.id === 'closed') buildWheel(); };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
 // ---------------------------------------------------------------------------
@@ -1148,7 +1215,8 @@ function wireDeckView(p) {
 }
 
 // Cash Out has three views, like Cards: the payout, what chips buy, and the last runs
-let cashView = 'cash';
+let cashView = 'cash', ladderOpen = false;
+let cashDone = 0; // chips of the cash-out you just did, shown on the tab until you leave it
 function renderCashout() {
   const f = chipsOnCashout(), L = totalLevels();
   const views = [['cash', 'Cash out'], ['up', `Upgrades${chipBuys() ? ` <span class="tag new-card">${chipBuys()}</span>` : ''}`], ['log', 'History']];
@@ -1177,30 +1245,43 @@ function payoutHtml(f, L) {
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button>
     ${f > 0 && settings.adOffers !== false && cashAdReady() ? `<button class="btn ad-offer" id="cash-ad">📺 Ad: ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><div class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today</div>` : ''}
+    ${cashDone ? `<div class="cash-done"><b>+${fmt(cashDone)} chips</b> cashed out</div><button class="btn small" data-cashview="up">${chipBuys() ? `${chipBuys()} upgrade${chipBuys() === 1 ? '' : 's'} within reach` : 'See upgrades'}</button>` : ''}
     ${f > 0 && state.challenge ? `<div class="small muted">${state.challenge === 'wager' ? (wagerWon() ? `Wager won: +${Math.round(100 * wagerPay(state.wager.rules))}% chips included` : `Wager not won yet: ${fmtDecks(chScore())}/${WAGER.decks} decks`) : `Ends the challenge ${esc((challengeNow() || {}).name || '')}`}</div>` : ''}</div></div>`;
   if (state.stats.cashouts >= 5) html += autoHtml();
   return html;
 }
 const chipMode = () => (settings.chipMode === 'max' || settings.chipMode === 10 ? settings.chipMode : 1);
+// Levels per tap (one choice for all these shops) and Buy all, on top of a shop
+function buyBar(id, can) {
+  return `<div class="list-note chip-buy"><div class="modes" role="group" aria-label="Levels per tap">${[1, 10, 'max'].map((m) => `<button class="mode ${chipMode() === m ? 'active' : ''}" data-chipmode="${m}" aria-pressed="${chipMode() === m}">${m === 'max' ? 'Max' : '×' + m}</button>`).join('')}</div><button class="btn small primary" id="${id}" ${can ? '' : 'disabled'}>Buy all</button></div>`;
+}
+function wireBuyBar(p, id, buy) {
+  p.querySelectorAll('[data-chipmode]').forEach((b) => { b.onclick = () => { settings.chipMode = b.dataset.chipmode === 'max' ? 'max' : +b.dataset.chipmode; saveSettings(); renderAll(); }; });
+  if ($(id)) $(id).addEventListener('click', () => { const n = buy(); if (n) { sfx('buy'); flash(`${n} upgrade${n === 1 ? '' : 's'} bought, cheapest first`); save(); renderAll(); } else sfx('error'); });
+}
+const canBuyAny = (key, items, cur) => items.some((it) => shopOpen(key, it) && state[cur] >= it.cost(lvl(state[key], it.id)));
 function chipUpgradesHtml() {
-  let html = `<h3>Chip ladder <small class="muted">one-time unlocks, in order</small></h3><div class="ladder">` + LADDER.map((it, i) => {
+  // Only the next step stays in view; the finished and later ones fold away, so the shop below starts sooner
+  const steps = LADDER.length, done = Math.min(state.ladder, steps);
+  let html = `<h3>Chip ladder <small class="muted">one-time unlocks, in order · ${done}/${steps}</small></h3><div class="ladder">` + LADDER.map((it, i) => {
+    if (!ladderOpen && i !== state.ladder) return '';
     const st = i < state.ladder ? 'done' : i === state.ladder ? 'next' : 'locked';
     const btn = i === state.ladder ? `<button class="btn buy" id="rung" ${state.chips < rungCost(i) ? 'disabled' : ''}>${fmt(rungCost(i))} <small>chips</small></button>` : i < state.ladder ? '<span class="check">✓</span>' : `<span class="muted">${fmt(rungCost(i))}</span>`;
     return `<div class="rung ${st}"><div class="rung-n">${i + 1}</div><div class="item-main"><div class="item-name">${esc(it.name)}</div><div class="item-desc">${esc(it.desc)}</div></div>${btn}</div>`;
-  }).join('') + '</div>';
+  }).join('') + `</div><button class="link-btn fold" id="ladder-fold" aria-expanded="${ladderOpen}">${ladderOpen ? 'Show only the next step' : `Show all ${steps} steps`}</button>`;
   if (stakesOpen()) html += `<div class="rung next stakes"><div class="rung-n">${(state.stakes || 0) + 1}</div><div class="item-main"><div class="item-name">High Stakes ${state.stakes ? `<span class="lv">×${state.stakes} so far</span>` : ''}</div>
     <div class="item-desc">Endless rungs: each one gives all income ×${STAKES.income} and chips ×${STAKES.chips}, kept forever. Each costs 5× the last.</div></div>
     <button class="btn buy" id="stake" ${state.chips < stakeCost() ? 'disabled' : ''}>${fmt(stakeCost())} <small>chips</small></button></div>`;
+  html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}${buyBar('chip-all', canBuyAny('chipShop', CHIP_SHOP, 'chips'))}${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips', chipMode())}`;
   html += tuneHtml();
-  html += `<h3>Chip upgrades <small class="muted">you have ${fmt(state.chips)} chips · kept through cash-outs</small></h3>${state.speedLvl > 0 ? `<p class="small muted">Autospin: a spin every ${(spinInterval() / 1000).toFixed(2)}s · luck ${luckLevel()}</p>` : ''}<div class="list-note chip-buy"><div class="modes" role="group" aria-label="Levels per tap">${[1, 10, 'max'].map((m) => `<button class="mode ${chipMode() === m ? 'active' : ''}" data-chipmode="${m}" aria-pressed="${chipMode() === m}">${m === 'max' ? 'Max' : '×' + m}</button>`).join('')}</div><button class="btn small primary" id="chip-all" ${CHIP_SHOP.some((it) => shopOpen('chipShop', it) && state.chips >= it.cost(lvl(state.chipShop, it.id))) ? '' : 'disabled'}>Buy all</button></div>${shopHtml(CHIP_SHOP, 'chipShop', 'chips', 'chips', chipMode())}`;
   return html;
 }
 function wireChipUpgrades(p) {
   if ($('stake')) $('stake').addEventListener('click', () => { if (buyStake()) { sfx('jackpot'); confetti(60); flash(`High Stakes ${state.stakes}: income ×${STAKES.income}, chips ×${STAKES.chips}`); save(); renderAll(); } });
   if ($('rung')) $('rung').addEventListener('click', () => { const it = buyRung(); if (it) { sfx('gild'); flash(`Chip ladder: ${it.name} unlocked`); save(); renderAll(); } });
   wireShop(p, CHIP_SHOP, chipMode());
-  p.querySelectorAll('[data-chipmode]').forEach((b) => b.addEventListener('click', () => { settings.chipMode = b.dataset.chipmode === 'max' ? 'max' : +b.dataset.chipmode; saveSettings(); renderCashout(); }));
-  $('chip-all').addEventListener('click', () => { const n = buyAllShop('chipShop', CHIP_SHOP, 'chips'); if (n) { sfx('buy'); flash(`${n} upgrade${n === 1 ? '' : 's'} bought, cheapest first`); save(); renderAll(); } else sfx('error'); });
+  wireBuyBar(p, 'chip-all', () => buyAllShop('chipShop', CHIP_SHOP, 'chips'));
+  $('ladder-fold').addEventListener('click', () => { ladderOpen = !ladderOpen; renderCashout(); });
   if ($('tune')) $('tune').addEventListener('click', () => { if (buyTune()) { sfx('buy'); save(); renderAll(); } else sfx('error'); });
 }
 // Reel Tuning: chips → odds slowly shift towards the rarer symbols, kept forever
@@ -1285,6 +1366,7 @@ async function doCashout(viaAd) {
   const res = watched ? cashOutWithAd() : cashOut();
   if (!res) return;
   sfx('cash');
+  cashDone = res.chips;
   shown = []; machineKey = '';
   save(); scheduleSpin(); renderAll();
 }
@@ -1369,7 +1451,27 @@ function renderChallenges() {
   }));
 }
 
+// Three views, like Cash Out: melt it down, spend the gold, and the gulls once they have moved in
+let smeltView = 'smelt';
+const goldBuys = () => VAULT_SHOP.filter((it) => shopOpen('vault', it) && state.gold >= it.cost(lvl(state.vault, it.id))).length + (masteryOpen() ? CONFIG.symbols.filter((_, i) => masteryLvl(i) < MASTERY.max && state.gold >= masteryCost(i)).length : 0);
 function renderSmelter() {
+  if (smeltView === 'roost' && !roostOpen()) smeltView = 'smelt';
+  const views = [['smelt', 'Smelt'], ['vault', `Vault${goldBuys() ? ` <span class="tag new-card">${goldBuys()}</span>` : ''}`]].concat(roostOpen() ? [['roost', 'Roost']] : []);
+  let html = '<div class="shop-tabs cards-tabs" role="tablist">' + views.map(([id, label]) => `<button class="sub ${id === smeltView ? 'active' : ''}" role="tab" aria-selected="${id === smeltView}" data-smeltview="${id}">${label}</button>`).join('') + '</div>';
+  html += smeltView === 'vault' ? vaultHtml() : smeltView === 'roost' ? roostHtml() : smeltHtml();
+  const p = $('panel-smelter');
+  p.innerHTML = ink(html);
+  p.querySelectorAll('[data-smeltview]').forEach((b) => b.addEventListener('click', () => { smeltView = b.dataset.smeltview; renderSmelter(); }));
+  if (smeltView === 'smelt') wireSmelt(p);
+  else if (smeltView === 'roost') { wireShop(p, ROOST_SHOP, chipMode()); wireBuyBar(p, 'roost-all', () => buyAllShop('roost', ROOST_SHOP, 'shards')); }
+  else {
+    wireShop(p, VAULT_SHOP, chipMode());
+    wireBuyBar(p, 'vault-all', () => buyAllShop('vault', VAULT_SHOP, 'gold'));
+    wireBuyBar(p, 'mastery-all', buyAllMastery);
+    p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMasteryLot(+b.dataset.master, chipMode())) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
+  }
+}
+function smeltHtml() {
   const can = canSmelt(), full = state.gems.length >= chestSize();
   const gold = smeltGold(), tier = smeltTier();
   let html = `<div class="hero-card fire"><div><h2>🔥 Smelter</h2><p>Once you have earned ${fmt(smeltNeed())} chips since your last smelt, melt everything down:
@@ -1393,24 +1495,29 @@ function renderSmelter() {
     });
     html += '</div>';
   }
-  html += `<h3>Gull Roost <small class="muted">${roostOpen() ? `upgrades with gem shards · you have ${fmt(state.shards)}` : `opens after ${ROOST.open} smelts (${state.stats.smelts}/${ROOST.open})`}</small></h3>`;
-  if (roostOpen()) {
-    const full = state.gulls >= gullCap();
-    html += `<div class="tile roost"><div class="tile-title"><span id="gull-n">${fmt(state.gulls)}</span> gulls <b>income ×${gullMult().toFixed(2)}</b></div>
-      <div class="progress"><i style="width:${(100 * Math.log10(Math.max(1, state.gulls))) / Math.log10(gullCap())}%"></i></div>
-      <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>`;
-    html += shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards');
-  }
+  if (!roostOpen()) html += `<p class="small muted">Gull Roost: opens here after ${ROOST.open} smelts (${state.stats.smelts}/${ROOST.open}).</p>`;
   if (bankOpen()) html += `<p class="small muted">💰 Break the Bank and the Bank Tree have their own tab: Prestige › Bank.</p>`;
-  html += `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold')}`;
+  return html;
+}
+function roostHtml() {
+  const full = state.gulls >= gullCap();
+  return `<h3>Gull Roost <small class="muted">upgrades with gem shards · you have ${fmt(state.shards)}</small></h3><div class="tile roost"><div class="tile-title"><span id="gull-n">${fmt(state.gulls)}</span> gulls <b>income ×${gullMult().toFixed(2)}</b></div>
+      <div class="progress"><i style="width:${(100 * Math.log10(Math.max(1, state.gulls))) / Math.log10(gullCap())}%"></i></div>
+      <div class="small muted">${full ? `The roost is full (${fmt(gullCap())}). Build a bigger one.` : `Doubling every ${fmtTime(Math.LN2 / gullRate())} · room for ${fmt(gullCap())}`} · they breed while you are away too · the flock flies off when you smelt</div></div>
+    ${buyBar('roost-all', canBuyAny('roost', ROOST_SHOP, 'shards'))}${shopHtml(ROOST_SHOP, 'roost', 'shards', 'shards', chipMode())}`;
+}
+function vaultHtml() {
+  let html = `<h3>Vault <small class="muted">permanent, bought with gold · you have ${fmt(state.gold)}</small></h3>${buyBar('vault-all', canBuyAny('vault', VAULT_SHOP, 'gold'))}${shopHtml(VAULT_SHOP, 'vault', 'gold', 'gold', chipMode())}`;
   html += `<h3>Symbol Mastery <small class="muted">${masteryOpen() ? `${masteryTotal()}/${CONFIG.symbols.length * MASTERY.max} ranks · gold, kept forever` : `opens after ${MASTERY.open} smelts (${state.stats.smelts}/${MASTERY.open})`}</small></h3>`;
-  if (masteryOpen()) html += '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
-    const l = masteryLvl(i), maxed = l >= MASTERY.max, cost = masteryCost(i);
-    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name"><span class="mini-sym">${symSvg(i)}</span> ${esc(symName(i))} <span class="lv">Rank ${l}/${MASTERY.max}</span></div><div class="item-desc">${esc(symName(i))} worth ×${(1 + MASTERY.per * masteryRank(i)).toFixed(1)} → ×${(1 + MASTERY.per * (masteryRank(i) + (inHand('grandm') ? 2 : 1))).toFixed(1)}</div></div>
-      <button class="btn buy" data-master="${i}" ${maxed || state.gold < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${fmt(cost)} <small>gold</small>`}</button></div>`;
+  if (masteryOpen()) html += buyBar('mastery-all', CONFIG.symbols.some((_, i) => masteryLvl(i) < MASTERY.max && state.gold >= masteryCost(i))) + '<div class="shop">' + CONFIG.symbols.map((sym, i) => {
+    const l = masteryLvl(i), maxed = l >= MASTERY.max, { k, cost } = maxed ? { k: 0, cost: 0 } : masteryLot(i, chipMode());
+    return `<div class="item ${maxed ? 'maxed' : ''}"><div class="item-main"><div class="item-name"><span class="mini-sym">${symSvg(i)}</span> ${esc(symName(i))} <span class="lv">Rank ${l}/${MASTERY.max}</span></div><div class="item-desc">${esc(symName(i))} worth ×${(1 + MASTERY.per * masteryRank(i)).toFixed(1)} → ×${(1 + MASTERY.per * (masteryRank(i) + Math.max(1, k) * (inHand('grandm') ? 2 : 1))).toFixed(1)}</div></div>
+      <button class="btn buy" data-master="${i}" ${maxed || state.gold < cost ? 'disabled' : ''}>${maxed ? 'MAX' : `${k > 1 ? `<span class="lvl-k">+${k}</span> ` : ''}${fmt(cost)} <small>gold</small>`}</button></div>`;
   }).join('') + '</div>';
-  const p = $('panel-smelter');
-  p.innerHTML = ink(html);
+  return html;
+}
+function wireSmelt(p) {
+  const gold = smeltGold(), tier = smeltTier();
   $('smelt').addEventListener('click', async () => {
     if (!canSmelt()) return;
     if (!(await modal({ title: 'Smelt everything?', body: `<p>Chips, the chip shop, framed cards, challenge best scores and your run reset. The chip ladder, High Stakes and challenge rewards stay.</p><p>You get <b>${fmt(gold)} gold</b> and a <b>${FORGE.tiers[tier].name.toLowerCase()} gem</b>. Your album, vault, gems, mastery, trophies and wheel stay.</p>`, ok: 'Smelt', cancel: 'Not yet' }))) return;
@@ -1419,17 +1526,14 @@ function renderSmelter() {
     sfx('jackpot'); confetti(200); shown = []; machineKey = '';
     bigWin('SMELTED', `+${fmt(res.gold)} gold · ${gemName(res.gem)}`, 0);
     const ms = FOUNDRY.find((m) => m.n === state.stats.smelts);
-    if (ms) toast(`Foundry milestone: ${ms.name}. ${ms.desc}.`, '🔥');
+    if (ms) toast(`Foundry milestone: ${ms.name}. ${ms.desc}.`, '🔥', 'smelter');
     save(); scheduleSpin(); renderAll();
   });
-  wireShop(p, VAULT_SHOP);
-  if (roostOpen()) wireShop(p, ROOST_SHOP);
   p.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', async () => {
     const o = pathOpts().find((x) => x.id === b.dataset.path);
     if (!o || !(await modal({ title: `Take ${o.name}?`, body: `<p>${esc(o.desc)}. This pick holds until your next smelt.</p>`, ok: 'Take it', cancel: 'Not yet' }))) return;
     if (pickPath(o.id)) { sfx('gild'); save(); renderAll(); }
   }));
-  p.querySelectorAll('[data-master]').forEach((b) => b.addEventListener('click', () => { if (buyMastery(+b.dataset.master)) { sfx('gild'); save(); renderAll(); } else sfx('error'); }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,7 +1625,7 @@ function buildSky() {
       const hit = document.elementFromPoint(e.clientX, e.clientY), g = hit && hit.closest('[data-node]');
       if (g && g.dataset.node === 'extra') { turnChart(); return; }
       if (g && g.dataset.node === 'n-lantern' && !nightHas('n-lantern')) feat('moth');
-      if (g) { sky.sel = g.dataset.node; sfx('tick'); renderSkyState(); }
+      if (g) { sky.sel = g.dataset.node; sfx('tick'); renderSkyState(); showStarCard(); }
     }
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
@@ -1609,9 +1713,21 @@ function nightListHtml() {
       <p>${found ? esc(C.note) : `“${esc(C.riddle)}”`}</p>${found ? `<small class="muted">Finished: ${esc(treeFxText(C.last))}, and the casino card ${done ? esc(specById(C.card).name) : '?'}</small>` : ''}</div>`;
   }).join('')}</div>`;
 }
+// Phones: the chart ends just above the tab bar, so the card of the star you tap (at its lower edge) is always in view
+function fitSky() {
+  const el = $('sky');
+  if (window.innerWidth > 640) { if (el.style.height) el.style.height = ''; return; }
+  const h = Math.max(300, Math.floor(pageBottom() - (el.getBoundingClientRect().top + window.scrollY) - 14)) + 'px';
+  if (el.style.height !== h) el.style.height = h;
+}
+// Scrolled up or a very small screen: bring the card into view after a tap on a star
+function showStarCard() {
+  const over = $('sky-info').getBoundingClientRect().bottom + 10 - pageBottom();
+  if (over > 0) window.scrollBy(0, over);
+}
 function renderBank() {
   const p = $('panel-bank');
-  if (!p.querySelector('#sky')) { p.innerHTML = '<div class="sky-head" id="sky-head"></div><div class="sky" id="sky"></div><div id="night-list"></div><div id="bank-top"></div>'; sky.built = false; }
+  if (!p.querySelector('#sky')) { p.innerHTML = '<div class="sky-head" id="sky-head"></div><div class="sky" id="sky"></div><div class="sky-legend" id="sky-legend"></div><div id="night-list"></div><div id="bank-top"></div>'; sky.built = false; }
   const can = canBreak(), need = bankNeed(), digits = Math.log10(Math.max(1, state.earned || 0));
   const grow = Math.round(Math.log10(BANK.growth));
   let html = '';
@@ -1647,10 +1763,13 @@ function renderBank() {
   }
   if (sky.side === 'back' && !state.night) sky.side = 'front';
   const back = isBack();
-  const head = back ? `<h3>The back of the chart <small class="muted">${nightStars()}/${NIGHT.size} lights · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever, on every pier</small></h3>` : `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3><div class="sky-legend">${TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('')}</div>`;
+  const head = back ? `<h3>The back of the chart <small class="muted">${nightStars()}/${NIGHT.size} lights · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever, on every pier</small></h3>` : `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3>`;
+  const legend = back ? '' : TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('');
+  if ($('sky-legend').dataset.h !== legend) { $('sky-legend').dataset.h = legend; $('sky-legend').innerHTML = legend; }
   if ($('sky-head').dataset.h !== head) { $('sky-head').dataset.h = head; $('sky-head').innerHTML = head; }
   const list = back ? nightListHtml() : '', nl = $('night-list');
   if (nl.dataset.h !== list) { nl.dataset.h = list; nl.innerHTML = list; }
+  fitSky();
   if (!sky.built || sky.key !== skyKey()) buildSky();
   skyView();
   renderSkyState();
@@ -1666,7 +1785,7 @@ function pierHtml() {
 // Another save took over (import, reset, next pier): forget everything the screen remembers of the old one
 function freshScreen() {
   shown = []; machineKey = ''; spinLog = []; shownMoney = state.money;
-  gemSel = []; wagerPick = null; wheelLast = ''; deckShown = null; deckSeen = false; achWait = [];
+  gemSel = []; wagerPick = null; wheelLast = ''; deckShown = null; deckSeen = false; achWait = []; toastHeld = {}; cashDone = 0; pickBack0 = null;
   sky.built = false; sky.side = 'front'; sky.sel = null; sky.scale = 0;
   for (const k of Object.keys(lastMs)) delete lastMs[k];
   for (const k of Object.keys(lastSub)) delete lastSub[k];
@@ -1719,9 +1838,16 @@ function showWon() {
 
 function gemTile(g, extra = '') {
   const t = FORGE.tiers[g.tier];
-  return `<div class="gem ${gemSel.includes(g.id) ? 'sel' : ''} ${extra}" data-gem="${g.id}" style="--tier:${t.color}">
+  return `<div class="gem ${gemSel.includes(g.id) ? 'sel' : ''} ${extra}" data-gem="${g.id}" ${extra === 'in' ? '' : `role="button" tabindex="0" aria-pressed="${gemSel.includes(g.id)}"`} style="--tier:${t.color}">
     <div class="gem-top">${gemSvg(g.type)}<div><b style="color:${t.color}">${t.name}</b><div class="small">${GEM_TYPES[g.type].name}</div></div></div>
     <div class="small">${esc(GEM_TYPES[g.type].desc(t.lvl))}</div><div class="small muted">✦ ${TRAITS[g.trait].name}: ${esc(TRAITS[g.trait].desc(traitValue(g)))}</div></div>`;
+}
+// Everything you can do with the gem you tapped last, right under it
+function gemActs(g) {
+  const sel = gemSel.map(findGem).filter(Boolean), one = sel.length === 1;
+  const lines = state.rows.map((_, r) => { const s = state.sockets[r]; return `<button class="btn small gem-put" data-put="${r}" aria-label="Put in payline ${r + 1}${s ? `, now ${esc(gemName(s))}` : ', empty'}">${r + 1}${s ? gemSvg(s.type, 'sm') : ''}</button>`; }).join('');
+  return `<div class="gem-acts">${one ? `<div class="small"><b>Put in payline</b></div><div class="row-btns">${lines}</div>` : ''}
+    <div class="row-btns"><button class="btn small" id="merge" ${canMerge(gemSel) ? '' : 'disabled'}>Merge (${sel.length}/${FORGE.mergeCount})</button>${one ? `<button class="btn small" id="gem-break">Break (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier)} 💠)</button>` : ''}</div></div>`;
 }
 function renderGems() {
   const full = state.gems.length >= chestSize();
@@ -1729,33 +1855,35 @@ function renderGems() {
     Merge ${FORGE.mergeCount} gems of the same type and tier into one of the next tier (${FORGE.tiers.map((t) => t.name).join(' → ')}); the best trait carries over.</p>
     <div class="row-btns">${Object.entries(GEM_TYPES).map(([k, t]) => `<button class="btn" data-cut="${k}" ${state.shards < FORGE.cutCost || full ? 'disabled' : ''}>${gemSvg(k, 'sm')} Cut ${t.name} · ${FORGE.cutCost} 💠</button>`).join('')}
     <button class="btn" id="automerge">🔥 Merge all</button></div></div></div>`;
-  html += '<h3>Sockets</h3><div class="sockets">';
+  gemSel = gemSel.filter(findGem);
+  html += `<div class="gem-bar"><h3>Sockets</h3><button class="btn small primary" id="gem-best" ${state.gems.length ? '' : 'disabled'}>Socket best for income</button></div><div class="sockets">`;
   for (let r = 0; r < rowCap(); r++) {
     const g = state.sockets[r];
     html += `<div class="sock-slot"><div class="small muted">Payline ${r + 1}${state.rows[r] ? '' : ' (locked)'}</div>${g ? gemTile(g, 'in') : '<div class="gem empty">empty</div>'}
-      <div class="row-btns"><button class="btn small" data-put="${r}" ${gemSel.length === 1 ? '' : 'disabled'}>Socket selected</button>${g ? `<button class="btn small" data-out="${r}" ${full ? 'disabled' : ''}>Remove</button>` : ''}</div></div>`;
+      ${g ? `<div class="row-btns"><button class="btn small" data-out="${r}" ${full ? 'disabled' : ''}>Remove</button></div>` : ''}</div>`;
   }
-  const sel = gemSel.map(findGem).filter(Boolean);
   html += `</div><h3>Gem chest <small class="muted">${state.gems.length}/${chestSize()}</small></h3>
-    <div class="row-btns"><button class="btn" id="merge" ${canMerge(gemSel) ? '' : 'disabled'}>Merge selected (${sel.length}/${FORGE.mergeCount})</button>
-    <button class="btn" id="gem-break" ${sel.length === 1 ? '' : 'disabled'}>Break selected${sel.length === 1 ? ` (+${FORGE.breakRefund * Math.pow(FORGE.mergeCount, sel[0].tier)} 💠)` : ''}</button></div>
-    <p class="small muted">Click gems to select them: one to socket or break, three matching to merge.</p><div class="gem-grid">`;
+    <p class="small muted">Tap a gem to socket, merge or break it. Tap three matching ones to merge them.</p><div class="gem-grid">`;
   const sorted = [...state.gems].sort((a, b) => b.tier - a.tier || a.type.localeCompare(b.type) || traitValue(b) - traitValue(a));
-  html += sorted.map((g) => gemTile(g)).join('') || '<p class="muted">Your chest is empty.</p>';
+  html += sorted.map((g) => (g.id === gemSel[gemSel.length - 1] ? `<div class="gem-open">${gemTile(g)}${gemActs(g)}</div>` : gemTile(g))).join('') || '<p class="muted">Your chest is empty.</p>';
   const p = $('panel-gems');
   p.innerHTML = ink(html + '</div>');
   const done = () => { save(); renderGems(); };
   p.querySelectorAll('[data-cut]').forEach((b) => b.addEventListener('click', () => { const g = cutGem(b.dataset.cut); if (g) { sfx('gild'); flash(`Cut: ${gemName(g)}`); done(); } }));
   p.querySelectorAll('[data-put]').forEach((b) => b.addEventListener('click', () => { if (socketGem(+b.dataset.put, gemSel[0])) { gemSel = []; sfx('buy'); done(); } }));
   p.querySelectorAll('[data-out]').forEach((b) => b.addEventListener('click', () => { if (unsocket(+b.dataset.out)) done(); }));
-  p.querySelectorAll('.gem-grid .gem[data-gem]').forEach((el) => el.addEventListener('click', () => {
-    const id = +el.dataset.gem;
+  p.querySelectorAll('.gem-grid .gem[data-gem]').forEach((el) => { el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.click(); }); el.addEventListener('click', () => {
+    const id = +el.dataset.gem, top = el.getBoundingClientRect().top;
     if (gemSel.includes(id)) gemSel = gemSel.filter((x) => x !== id); else { gemSel.push(id); if (gemSel.length > FORGE.mergeCount) gemSel.shift(); }
     renderGems();
-  }));
+    // The buttons under the previous gem folded away: keep the tapped one under the finger
+    const now = p.querySelector(`.gem-grid [data-gem="${id}"]`);
+    if (now) window.scrollBy(0, now.getBoundingClientRect().top - top);
+  }); });
+  $('gem-best').addEventListener('click', () => { const n = socketBest(); gemSel = []; flash(n ? `${n} gem${n === 1 ? '' : 's'} moved into place` : 'Your best gems are already in'); if (n) sfx('gild'); done(); });
   $('automerge').addEventListener('click', () => { const n = autoMerge(); gemSel = []; flash(n ? `Merged ${n} time${n > 1 ? 's' : ''}` : 'No three matching gems to merge'); if (n) sfx('gild'); done(); });
-  $('merge').addEventListener('click', () => { const g = mergeGems(gemSel); if (g) { gemSel = [g.id]; sfx('gild'); flash(`Merged: ${gemName(g)}`); done(); } });
-  $('gem-break').addEventListener('click', async () => {
+  if ($('merge')) $('merge').addEventListener('click', () => { const g = mergeGems(gemSel); if (g) { gemSel = [g.id]; sfx('gild'); flash(`Merged: ${gemName(g)}`); done(); } });
+  if ($('gem-break')) $('gem-break').addEventListener('click', async () => {
     const g = findGem(gemSel[0]); if (!g) return;
     if (g.tier > 0 && !(await modal({ title: `Break ${gemName(g)}?`, body: `<p>You get ${FORGE.breakRefund * Math.pow(FORGE.mergeCount, g.tier)} gem shards back.</p>`, ok: 'Break', cancel: 'Keep' }))) return;
     breakGem(g.id); gemSel = []; done();
@@ -1795,13 +1923,14 @@ function renderWheel() {
     <h3>Prizes</h3><div class="prizes">${PRIZES.map((z) => `<div class="kv"><span><i class="dot" style="background:${z.color}"></i>${z.icon} ${z.name} <small class="muted">${p[z.id]} pockets</small></span><b>${esc(z.desc(prizeStrength(z.id)))}</b></div>`).join('')}
     <div class="kv"><span><i class="dot" style="background:#2e7d4f"></i>💠 Zero</span><b>1 gem shard</b></div></div>
     <p class="small muted">Wheel spins arrive over time (one every ${fmtTime(wheelSecs())}) and every card draw and jackpot adds one. Every spin pays. Save up as many as you like, but unspent spins are gone at your next cash-out.</p>
-    <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens')}</div></div>`;
+    <h3>Token shop <small class="muted">you have ${fmt(state.tokens)} tokens</small></h3>${buyBar('token-all', canBuyAny('tokenShop', TOKEN_SHOP, 'tokens'))}${shopHtml(TOKEN_SHOP, 'tokenShop', 'tokens', 'tokens', chipMode())}</div></div>`;
   const panel = $('panel-wheel');
   panel.innerHTML = ink(html);
   buildWheel();
   $('spin-wheel').addEventListener('click', doWheel);
   if ($('auto-wheel')) $('auto-wheel').addEventListener('click', () => { state.autoWheel = !state.autoWheel; save(); renderWheel(); });
-  wireShop(panel, TOKEN_SHOP);
+  wireShop(panel, TOKEN_SHOP, chipMode());
+  wireBuyBar(panel, 'token-all', () => buyAllShop('tokenShop', TOKEN_SHOP, 'tokens'));
   updateWheelStatus();
 }
 function updateWheelStatus() {
@@ -1950,15 +2079,15 @@ let gazetteAt = 0, gazetteLast = -1, gazetteTaps = [];
 function gazetteTick(force) {
   const el = $('gazette');
   if (!el || typeof GAZETTE === 'undefined') return;
-  const show = settings.gazette !== false && tab === 'machine' && state.stats.spins >= 20;
-  el.classList.toggle('hidden', !show);
+  const show = settings.gazette !== false && tab === 'machine' && !stripNews;
+  el.classList.toggle('hidden', settings.gazette === false || tab !== 'machine');
   if (!show || (!force && Date.now() - gazetteAt < 12000)) return;
   const lines = gazetteLines();
   let i = rand(lines.length);
   if (lines.length > 1 && lines[i] === GAZETTE[gazetteLast]) i = (i + 1) % lines.length;
-  gazetteLast = GAZETTE.indexOf(lines[i]); gazetteAt = Date.now();
-  el.innerHTML = `<b>Pier Gazette</b> ${esc(lines[i].t)}`;
-  el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh');
+  gazetteLast = GAZETTE.indexOf(lines[i]);
+  const need = stripShow(`<b>Pier Gazette</b> ${esc(state.stats.spins < 20 ? 'Lights on at the old arcade. Somebody found the key.' : lines[i].t)}`);
+  gazetteAt = Date.now() + Math.max(0, need - 12000);
 }
 async function storyTick() {
   if (storyBusy || $('modal').classList.contains('show') || state.offer || document.hidden) return;
@@ -1967,7 +2096,7 @@ async function storyTick() {
   storyBusy = true;
   markStory(ch.id); save();
   sfx('card');
-  if (settings.storyPopups === false) { toast(`New letter: ${ch.title} (More > Story)`, '✉️'); storyBusy = false; updateTabs(); return; }
+  if (settings.storyPopups === false) { storyBusy = false; updateTabs(); toast(`New letter: ${ch.title}`, '✉️', 'story'); return; }
   await modal({ title: '', body: letterHtml(ch, state.story.indexOf(ch.id) + 1), ok: ch.id === 'key' ? 'Pull the lever' : 'Keep playing' });
   storyBusy = false;
   updateTabs();
@@ -2030,8 +2159,8 @@ function renderCollection() {
 }
 hooks.collect = (list) => {
   sfx('gild');
-  if (list.length > 2) toast(`${list.length} new things for your Collection. See More > Collection.`, '🖼️');
-  else for (const x of list) toast(`New ${x.kind}: ${x.name}. See More > Collection.`, '🖼️');
+  if (list.length > 2) toast(`${list.length} new things for your Collection`, '🖼️', 'collection');
+  else for (const x of list) toast(`New ${x.kind}: ${x.name}`, '🖼️', 'collection');
   state.tabsNew = state.tabsNew || {};
   if (tabSeen('collection')) state.tabsNew.collection = true;
   renderStickers();
@@ -2263,6 +2392,8 @@ async function welcomeBack(off) {
     if (modalNow && modalNow.tag === 'welcome') modalNow.done('again');
     return;
   }
+  // Just gone for a moment: a line of news is enough
+  if (off.away < CONFIG.offlineAd.minSecs) { toast(`+${fmt(off.earned)} while you were away`, '💰'); return; }
   let offer = settings.adOffers !== false && offlineAdReady();
   if (offer) Ads.hint('offline');
   const done = () => { state.offlinePending = 0; sfx('cash'); flyCoins($('cabinet'), $('money'), 12); };
@@ -2297,6 +2428,7 @@ function init() {
   document.body.insertAdjacentHTML('afterbegin', SPRITE + REEL_ART + CARD_ART);
   renderTabs();
   $('lever').addEventListener('click', pullLever);
+  $('meter-pick').addEventListener('click', goPick);
   $('badges').addEventListener('click', (e) => { if (e.target.closest('[data-boost]')) watchBoostAd(); });
   document.querySelector('.brand .logo').addEventListener('click', () => { state.feats.logo = (state.feats.logo || 0) + 1; });
   $('buy-all').addEventListener('click', () => {
@@ -2308,7 +2440,7 @@ function init() {
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { buyMode = b.dataset.mode === 'max' || b.dataset.mode === 'next' ? b.dataset.mode : +b.dataset.mode; settings.buyMode = buyMode; saveSettings(); updateUI(); }));
   applyTextSize(); applyTheme(); keepAwake();
   $('breakdown-toggle').addEventListener('click', () => $('breakdown-box').classList.toggle('open'));
-  $('gazette').addEventListener('click', () => { state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
+  $('gazette').addEventListener('click', () => { if (stripNews) { openNews(stripNews); return; } state.feats.gazette = (state.feats.gazette || 0) + 1; const t = Date.now(); gazetteTaps = gazetteTaps.filter((x) => t - x < 10000).concat(t); if (gazetteTaps.length >= 10) state.feats.gzburst = 1; sfx('buy'); gazetteTick(true); });
   $('auto-btn').addEventListener('click', () => { state.autoOff = !state.autoOff; sfx('buy'); save(); scheduleSpin(); updateUI(); });
   $('lock-btn').addEventListener('click', lockUp);
   $('mech-btn').addEventListener('click', () => { state.mechanicOff = !state.mechanicOff; sfx('buy'); save(); updateUI(); });

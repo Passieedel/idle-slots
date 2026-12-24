@@ -815,4 +815,24 @@ t('a damaged save keeps everything that is still good', () => {
   assert.equal(g('localStorage.getItem(CONFIG.saveKey + "-unreadable")'), '{half a sa', 'kept aside');
   g('localStorage.removeItem(CONFIG.saveKey)');
 });
+t('mastery: ranks in one tap, and Buy all takes the cheapest first', () => {
+  const keep = g('JSON.stringify(state)');
+  g('state.mastery = {}; state.stats.smelts = Math.max(state.stats.smelts, MASTERY.open)');
+  const c0 = g('masteryCost(0)');
+  g(`state.gold = ${c0}`);
+  assert.equal(g('buyMasteryLot(0, 10)'), 0, 'ten ranks cost more than one'); assert.equal(g('state.gold'), c0);
+  assert.equal(g('buyMasteryLot(0, "max")'), 1); assert.equal(g('state.gold'), 0);
+  g('state.gold = 1e12'); assert.equal(g('buyMasteryLot(0, 10)'), g('Math.min(10, MASTERY.max - 1)'));
+  g('state.gold = 1e30; buyAllMastery()'); assert.equal(g('masteryTotal()'), g('CONFIG.symbols.length * MASTERY.max'));
+  g(`state = JSON.parse(${JSON.stringify(keep)})`);
+});
+t('socket best: never earns less, loses no gem', () => {
+  const keep = g('JSON.stringify(state)');
+  g('state.challenge = null; state.rows = [{ reels: [50, 40, 30], gold: [0, 0, 0] }, { reels: [20, 10], gold: [0, 0] }]; state.sockets = [newGem("emerald", 0), null]; state.gems = []; for (let i = 0; i < 9; i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], i % 4))');
+  const ids = 'state.gems.concat(state.sockets).filter(Boolean).map((x) => x.id).sort((a, b) => a - b).join()';
+  const all = g(ids), was = g('expectedIncome({})');
+  assert.ok(g('socketBest()') > 0); assert.equal(g(ids), all); assert.ok(g('expectedIncome({})') > was); assert.ok(g('state.sockets[0] && state.sockets[1]'));
+  assert.equal(g('socketBest()'), 0, 'a second time changes nothing');
+  g(`state = JSON.parse(${JSON.stringify(keep)})`);
+});
 console.log(n, 'checks passed');
