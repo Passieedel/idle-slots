@@ -49,9 +49,9 @@ const lastSub = {};
 // Flash messages, toasts, modals
 // ---------------------------------------------------------------------------
 let flashTimer = null;
-function flash(msg) {
+function flash(msg, icon = '') {
   const el = $('flash');
-  el.innerHTML = ink(esc(msg));
+  el.innerHTML = icon + ink(esc(msg));
   el.classList.add('show');
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => el.classList.remove('show'), 2600);
@@ -770,11 +770,14 @@ function renderShop() {
 // ---------------------------------------------------------------------------
 // Card offer
 // ---------------------------------------------------------------------------
-// Casino cards carry a printed monogram stamp instead of a picture
-const specMono = (sp) => `<span class="pc-mono" aria-hidden="true">${sp.name.split(/\s+/).length > 1 ? sp.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('') : sp.name.slice(0, 2)}</span>`;
+// Casino cards carry their own print (js/cardart.js). The colour behind it says what the card does:
+// green works when drawn, yellow works while you hold it, red is a mixed card (a good and a bad side).
+const specKind = (sp) => (sp.risky ? 'mixed' : /^On draw/.test(sp.desc) ? 'draw' : 'hold');
+const specCard = (sp, cls = '', attrs = '', name = false) => `<div class="pcard spec k-${specKind(sp)} ${cls}" ${attrs}><div class="pc-art">${cardArtSvg(sp.id)}</div>${name ? `<div class="pc-name">${esc(sp.name)}</div>` : ''}</div>`;
+const specThumb = (sp) => `<span class="spec-thumb k-${specKind(sp)}">${cardArtSvg(sp.id)}</span>`;
 function cardHtml(c, extra = '', attrs = '') {
-  if (isJinx(c)) return `<div class="pcard jinx ${extra}" ${attrs}><div class="pc-mid">☠️</div><div class="pc-name">Jinx</div></div>`;
-  if (isSpec(c)) { const sp = specOf(c); return `<div class="pcard spec ${isFoil(c) ? 'foil' : ''} ${extra}" ${attrs}><div class="pc-mid">${specMono(sp)}</div><div class="pc-name">${esc(sp.name)}</div></div>`; }
+  if (isJinx(c)) return `<div class="pcard jinx ${extra}" ${attrs}><div class="pc-art">${cardArtSvg('jinx')}</div><div class="pc-name">Jinx</div></div>`;
+  if (isSpec(c)) return specCard(specOf(c), `${isFoil(c) ? 'foil' : ''} ${extra}`, attrs, true);
   const s = SUITS[cardSuit(c)];
   return `<div class="pcard ${s.red ? 'red' : ''} st${cardSuit(c)} ${extra}" ${attrs} role="img" aria-label="${RANKS[c % 13]} of ${s.name}"><div class="pc-corner">${RANKS[c % 13]}<br>${s.icon}</div><div class="pc-mid">${s.icon}</div><div class="pc-corner br">${RANKS[c % 13]}<br>${s.icon}</div></div>`;
 }
@@ -842,7 +845,7 @@ hooks.autospin = () => { sfx('gild'); flash('🎰 Autospin is on: the machine no
 hooks.milestone = (r, c) => { const w = document.querySelector(`.reel[data-r="${r}"][data-c="${c}"]`); if (w && tab === 'machine') { const wrap = w.closest('.reel-wrap'); lastMs[r + ',' + c] = milestonesAt(state.rows[r].reels[c]); milestonePop(wrap); } };
 hooks.card = (e) => {
   if (e.jinx) flash('☠️ Jinx card: income ×0.8 until the deck comes around. You can burn it in Cards.');
-  else if (e.special) { sfx(e.variant ? 'big' : 'card'); flash(`${e.variant === 'foil' ? 'Foil! ' : e.variant === 'misprint' ? 'Misprint! A collector\'s card: ' : ''}${e.label}: ${e.text}`); if (e.variant) { state.tabsNew = state.tabsNew || {}; if (tabSeen('collection')) state.tabsNew.collection = true; } }
+  else if (e.special) { sfx(e.variant ? 'big' : 'card'); flash(`${e.variant === 'foil' ? 'Foil! ' : e.variant === 'misprint' ? 'Misprint! A collector\'s card: ' : ''}${specById(e.id).name}: ${e.text}`, specThumb(specById(e.id))); if (e.variant) { state.tabsNew = state.tabsNew || {}; if (tabSeen('collection')) state.tabsNew.collection = true; } }
   else noteCard(e.label, e.isNew, e.hand);
   if (tab === 'cards') renderCards();
 };
@@ -852,7 +855,7 @@ hooks.round = (e) => {
 hooks.offer = () => renderOffer();
 hooks.won = () => setTimeout(showWon, 600);
 hooks.symbolUnlock = (list) => { sfx('gild'); for (const i of list) toast(`New symbol: ${symName(i)} now lands on your reels`, symSvg(i)); };
-hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards > Deck if it fits your plan.`, specMono(sp)); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
+hooks.cardUnlock = (list) => { sfx('gild'); for (const sp of list) toast(`New casino card: ${sp.name}. ${sp.risky ? 'A mixed card: add' : 'Add'} it to your deck in Cards > Deck if it fits your plan.`, specThumb(sp)); state.tabsNew = state.tabsNew || {}; state.tabsNew.cards = true; };
 hooks.achievement = (list) => {
   sfx('gild');
   if (list.length > 3) {
@@ -940,7 +943,7 @@ function handViewHtml() {
 }
 function wireHandView(p) {
   if ($('burn')) $('burn').addEventListener('click', () => { if (burnJinx()) { sfx('buy'); flash('☠️ Jinx burned: it stays out until the deck comes around'); save(); renderCards(); } });
-  p.querySelectorAll('[data-look]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.look; flash(`${isJinx(c) ? 'Jinx' : isSpec(c) ? specOf(c).name : cardLabel(c)}: ${cardEffect(c)}`); }));
+  p.querySelectorAll('[data-look]').forEach((el) => el.addEventListener('click', () => { const c = +el.dataset.look; flash(`${isJinx(c) ? 'Jinx' : isSpec(c) ? specOf(c).name : cardLabel(c)}: ${cardEffect(c)}`, isSpec(c) ? specThumb(specOf(c)) : ''); }));
   $('hands-fold').addEventListener('toggle', (e) => { handsOpen = e.target.open; });
 }
 
@@ -994,7 +997,7 @@ function deckRowHtml(sp, nd) {
   const tags = (open && !n && state.cardsNew.indexOf(sp.id) >= 0 ? ' <span class="tag new-card">new</span>' : '') + (sp.risky ? ' <span class="tag hard">mixed</span>' : '');
   const act = !open ? '' : n ? `<div class="step"><button class="btn small" data-rem="${sp.id}" aria-label="One ${esc(sp.name)} less">−</button><b aria-label="${n} in deck">${n}</b><button class="btn small" data-add="${sp.id}" ${n >= copyCap() ? 'disabled' : ''} aria-label="One ${esc(sp.name)} more">+</button></div>`
     : `<div class="step"><button class="btn small step-add" data-add="${sp.id}" aria-label="Add ${esc(sp.name)}">Add</button></div>`;
-  return `<div class="deck-row ${open ? '' : 'locked'}"><div class="pcard spec xs">${specMono(sp)}</div>
+  return `<div class="deck-row ${open ? '' : 'locked'}">${specCard(sp, `xs ${state.coll.foils[sp.id] ? 'foil' : ''}`)}
     <div class="deck-row-t"><b>${esc(sp.name)}</b>${tags}<div class="small">${esc(sp.desc)}${helps}</div>${open ? '' : `<div class="small muted">🔒 ${specUnlockText(sp)}</div>`}</div>${act}</div>`;
 }
 function wireDeckView(p) {
@@ -1699,7 +1702,7 @@ function renderCollection() {
   const open = SPECIALS.filter(specUnlocked);
   html += `<h3>Rare prints <small class="muted">${Math.round(VARIANTS.foil * 100)}% of casino card draws come out foil, ${(VARIANTS.misprint * 100).toFixed(1)}% misprinted</small></h3><div class="print-grid">` + open.map((sp) => {
     const f = co.foils[sp.id] || 0, m = co.misprints[sp.id] || 0;
-    return `<div class="print ${f ? 'has-foil' : ''} ${m ? 'has-mis' : ''}"><div class="pcard spec xs ${f ? 'foil' : ''}">${specMono(sp)}</div><span class="small">${esc(sp.name)}</span>
+    return `<div class="print ${f ? 'has-foil' : ''} ${m ? 'has-mis' : ''}">${specCard(sp, `xs ${f ? 'foil' : ''}`)}<span class="small">${esc(sp.name)}</span>
       <small class="muted">${f ? `foil ×${f}` : 'no foil'}${m ? ` · misprint ×${m}` : ''}</small></div>`;
   }).join('') + (open.length ? '' : '<p class="small muted">Unlock casino cards first.</p>') + '</div>';
   const p = $('panel-collection');
@@ -1954,7 +1957,7 @@ function panelIdle() {
   return !$('modal').classList.contains('show');
 }
 function init() {
-  document.body.insertAdjacentHTML('afterbegin', SPRITE + REEL_ART);
+  document.body.insertAdjacentHTML('afterbegin', SPRITE + REEL_ART + CARD_ART);
   renderTabs();
   $('lever').addEventListener('click', pullLever);
   $('badges').addEventListener('click', (e) => { if (e.target.closest('[data-boost]')) watchBoostAd(); });

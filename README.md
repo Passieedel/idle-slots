@@ -25,7 +25,7 @@ Plain HTML, CSS and JavaScript. No build step: open `index.html` in a browser. S
 
 The **Next goal** card on the Machine tab always shows what to aim for, with a short progress line (for example the best reel's level and the next ×2). On other tabs it only shows up when there is something to do right now, like a cash-out or a card to pick. The first cash-out is offered after 5 minutes and 200 levels, so new players learn the prestige loop early; a gild is not required. Tabs appear as you unlock them.
 
-**Look.** Everything is drawn in one ink-line style: currencies, tabs, toasts and the wheel use small SVG icons (`ink()` in `js/fx.js` swaps any emoji in text for them), and casino cards carry a printed monogram stamp.
+**Look.** Everything is drawn in one ink-line style: currencies, tabs, toasts and the wheel use small SVG icons (`ink()` in `js/fx.js` swaps any emoji in text for them), and every casino card has its own print (`js/cardart.js`) in the same off-register style. Behind it, green means the card works when drawn, yellow while held, red is a mixed card.
 
 Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 
@@ -36,6 +36,7 @@ Keys: Space = lever, B = buy all, G = gild all, 1–6 = tabs.
 | `js/config.js` | All game data and balance numbers |
 | `js/core.js` | Game rules and state (no DOM) |
 | `js/fx.js` | SVG symbols, synthesized sound, coins and confetti |
+| `js/cardart.js` | The print on every casino card (add one per new card in `SPECIALS`) |
 | `js/ui.js` | Rendering, spin animation and input |
 | `js/ads.js` | Rewarded ads: AdMob in the apps, placeholder in the browser |
 | `js/native.js` | App glue: loads the game scripts, save backup, back button |

@@ -525,7 +525,7 @@ function takeCard(c) {
     let text = onSpecialDraw(id);
     if (variant === 'foil' && ON_DRAW.has(id)) text += ', and again (foil): ' + onSpecialDraw(id);
     if (ON_DRAW.has(id)) state.lastSpec = id;
-    hook('card', { special: true, label: cardLabel(c), text, variant });
+    hook('card', { special: true, id, label: cardLabel(c), text, variant });
   }
   else {
     const isNew = !state.album.includes(c);
