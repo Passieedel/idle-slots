@@ -371,6 +371,27 @@ t('ads: a note at a break, crowns with every ad, saving for a look, Lock up', ()
   g('state.lastSeen = Date.now() - 1e9'); const o = g('applyOffline().earned'); assert.ok(v > 0 && Math.abs(v - o) < 1e-6 * v, 'the preview is what you get');
   g('state = newState()');
 });
+t('Harlan\'s Wager, saved decks and card families', () => {
+  g('state = newState(); buildPocketMap(); state.stats.smelts = 2; state.stats.cashouts = 30; state.stats.gilds = 10; state.stats.wheelSpins = 200; state.speedLvl = 1');
+  assert.ok(!g('wagerOpen()')); g('["bare", "closed", "tight"].forEach((id) => { state.challenges[id] = { best: 9, done: true }; })'); assert.ok(g('wagerOpen()'));
+  assert.ok(g('wagerPay(["bare", "bandit"]) > wagerPay(["bandit"])')); assert.ok(!g('startWager(["nogild"])'), 'only opened handicaps'); assert.ok(!g('startWager(["grind"])'));
+  assert.ok(g('startWager(["bare", "bandit"])')); assert.ok(g('inC("bare") && inC("bandit") && !inC("closed") && maxRows() === 1'));
+  assert.ok(!g('startChallenge("bare")'), 'one at a time');
+  g('state.rows[0].reels = Array(5).fill(99); state.earned = 1e15; trackChallenge()'); const plain = g('chipsOnCashout()'); assert.ok(plain > 0);
+  g('state.rounds = WAGER.decks; trackChallenge()'); assert.equal(g('state.wagers.won'), 1);
+  assert.ok(Math.abs(g('chipsOnCashout()') / plain - 1 - g('wagerPay(["bare", "bandit"])')) < 0.01, 'the bonus lands on this cash-out');
+  assert.equal(g('load(JSON.stringify(state)).challenge'), 'wager'); g('cashOut()'); assert.equal(g('state.challenge'), null); assert.ok(!g('inC("bare")')); assert.equal(g('wagerMult()'), 1);
+  // decks
+  g('state.stats.spins = 1e6; state.deck = []; state.deckV = 2; syncDeck(); addCard("chip"); addCard("cherry"); applyPlan(); saveDeckSlot(0, "Chips"); removeCard("chip"); applyPlan()');
+  assert.ok(!g('slotInUse(0)')); assert.ok(g('loadDeckSlot(0)')); assert.ok(!g('state.deck.includes("chip")'), 'waits for the next run'); g('newRun()'); assert.ok(g('state.deck.includes("chip") && slotInUse(0)'));
+  g('state.vault = {}; state.decks[1] = { name: "x", deck: ["chip", "nope"], cut: Array.from({ length: 40 }, (_, i) => i) }; loadDeckSlot(1)'); assert.ok(g('deckCount(nextDeck()) >= deckMin()'), 'never under the minimum');
+  // families
+  assert.equal(g('SPECIALS.filter((s) => FAMILIES.filter((f) => f.cards.includes(s.id)).length !== 1).map((s) => s.id).join()'), '', 'every card has one family');
+  assert.equal(g('FAMILIES.reduce((a, f) => a + f.cards.length, 0)'), g('SPECIALS.length'));
+  g('state.hand = [specId("chip"), specId("chip", 1), specId("croupier")]'); assert.equal(g('familiesOn().length'), 0, 'copies count once');
+  const c0 = g('handFx().chips'); g('state.hand = [specId("chip"), specId("generous"), specId("croupier")]'); assert.ok(Math.abs(g('handFx().chips') / c0 - 1.2) < 1e-9);
+  g('state = newState()');
+});
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
   assert.equal(g('new Set(ACHIEVEMENTS.map((a) => a.id)).size'), g('ACHIEVEMENTS.length'), 'ids are unique');

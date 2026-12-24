@@ -898,3 +898,19 @@ html[data-text="larger"] .cards-tabs .tag, html[data-text="largest"] .cards-tabs
 /* Looks you can't pay yet: tap to save for one (bar at the top of the Shop) */
 .want { opacity: .6; } .saving { margin-top: 10px; } .saving .kv { gap: 10px; }
 .modal-body .ad-offer { margin: 6px 0; }
+/* Harlan's Wager */
+.wager-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wager-rule { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; text-align: left; background: var(--sheet); border: 2px solid var(--ink); color: var(--ink); border-radius: 0; font: inherit; font-size: .8rem; line-height: 1.25; }
+.wager-rule b { font-family: var(--type); } .wager-rule.on { background: var(--ink); color: var(--paper); } .wager-rule:disabled { opacity: .5; }
+.wager-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; min-height: 48px; } .wager-sum { font-family: var(--type); font-size: 1.15rem; color: var(--red); }
+/* Saved decks and card families */
+.deck-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+.slot { min-width: 0; min-height: 48px; padding: 6px 4px; background: var(--sheet); border: 2px solid var(--ink); color: var(--ink); border-radius: 0; text-align: center; }
+.slot b, .slot small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .slot.empty { border-style: dashed; color: var(--muted); } .slot.on { box-shadow: 3px 3px 0 var(--red); }
+.families { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+@media (max-width: 640px) { .families { grid-template-columns: 1fr 1fr; } }
+.family { padding: 6px 8px; background: var(--sheet); border: 2px dashed var(--line); color: var(--muted); } .family b, .family small { display: block; } .family b { font-family: var(--type); font-size: .9rem; }
+.family.on { border: 2px solid var(--ink); color: var(--ink); background: var(--tint-gold); }
+.fam { font-family: var(--type); font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+#slot-name { min-height: 40px; flex: 1; min-width: 0; }
+ul.plain { margin: 0 0 10px; padding-left: 18px; }

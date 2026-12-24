@@ -330,6 +330,15 @@ CHALLENGES.forEach((t) => { t.goal = CH_LEVELS[t.level].decks; });
 // One challenge: 1 + score × min(cap, best ÷ goal) + daily × Daily Challenges won on it. At the goal ×1.12, at 2× the goal ×1.24.
 const CH_BONUS = { score: 0.12, cap: 2, daily: 0.02, dailyGoal: 1.25 };
 
+// Harlan's Wager: a run with one to three handicaps the player picks from the opened challenges (not the hard ones).
+// Play through the decks before you cash out and that cash-out pays extra chips. Bigger handicaps pay more, and so do more at once.
+const WAGER = {
+  beaten: 3,  // opens after this many beaten challenges
+  max: 3, decks: 2,
+  pay: { easy: 0.15, medium: 0.3, hard: 0.5, expert: 0.8, brutal: 1.2 }, // extra chips per handicap, by challenge level
+  combo: [1, 1.15, 1.35], // on the sum, for 1, 2 or 3 handicaps
+};
+
 // Trophies: milestones in tiers; every tier gives a small permanent boost
 const TROPHY_BOOSTS = {
   income: (v) => `income +${Math.round(v * 100)}%`,
@@ -540,6 +549,19 @@ const DAILY = [
   { icon: '🟡', text: (m) => `+${Math.round(25 * m)}% chips on your next cash-out`, give: (m) => { state.chipBonus += 0.25 * m; } },
   { icon: '💠', text: (m) => `${dN(5, m)} gem shards`,              give: (m) => { state.shards += dN(5, m); } },
   { icon: '🎰', text: (m) => `${dN(10, m)} free spins (×5), ${dN(1, m)} gold and ${dN(10, m)} crowns`, give: (m) => { state.freeSpins += dN(10, m); state.freeMult = Math.max(state.freeMult, 5); state.gold += dN(1, m); state.crowns += dN(10, m); scheduleSpin(); } },
+];
+
+// Card families: every casino card belongs to one. Three different cards of a family in your hand switch its bonus on.
+const FAMILY_NEED = 3;
+const FAMILIES = [
+  { id: 'pier',    name: 'Pier',       desc: '+10 luck',             fx: { luck: 10 },
+    cards: ['finch', 'clover', 'goose', 'compass', 'coffee', 'penny', 'hourglass', 'sunday', 'rooster', 'newsie', 'celeb', 'insomnia', 'feather', 'pencil', 'nightcap', 'horseshoe', 'blackcat', 'stickerbk', 'heirloom', 'anniv', 'legend', 'regular'] },
+  { id: 'casino',  name: 'Casino',     desc: 'chips on cash-out +20%', fx: { chips: 1.2 },
+    cards: ['croupier', 'chip', 'pitboss', 'houserule', 'stack', 'generous', 'tablecash', 'shuffle', 'sidebet', 'banker', 'jester', 'seal', 'highroll', 'ledger', 'court', 'loan', 'allin', 'thick', 'lean', 'gamble', 'hidden', 'comped', 'banknote', 'foilace', 'lowball', 'mirror'] },
+  { id: 'foundry', name: 'Foundry',    desc: 'all income ×1.5',      fx: { income: 1.5 },
+    cards: ['key', 'burner', 'mint', 'magnet', 'leaf', 'cutter', 'eye', 'clock', 'grandm', 'vaultdoor', 'gauntlet', 'overtime', 'oil', 'paste', 'grip', 'lens', 'idol', 'ward', 'pressman', 'bracelet', 'masher', 'contra', 'stopwatch', 'medal'] },
+  { id: 'fair',    name: 'Fairground', desc: 'card meter ×1.25',     fx: { meter: 1.25 },
+    cards: ['seven', 'wildcard', 'ticket', 'jar', 'spinner', 'cherry', 'bell', 'encore', 'punch', 'pickpocket', 'echo', 'finale', 'plain', 'spoke', 'solo', 'coupon', 'purist', 'twinbell', 'slam', 'nearmiss', 'zero', 'onereel', 'dud', 'ribbon', 'laurel', 'champ', 'tray', 'spincycle'] },
 ];
 
 // Daily events: one per day by date, plus one on weekends
