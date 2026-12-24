@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const store = {};
 const ctx = { console, Math, Date, JSON, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => delete store[k] }, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString('binary'), scheduleSpin: () => {}, encodeURIComponent, decodeURIComponent, unescape, escape };
 vm.createContext(ctx);
-const src = ['config', 'core', 'story', 'achievements'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
+const src = ['config', 'nightchart', 'core', 'story', 'achievements'].map((f) => fs.readFileSync(require('path').join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n') + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok', name); };
@@ -406,6 +406,46 @@ t('a second pier after the win', () => {
   g('state.rounds = 9'); assert.equal(g('jinxInDeck()'), 0);
   g('state = newState()');
 });
+t('After Hours: the back of the chart', () => {
+  g('state = newState(); buildPocketMap()');
+  assert.equal(g('NIGHT.size'), 99); assert.equal(g('CONSTELLATIONS.length'), 9);
+  assert.ok(g('CONSTELLATIONS.every((C) => C.pts.length === 11 && C.names.length === 11 && specById(C.card))'));
+  assert.equal(g('NIGHT.nodes.filter((n) => treeFxText(n.fx).length < 4).length'), 0, 'every star explains itself');
+  // secret until found
+  assert.ok(!g('openNight()') && !g('nightSeen()'), 'only after the win');
+  assert.ok(g('knownCards().every((c) => !c.night) && knownAch().every((a) => a.cat !== "night")'));
+  g('checkAchievements()'); assert.ok(!g('ACHIEVEMENTS.some((a) => a.night && state.ach[a.id])'));
+  g('state.won = 1; state.feats.pulls = 500; state.stats.smelts = 90'); assert.ok(g('nightSeen() && openNight()')); assert.ok(!g('openNight()'), 'once');
+  assert.equal(g('Object.keys(state.night.found).join()'), 'gull', 'earlier pulls and smelts do not solve a riddle');
+  g('checkAchievements()'); assert.ok(g('state.ach.n_found && specUnlocked(specById("blank")) && knownCards().length === SPECIALS.length'));
+  // riddles
+  g('state.feats.pulls += 77; checkNight()'); assert.ok(g('nightFound("lever") && !nightFound("flame")'));
+  g('state.stats.smelts += 7; state.wagers.won = 1; state.stats.jackpots = 777; state.stats.wheelSpins = 100; state.stats.rounds = 7; state.stats.breaks = 3; checkNight()');
+  assert.equal(g('CONSTELLATIONS.filter((C) => !nightFound(C.id)).map((C) => C.id).join()'), 'bell,anchor', 'two riddles need later piers');
+  // stars
+  assert.ok(!g('buyNight("n-gull-0")'), 'needs notes'); g('state.notes = 1e4');
+  assert.ok(!g('buyNight("n-gull-5")'), 'not next to a lit star'); assert.ok(!g('buyNight("n-anchor-0")'), 'riddle not solved');
+  const i0 = g('treeFx("income")'); assert.ok(g('buyNight("n-gull-0")')); assert.equal(g('treeFx("income")') / i0, 2); assert.ok(!g('buyNight("n-gull-0")'));
+  const all = 'for (let i = 0; i < 12; i++) NIGHT.nodes.forEach((n) => { if (n.b >= 0) buyNight(n.id); })';
+  assert.ok(!g('nightOpen("n-gull-10")'), 'the last star waits for the other ten'); g(all);
+  assert.equal(g('nightStars()'), 77); assert.ok(!g('nightOpen("n-lantern")')); assert.ok(g('specUnlocked(specById("deed")) && !specUnlocked(specById("anchor"))'));
+  // the rule-changing stars
+  assert.equal(g('familyNeed()'), 2); assert.equal(g('startSpins()'), 25); assert.equal(g('wagerPay(["closed"])'), g('Math.round(WAGER.pay[CHALLENGES.find((c) => c.id === "closed").level] * 300) / 100'));
+  g('state.gulls = 500; state.chipShop = { luck: 4 }; state.stats.smelts = 99; state.earned = 1e200; breakBank()'); assert.equal(g('state.gulls'), 500); assert.equal(g('state.chipShop.luck'), 4);
+  // a new pier takes the back of the chart along and starts with notes once the anchor is finished
+  const n0 = g('JSON.stringify(state.night.stars)'); g('state.won = 1; openPier("tide")'); assert.equal(g('JSON.stringify(state.night.stars)'), n0); assert.ok(g('bankTabOpen() && !bankOpen()'));
+  g('checkNight()'); assert.ok(!g('nightFound("bell") || nightFound("anchor")')); g('state.stats.breaks = 3; checkNight()'); assert.ok(g('nightFound("bell") && !nightFound("anchor")'));
+  g('state.won = 1; openPier("nights"); checkNight(); state.notes = 1e4'); assert.ok(g('nightFound("anchor")')); g(all); assert.equal(g('nightStars()'), 99);
+  assert.ok(!g('buyOil()')); assert.ok(g('buyNight("n-lantern") && nightDone("lantern")'));
+  const i1 = g('treeFx("income")'); assert.ok(g('buyOil()')); assert.ok(Math.abs(g('treeFx("income")') / i1 - 3) < 1e-9);
+  g('checkAchievements()'); assert.ok(g('state.ach.n_lantern && state.ach.n_star6 && state.ach.n_fin_anchor'));
+  g('state.hand = [specId("anchor")]'); assert.ok(g('incomeFactors().some(([n, v]) => n === "Anchor" && Math.abs(v - 5.95) < 1e-9)'));
+  g('state.won = 1; openPier("books")'); assert.equal(g('state.notes'), 35);
+  // very late saves stay finite
+  g('state.stats.breaks = 500'); assert.equal(g('bankNeed()'), 1e300); g('earn(1e308); earn(1e308)'); assert.ok(g('isFinite(state.money) && isFinite(state.earned)'));
+  assert.ok(g('load(JSON.stringify(state)).night.stars["n-lantern"]')); assert.equal(g('load(JSON.stringify(newState())).night'), null);
+  g('state = newState()');
+});
 t('achievements', () => {
   assert.ok(g('ACHIEVEMENTS.length') >= 200, 'a long list');
   assert.equal(g('new Set(ACHIEVEMENTS.map((a) => a.id)).size'), g('ACHIEVEMENTS.length'), 'ids are unique');
@@ -659,8 +699,10 @@ t('achievement bonuses add up (Dec 18)', () => {
   const sum = inc.reduce((x, a) => x + a.perk[1], 0);
   assert.ok(Math.abs(g('achPerk("income")') - sum) < 1e-12, 'additive');
   assert.ok(g('incomeFactors().some(([k, v]) => k === "Achievements" && Math.abs(v - (1 + ' + sum + ')) < 1e-9)'));
-  g('for (const a of ACHIEVEMENTS) state.ach[a.id] = 1; achPerkDirty()');
+  g('for (const a of ACHIEVEMENTS) if (!a.night) state.ach[a.id] = 1; achPerkDirty()');
   assert.ok(g('achPerk("income")') < 2.5 && g('achPerk("chips")') < 1, 'not too strong with everything');
+  g('for (const a of ACHIEVEMENTS) state.ach[a.id] = 1; achPerkDirty()');
+  assert.ok(g('achPerk("income")') < 4 && g('achPerk("chips")') < 2, 'After Hours adds to it, within reason');
 });
 t('Dec 18 cards: unlock routes and data effects', () => {
   g('state = newState(); buildPocketMap(); state.stats.cashouts = 1; state.rows = [{ reels: [10, 10, 10], gold: [0, 0, 0] }]');
@@ -724,7 +766,13 @@ t('odd jobs and story', () => {
   // story: every chapter has text, the last one waits for the real ending
   assert.ok(g('STORY.every((c) => c.text.length >= 2)'));
   g('state.won = 0'); assert.ok(!g('STORY[STORY.length - 1].when()')); g('state.won = Date.now()'); assert.ok(g('STORY[STORY.length - 1].when()'));
-  assert.ok(g('GAZETTE.length') >= 70);
+  assert.ok(g('GAZETTE.length') >= 140);
+  assert.equal(g('new Set(GAZETTE.map((x) => x.t)).size'), g('GAZETTE.length'), 'no headline twice'); assert.ok(g('GAZETTE.every((x) => x.t.length <= 105 && (!x.when || typeof !!x.when() === "boolean"))'));
+  { // hints at After Hours: teased before the win, clear after it, gone once the chart is turned
+    const keep = g('JSON.stringify(state)'), has = (w) => g(`gazetteLines().some((x) => x.t.includes(${JSON.stringify(w)}))`);
+    g('state = newState()'); assert.ok(!has('check the back') && !has('201 lights')); g('state.stats.breaks = 1'); assert.ok(has('check the back') && !has('201 lights'));
+    g('state.won = 1'); assert.ok(has('201 lights')); g('openNight()'); assert.ok(!has('check the back') && !has('201 lights')); g(`state = load(${JSON.stringify(keep)})`);
+  }
 });
 t('a full gem chest merges instead of blocking a smelt (Dec 18)', () => {
   g('state = newState(); state.chipsThisSmelt = 1e30; state.gems = []; for (let i = 0; i < chestSize(); i++) state.gems.push(newGem(["ruby", "sapphire", "emerald"][i % 3], 0))');

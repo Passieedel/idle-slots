@@ -435,7 +435,7 @@ const PATHS = [
 // Dec 18 balance (90-day sim): 3 notes per break, +1 per 3 digits past the line (at most +3, or huge overshoots pay too much).
 // No wait after a break (Pascal: no time gates), so more play means a faster win. The line climbs ×100 per break:
 // sim with ×100 = active (2 h/day) wins ~day 17, casual (25 min/day) ~day 145. Steeper (×300+) and casual players stall.
-const BANK = { open: 4, need: 1e36, digits: 3, maxExtra: 3, growth: 100, base: 3 }; // +1 note per 3 extra digits past the line, at most +3
+const BANK = { open: 4, need: 1e36, digits: 3, maxExtra: 3, growth: 100, base: 3, top: 1e300 }; // +1 note per 3 extra digits past the line, at most +3
 
 // The Bank Tree: a star chart of 200 nodes in 4 branches, bought with Bank Notes. A node opens once a node next
 // to it is bought; each branch starts next to the centre. The centre node opens when all 200 are bought: buying it wins the game.

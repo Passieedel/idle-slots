@@ -20,7 +20,7 @@ const TABS = [
   { id: 'challenges', icon: '🏆', name: 'Challenges', open: () => CHALLENGES.some(challengeUnlocked) },
   // Dec 18 (Pascal: new features came in too fast): tabs open one by one over the first hours instead of all in the first minutes
   { id: 'smelter',    icon: '🔥', name: 'Smelter',    open: () => state.stats.smelts > 0 || state.ladder >= GATES.smelterRung || state.chipsThisSmelt >= GATES.smelterShare * smeltNeed() },
-  { id: 'bank',       icon: '💰', name: 'Bank',       open: () => bankOpen() },
+  { id: 'bank',       icon: '💰', name: 'Bank',       open: () => bankTabOpen() },
   { id: 'gems',       icon: '💎', name: 'Gems',       open: () => state.gems.length > 0 || state.stats.smelts > 0 || (state.stats.cashouts >= GATES.gemsCashouts && state.shards >= FORGE.cutCost) },
   { id: 'rewards',    icon: '🎁', name: 'Rewards',    open: () => state.stats.cashouts >= GATES.rewardsCashouts || state.daily.total > 0 },
   { id: 'shop',       icon: '👑', name: 'Shop',       open: () => state.stats.cashouts >= GATES.shopCashouts || state.crowns > 0 },
@@ -136,7 +136,7 @@ function tabAlert(id) {
   if (id === 'cards') return state.offer ? 'glow' : '';
   if (id === 'wheel') return state.wheelSpins >= CONFIG.wheelNudge && !lvl(state.tokenShop, 'auto') ? 'glow' : '';
   if (id === 'smelter') return canSmelt() ? 'glow' : '';
-  if (id === 'bank') return canBreak() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= nodeCost(n)) ? 'glow' : '';
+  if (id === 'bank') return canBreak() || nightBuy() || TREE.nodes.some((n) => treeOpen(n.id) && state.notes >= nodeCost(n)) ? 'glow' : '';
   return '';
 }
 // The single most urgent alert among these tabs: something ready to collect beats something new to look at
@@ -464,6 +464,7 @@ function bankGoal() {
   const star = stars[0], cost = star ? nodeCost(star) : 0;
   if (star && state.notes >= cost) return Object.assign({ title: star.kind === 'crown' ? 'Light the centre star' : 'Buy a star', text: star.kind === 'crown' ? 'Every other star shines. The one in the middle is yours now.' : `You have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} for the Bank Tree. A star is kept forever. ${treeCount()} of ${TREE.size} so far.`, p: 1 }, go);
   if (canBreak()) return Object.assign({ title: 'Break the Bank', text: `This run earned enough to break the Bank for ${fmt(notesFor())} Bank Notes. Notes buy stars in the Bank Tree.`, p: 1 }, go);
+  if (state.won && nightBuy()) return Object.assign({ title: nightOpen('n-lantern') ? 'Light the lantern' : nightDone('lantern') ? 'Fill the lantern' : 'Light a star on the back', text: `You have ${fmt(state.notes)} Bank Notes. The back of the chart: ${nightStars()} of ${NIGHT.size} lights.`, p: 1, cta: 'Bank', act: () => { sky.side = 'back'; switchTab('bank'); } });
   if (state.won) return { title: 'Open the next pier', text: 'You own this one. Start again across the bay with a rule of your choice that stays forever.', p: 1, cta: 'Bank', act: () => switchTab('bank') };
   const need = bankNeed(), p = Math.log10(Math.max(1, state.earned || 0)) / Math.log10(need);
   return { title: `Break the Bank${state.stats.breaks ? ` again (${state.stats.breaks + 1})` : ''}`, text: `Earn ${fmt(need)} coins in one run. A break pays Bank Notes, and notes buy stars. Stars: ${treeCount()} of ${TREE.size}.`, p: Math.min(0.99, p) };
@@ -1016,7 +1017,7 @@ function handViewHtml() {
     <p class="muted">Round ${state.rounds + 1} · ${deckLeft().length} cards left in the deck${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
     ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
   html += '<div class="suits suits-row">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''} st${i}"><div class="suit-icon">${s.icon}</div><div><b>${s.name} <span class="suit-val">${suitSum(i)}</span></b><div class="small muted">${s.desc}</div></div></div>`).join('') + '</div>';
-  html += '<div class="families">' + FAMILIES.map((f) => { const n = familyCount(f), on = n >= FAMILY_NEED; return `<div class="family fam-${f.id} ${on ? 'on' : ''}"><b>${f.name} ${Math.min(n, FAMILY_NEED)}/${FAMILY_NEED}</b><small>${f.desc}</small></div>`; }).join('') + '</div>';
+  html += '<div class="families">' + FAMILIES.map((f) => { const n = familyCount(f), need = familyNeed(), on = n >= need; return `<div class="family fam-${f.id} ${on ? 'on' : ''}"><b>${f.name} ${Math.min(n, need)}/${need}</b><small>${f.desc}</small></div>`; }).join('') + '</div>';
   // casino cards first: they are the ones with their own effect
   const cards = state.hand.filter(isSpec).concat(state.hand.filter((c) => !isSpec(c)));
   html += `<h3>In your hand <small class="muted">${state.hand.length ? 'tap for details' : ''}</small></h3>
@@ -1053,7 +1054,7 @@ function wireAlbumView(p) {
 // Deck view: one summary with the count, then one list at a time. All edits go to the planned deck (nextDeck()).
 function deckViewHtml() {
   const nd = nextDeck(), planned = planPending(), n = deckCount(nd), min = deckMin(), extra = n - min;
-  const owned = SPECIALS.filter(specUnlocked), locked = SPECIALS.filter((sp) => !specUnlocked(sp));
+  const owned = SPECIALS.filter(specUnlocked), locked = knownCards().filter((sp) => !specUnlocked(sp));
   const lists = [['in', 'In deck', specsInDeckNow(nd.deck).length], ['add', 'Add', owned.filter((sp) => !inDeck(sp.id, nd)).length], ['num', 'Numbers', numbersInDeck(nd)], ['lock', 'Locked', locked.length]];
   let html = `<div class="deck-sum"><div class="deck-sum-n"><b>${n}</b><small>cards</small></div>
     <div class="deck-sum-t"><p>${extra ? `<b>${extra} above the minimum of ${min}.</b> Drawing a card costs ${fmt((Math.pow(1 + CONFIG.deckWeight, extra) - 1) * 100)}% more.` : `<b>Exactly the minimum.</b> Add a casino card to make room to take a number card out.`}</p>
@@ -1412,7 +1413,18 @@ function renderSmelter() {
 // ---------------------------------------------------------------------------
 // Break the Bank + the Bank Tree: a star chart you drag and pinch
 // ---------------------------------------------------------------------------
-const sky = { cx: 0, cy: 0, scale: 0, sel: null, pts: {}, moved: 0, built: false };
+// side: the Bank Tree is on the front; the back is the After Hours chart (js/nightchart.js)
+const sky = { cx: 0, cy: 0, scale: 0, sel: null, pts: {}, moved: 0, built: false, side: 'front' };
+const isBack = () => sky.side === 'back' && !!state.night;
+const chartNow = () => (isBack() ? NIGHT : TREE);
+const chartGroups = () => (isBack() ? CONSTELLATIONS : TREE_BRANCHES);
+const starHas = (id) => (isBack() ? nightHas(id) : treeHas(id));
+const starOpen = (id) => (isBack() ? nightOpen(id) : treeOpen(id));
+const starCost = (n) => (isBack() ? n.cost : nodeCost(n));
+// Anything on the back you can pay for now
+const nightBuy = () => !!state.night && ((nightDone('lantern') && state.notes >= oilCost()) || NIGHT.nodes.some((n) => state.notes >= n.cost && nightOpen(n.id)));
+let nightWatch = 0; // seconds in a row on the back of the chart
+const EXTRA_STAR = { x: 640, y: -30 };
 const TREE_KIND = { small: 'Star', notable: 'Notable star', keystone: 'Keystone', crown: 'The centre' };
 // A star polygon: n points, outer radius r, inner radius ri
 function starPath(x, y, n, r, ri) {
@@ -1424,25 +1436,31 @@ function starPath(x, y, n, r, ri) {
   return d + 'Z';
 }
 const nodeShape = (n) => (n.kind === 'crown' ? starPath(n.x, n.y, 8, 34, 15) : n.kind === 'keystone' ? starPath(n.x, n.y, 6, 20, 9) : n.kind === 'notable' ? starPath(n.x, n.y, 5, 13, 6) : starPath(n.x, n.y, 4, 10, 3.5));
-const nodeColor = (n) => (n.b < 0 ? '#f6eedb' : TREE_BRANCHES[n.b].color);
+const nodeColor = (n) => (n.b < 0 ? '#f6eedb' : chartGroups()[n.b].color);
 function nodeState(n) {
-  if (treeHas(n.id)) return 'own';
-  if (treeOpen(n.id)) return state.notes >= nodeCost(n) ? 'open afford' : 'open';
-  return 'locked';
+  if (starHas(n.id)) return 'own';
+  if (starOpen(n.id)) return state.notes >= starCost(n) ? 'open afford' : 'open';
+  return isBack() && n.b >= 0 && !nightFound(CONSTELLATIONS[n.b].id) ? 'locked unseen' : 'locked';
 }
 function buildSky() {
   // the backdrop: faint fixed stars, the same every time
   let seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   let bg = '';
   for (let i = 0; i < 260; i++) bg += `<circle cx="${(r() * 1500 - 750).toFixed(0)}" cy="${(r() * 1500 - 750).toFixed(0)}" r="${(0.6 + r() * 1.4).toFixed(1)}" opacity="${(0.15 + r() * 0.5).toFixed(2)}"/>`;
+  const T = chartNow(), back = isBack();
   let links = '';
-  for (const n of TREE.nodes) for (const l of n.links) if (n.id < l) { const m = TREE.byId[l]; links += `<line data-a="${n.id}" data-b="${l}" x1="${n.x.toFixed(1)}" y1="${n.y.toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${m.y.toFixed(1)}" style="--c:${nodeColor(n.b < 0 ? m : n)}"/>`; }
-  for (const n of TREE.nodes) if (n.root) links += `<line class="root" data-a="crown" data-b="${n.id}" x1="0" y1="0" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}" style="--c:${nodeColor(n)}"/>`;
-  const nodes = TREE.nodes.map((n) => `<g class="node ${n.kind}" data-node="${n.id}" style="--c:${nodeColor(n)}"><circle class="hit" cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.kind === 'crown' ? 40 : 22}"/><path d="${nodeShape(n)}"/></g>`).join('');
-  const labels = TREE_BRANCHES.map((B) => { const a = (B.angle * Math.PI) / 180, d = 690; return `<text x="${(d * Math.cos(a)).toFixed(0)}" y="${(d * Math.sin(a)).toFixed(0)}" fill="${B.color}">${esc(B.name.toUpperCase())}</text>`; }).join('');
-  $('sky').innerHTML = `<svg id="sky-svg" xmlns="http://www.w3.org/2000/svg" aria-label="Bank Tree"><g class="bgstars">${bg}</g><g class="labels">${labels}</g><g class="links">${links}</g><circle class="sel-ring" r="0" cx="0" cy="0"/><g class="nodes">${nodes}</g></svg>
+  for (const n of T.nodes) for (const l of n.links) if (n.id < l) { const m = T.byId[l]; links += `<line data-a="${n.id}" data-b="${l}" x1="${n.x.toFixed(1)}" y1="${n.y.toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${m.y.toFixed(1)}" style="--c:${nodeColor(n.b < 0 ? m : n)}"/>`; }
+  if (!back) for (const n of T.nodes) if (n.root) links += `<line class="root" data-a="crown" data-b="${n.id}" x1="0" y1="0" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}" style="--c:${nodeColor(n)}"/>`;
+  const nodes = T.nodes.map((n) => `<g class="node ${n.kind}" data-node="${n.id}" style="--c:${nodeColor(n)}"><circle class="hit" cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.kind === 'crown' ? 40 : 22}"/><path d="${nodeShape(n)}"/></g>`).join('');
+  // after the win one star too many shines at the edge of the front: the way to the back
+  const extra = !back && nightSeen() ? `<g class="node extra" data-node="extra"><circle class="hit" cx="${EXTRA_STAR.x}" cy="${EXTRA_STAR.y}" r="34"/><path d="${starPath(EXTRA_STAR.x, EXTRA_STAR.y, 4, 11, 3.5)}"/></g>` : '';
+  const labels = back ? CONSTELLATIONS.map((C) => `<text class="cname" data-cname="${C.id}" x="${C.x.toFixed(0)}" y="${(C.y + 158).toFixed(0)}" fill="${C.color}"></text>`).join('') : TREE_BRANCHES.map((B) => { const a = (B.angle * Math.PI) / 180, d = 690; return `<text x="${(d * Math.cos(a)).toFixed(0)}" y="${(d * Math.sin(a)).toFixed(0)}" fill="${B.color}">${esc(B.name.toUpperCase())}</text>`; }).join('');
+  $('sky').innerHTML = `<svg id="sky-svg" xmlns="http://www.w3.org/2000/svg" aria-label="${back ? 'The back of the chart' : 'Bank Tree'}"><g class="bgstars">${bg}</g><g class="labels">${labels}</g><g class="links">${links}</g><circle class="sel-ring" r="0" cx="0" cy="0"/><g class="nodes">${nodes}${extra}</g></svg>
     <div class="sky-zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="fit" aria-label="Show the whole tree">◎</button></div>
+    ${state.night ? `<button class="sky-flip" id="sky-flip">Turn the chart over</button>` : ''}
     <div class="sky-info" id="sky-info"></div>`;
+  $('sky').classList.toggle('back', back);
+  if ($('sky-flip')) $('sky-flip').addEventListener('click', () => flipChart());
   const svg = $('sky-svg'), box = $('sky');
   const zoomAt = (f, px, py) => {
     const rect = box.getBoundingClientRect(), W = rect.width, H = rect.height;
@@ -1453,7 +1471,7 @@ function buildSky() {
   };
   box.querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => {
     const rect = box.getBoundingClientRect();
-    if (b.dataset.z === 'fit') { sky.cx = 0; sky.cy = 0; sky.scale = skyFit(); skyView(); } else zoomAt(b.dataset.z === 'in' ? 1.5 : 1 / 1.5, rect.width / 2, rect.height / 2);
+    if (b.dataset.z === 'fit') { sky.cx = 0; sky.cy = skyRest(); sky.scale = skyFit(); skyView(); } else zoomAt(b.dataset.z === 'in' ? 1.5 : 1 / 1.5, rect.width / 2, rect.height / 2);
   }));
   svg.addEventListener('wheel', (e) => { e.preventDefault(); const rect = box.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top); }, { passive: false });
   let pinch = 0;
@@ -1477,19 +1495,27 @@ function buildSky() {
     if (!sky.pts[e.pointerId]) return;
     delete sky.pts[e.pointerId]; pinch = 0;
     if (sky.moved < 8 && e.type === 'pointerup') {
-      const g = e.target.closest && e.target.closest('[data-node]');
+      // the chart captures the pointer (for dragging), so e.target is always the chart itself: look up what is under the finger
+      const hit = document.elementFromPoint(e.clientX, e.clientY), g = hit && hit.closest('[data-node]');
+      if (g && g.dataset.node === 'extra') { turnChart(); return; }
+      if (g && g.dataset.node === 'n-lantern' && !nightHas('n-lantern')) feat('moth');
       if (g) { sky.sel = g.dataset.node; sfx('tick'); renderSkyState(); }
     }
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
   sky.built = true;
+  sky.key = skyKey();
 }
+// What the drawing depends on, apart from the colours: another side, or the extra star, means drawing it again
+const skyKey = () => sky.side + (state.night ? 1 : nightSeen() ? 2 : 0);
+// The back sits a little higher in its frame, so the info card doesn't cover the lowest pictures
+const skyRest = () => (isBack() ? 170 : 0);
 const skyFit = () => { const b = $('sky').getBoundingClientRect(); return Math.max(0.05, Math.min(b.width, b.height) / 1420); };
 function skyView() {
   const box = $('sky'), svg = $('sky-svg');
   if (!svg) return;
   const W = box.clientWidth || 300, H = box.clientHeight || 300;
-  if (!sky.scale) sky.scale = Math.max(skyFit(), Math.min(W, H) / 760); // start close enough to tap the first stars
+  if (!sky.scale) sky.scale = Math.max(skyFit(), Math.min(W, H) / (isBack() ? 1420 : 760)); // start close enough to tap the first stars
   const lim = 760; sky.cx = Math.max(-lim, Math.min(lim, sky.cx)); sky.cy = Math.max(-lim, Math.min(lim, sky.cy));
   svg.setAttribute('viewBox', `${(sky.cx - W / 2 / sky.scale).toFixed(1)} ${(sky.cy - H / 2 / sky.scale).toFixed(1)} ${(W / sky.scale).toFixed(1)} ${(H / sky.scale).toFixed(1)}`);
 }
@@ -1497,35 +1523,78 @@ function skyView() {
 function renderSkyState() {
   const svg = $('sky-svg');
   if (!svg) return;
-  svg.querySelectorAll('[data-node]').forEach((g) => { const c = 'node ' + TREE.byId[g.dataset.node].kind + ' ' + nodeState(TREE.byId[g.dataset.node]) + (sky.sel === g.dataset.node ? ' sel' : ''); if (g.getAttribute('class') !== c) g.setAttribute('class', c); });
-  svg.querySelectorAll('line[data-a]').forEach((l) => { const a = treeHas(l.dataset.a), b = treeHas(l.dataset.b); const c = (l.classList.contains('root') ? 'root ' : '') + (a && b ? 'lit' : a || b || l.classList.contains('root') ? 'half' : ''); if (l.getAttribute('class') !== c) l.setAttribute('class', c); });
-  const ring = svg.querySelector('.sel-ring'), n = sky.sel && TREE.byId[sky.sel];
+  const T = chartNow(), back = isBack();
+  svg.querySelectorAll('[data-node]').forEach((g) => { const nd = T.byId[g.dataset.node]; if (!nd) return; const c = 'node ' + nd.kind + ' ' + nodeState(nd) + (sky.sel === g.dataset.node ? ' sel' : ''); if (g.getAttribute('class') !== c) g.setAttribute('class', c); });
+  svg.querySelectorAll('line[data-a]').forEach((l) => { const a = starHas(l.dataset.a), b = starHas(l.dataset.b); const c = back && !nightFound(CONSTELLATIONS[T.byId[l.dataset.a].b].id) ? 'unseen' : (l.classList.contains('root') ? 'root ' : '') + (a && b ? 'lit' : a || b || l.classList.contains('root') ? 'half' : ''); if (l.getAttribute('class') !== c) l.setAttribute('class', c); });
+  const ring = svg.querySelector('.sel-ring'), n = sky.sel && T.byId[sky.sel];
+  if (back) svg.querySelectorAll('[data-cname]').forEach((x) => { const C = CONSTELLATIONS.find((c) => c.id === x.dataset.cname), v = nightFound(C.id) ? C.name.toUpperCase() : '?'; if (x.textContent !== v) x.textContent = v; });
   if (n) { ring.setAttribute('cx', n.x); ring.setAttribute('cy', n.y); ring.setAttribute('r', n.kind === 'crown' ? 44 : n.kind === 'keystone' ? 28 : n.kind === 'notable' ? 20 : 15); } else ring.setAttribute('r', 0);
   const info = $('sky-info');
   if (!n) { info.innerHTML = '<span class="muted">Tap a star to see what it does. Drag to move, pinch or scroll to zoom.</span>'; return; }
-  const st = nodeState(n), B = TREE_BRANCHES[n.b];
-  const why = st === 'own' ? 'Bought' : st.indexOf('open') === 0 ? '' : n.kind === 'crown' ? `Opens when all ${TREE.size} stars are bought (${treeCount()}/${TREE.size})` : 'Buy a star next to it first';
+  const st = nodeState(n), B = chartGroups()[n.b];
+  if (st === 'locked unseen') {
+    info.innerHTML = `<div class="si-main"><div class="si-kind">In pencil, in Wil's hand</div><div class="si-name">“${esc(B.riddle)}”</div><div class="small muted">${fmt(Math.min(B.goal, nightCount(B)))} of ${fmt(B.goal)}</div></div>`;
+    return;
+  }
+  if (back && n.kind === 'crown' && st === 'own') { oilInfo(info); return; }
+  const why = st === 'own' ? 'Bought' : st.indexOf('open') === 0 ? '' : n.kind === 'crown' ? `Opens when all ${T.size} stars are bought (${back ? nightStars() : treeCount()}/${T.size})` : n.last ? `Light the other ten first (${nightStarsOf(B.id)}/10)` : 'Buy a star next to it first';
   info.innerHTML = ink(`<div class="si-main"><div class="si-kind" style="color:${nodeColor(n)}">${TREE_KIND[n.kind]}${B ? ' · ' + esc(B.name) : ''}</div><div class="si-name">${esc(n.name)}</div><div class="si-fx">${esc(treeFxText(n.fx))}</div>${why ? `<div class="small muted">${why}</div>` : ''}</div>
-    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${nodeCost(n)} <small>note${nodeCost(n) > 1 ? 's' : ''}</small></button>`}`);
+    ${st === 'own' ? '<span class="check">✓</span>' : `<button class="btn buy" id="sky-buy" ${st === 'open afford' ? '' : 'disabled'}>${starCost(n)} <small>note${starCost(n) > 1 ? 's' : ''}</small></button>`}`);
   const b = $('sky-buy');
   if (b) b.addEventListener('click', () => {
-    if (!buyNode(n.id)) { sfx('error'); return; }
+    if (!(back ? buyNight(n.id) : buyNode(n.id))) { sfx('error'); return; }
     sfx(n.kind === 'small' ? 'buy' : 'gild'); buzz(20);
-    if (n.kind === 'keystone') { confetti(80); toast(`Keystone: ${n.name}. ${treeFxText(n.fx)}.`, '💰'); }
+    if (n.kind === 'keystone') { confetti(80); toast(back ? `${B.name} is finished. ${treeFxText(n.fx)}.` : `Keystone: ${n.name}. ${treeFxText(n.fx)}.`, back ? '🌙' : '💰'); }
     // hop to a neighbour that just opened, so buying a chain is tap, tap, tap
-    const next = n.links.map((l) => TREE.byId[l]).find((m) => treeOpen(m.id));
+    const next = n.links.map((l) => T.byId[l]).find((m) => starOpen(m.id)) || (back && n.b >= 0 ? T.nodes.find((m) => m.b === n.b && starOpen(m.id)) : null);
     if (next && n.kind !== 'crown') sky.sel = next.id;
-    if (treeOpen('crown')) sky.sel = 'crown';
+    if (back ? nightOpen('n-lantern') : treeOpen('crown')) sky.sel = back ? 'n-lantern' : 'crown';
     save(); renderAll();
   });
 }
+// The lit lantern takes oil, without an end
+function oilInfo(info) {
+  const l = state.night.oil, c = oilCost();
+  info.innerHTML = ink(`<div class="si-main"><div class="si-kind">The lantern</div><div class="si-name">Wil's Lantern</div><div class="si-fx">${l} flask${l === 1 ? '' : 's'} of oil: all income ×${fmt(Math.pow(NIGHT_OIL.income, l))}. The next one: ×${NIGHT_OIL.income} more.</div></div><button class="btn buy" id="sky-oil" ${state.notes >= c ? '' : 'disabled'}>${c} <small>notes</small></button>`);
+  $('sky-oil').addEventListener('click', () => { if (buyOil()) { sfx('gild'); buzz(20); save(); renderAll(); } else sfx('error'); });
+}
+function flipChart(side = sky.side === 'back' ? 'front' : 'back') {
+  sky.side = side; sky.sel = null; sky.cx = 0; sky.cy = skyRest(); sky.scale = 0; sky.built = false;
+  feat('flips'); sfx('card');
+  renderBank();
+  if (!settings.reduceMotion) { const el = $('sky'); el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip'); }
+}
+// The first time: the extra star comes off, and the chart turns over
+async function turnChart() {
+  if (!nightSeen()) return;
+  sfx('gild');
+  if (!(await modal({ title: '', body: nightLetter('The star too many', 'The chart', ['This one was never on the chart. You put a finger on it and it moves. It is not a star at all. It is a pinhole, and there is light coming through it from the other side.']), ok: 'Turn it over', cancel: 'Leave it' }))) return;
+  if (!openNight()) return;
+  save(); flipChart('back'); confetti(120);
+  sky.sel = 'n-gull-0'; renderAll();
+}
+const nightLetter = (title, from, text) => `<div class="letter"><div class="letter-head"><span class="letter-n">After hours</span><span class="letter-from">${esc(from)}</span></div><h2 class="letter-title">${esc(title)}</h2>${text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`;
+hooks.night = (list) => {
+  if (list.some((C) => C.count)) toast(list.length > 1 ? `${list.length} pictures appeared on the back of the chart` : `${list[0].name} appeared on the back of the chart`, '🌙');
+  if (tab === 'bank') renderBank();
+};
+hooks.lantern = () => setTimeout(showLantern, 600);
+// The list under the back of the chart: what was found, what is still a riddle, and Wil's notes
+function nightListHtml() {
+  return `<div class="night-list">${CONSTELLATIONS.map((C) => {
+    const found = nightFound(C.id), n = nightStarsOf(C.id), done = nightDone(C.id);
+    return `<div class="night-row ${found ? '' : 'unseen'} ${done ? 'done' : ''}" style="--c:${C.color}"><div class="night-row-h"><b>${found ? esc(C.name) : '?'}</b><small>${found ? `${n}/11${done ? ' ✓' : ''}` : `${fmt(Math.min(C.goal, nightCount(C)))}/${fmt(C.goal)}`}</small></div>
+      <p>${found ? esc(C.note) : `“${esc(C.riddle)}”`}</p>${found ? `<small class="muted">Finished: ${esc(treeFxText(C.last))}, and the casino card ${done ? esc(specById(C.card).name) : '?'}</small>` : ''}</div>`;
+  }).join('')}</div>`;
+}
 function renderBank() {
   const p = $('panel-bank');
-  if (!p.querySelector('#sky')) { p.innerHTML = '<div class="sky-head" id="sky-head"></div><div class="sky" id="sky"></div><div id="bank-top"></div>'; sky.built = false; }
+  if (!p.querySelector('#sky')) { p.innerHTML = '<div class="sky-head" id="sky-head"></div><div class="sky" id="sky"></div><div id="night-list"></div><div id="bank-top"></div>'; sky.built = false; }
   const can = canBreak(), need = bankNeed(), digits = Math.log10(Math.max(1, state.earned || 0));
   const grow = Math.round(Math.log10(BANK.growth));
   let html = '';
-  if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit. The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn">See the ending</button></div></div>${pierHtml()}`;
+  if (nightDone('lantern')) html += `<div class="hero-card won-card"><div><h2>Every light is on</h2><p>${NIGHT.size} people on two shores, and you. Wil's lantern has burned since ${new Date(state.night.lantern).toLocaleDateString()}.</p></div><div class="hero-side"><button id="lantern-again" class="btn">See it again</button></div></div>`;
+  if (state.won) html += `<div class="hero-card won-card"><div><h2>You own the bank</h2><p>Every star is yours and the centre is lit.${nightSeen() ? ' Dot has counted them twice, though, and she keeps ending up with one too many.' : ''} The game is won (${new Date(state.won).toLocaleDateString()}). Play on as long as you like.</p></div><div class="hero-side"><button id="won-again" class="btn">See the ending</button></div></div>${pierHtml()}`;
   html += `<div class="hero-card bankbreak"><div><h2>Break the Bank</h2><p>Earn ${fmt(need)} coins in one run and the bank can't hold it. Breaking it resets everything a smelt does, plus your gold, the vault and High Stakes, and the smelt price starts low again. You get Bank Notes for the Bank Tree: ${BANK.base || 1}, plus 1 for every ${BANK.digits} digits past the line${BANK.maxExtra ? ` (up to +${BANK.maxExtra})` : ''}${treeFx('notes') ? `, plus ${treeFx('notes')} from the tree` : ''}. Each break moves the line ${grow} digit${grow === 1 ? '' : 's'} further.</p>
     <div class="progress"><i style="width:${Math.min(100, (100 * digits) / Math.log10(need))}%"></i></div><p class="small muted">This run: ${fmt(state.earned || 0)} / ${fmt(need)} coins${state.stats.breaks ? ` · broken ${state.stats.breaks}×` : ''}</p></div>
     <div class="hero-side"><div class="big-num">${can ? '+' + notesFor() : '—'}</div><div class="small muted">${can ? 'bank notes' : 'not yet'}</div><button id="break" class="btn primary big" ${can ? '' : 'disabled'}>Break it</button>
@@ -1533,6 +1602,7 @@ function renderBank() {
   const top = $('bank-top'), inked = ink(html);
   if (top.dataset.h !== inked) {
     top.dataset.h = inked; top.innerHTML = inked;
+    if ($('lantern-again')) $('lantern-again').addEventListener('click', showLantern);
     if ($('won-again')) $('won-again').addEventListener('click', showWon);
     top.querySelectorAll('[data-pier]').forEach((b) => b.addEventListener('click', () => nextPier(b.dataset.pier)));
     const doBreak = async (viaAd) => {
@@ -1553,9 +1623,13 @@ function renderBank() {
     $('break').addEventListener('click', () => doBreak(false));
     if ($('break-ad')) $('break-ad').addEventListener('click', () => doBreak(true));
   }
-  const head = `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3><div class="sky-legend">${TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('')}</div>`;
+  if (sky.side === 'back' && !state.night) sky.side = 'front';
+  const back = isBack();
+  const head = back ? `<h3>The back of the chart <small class="muted">${nightStars()}/${NIGHT.size} lights · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever, on every pier</small></h3>` : `<h3>Bank Tree <small class="muted">${treeCount()}/${TREE.size} stars · you have ${fmt(state.notes)} Bank Note${state.notes === 1 ? '' : 's'} · kept forever</small></h3><div class="sky-legend">${TREE_BRANCHES.map((B, i) => `<span><i style="background:${B.color}"></i>${esc(B.name)} <b>${treeBranchCount(i)}/50</b> <small class="muted">${esc(B.blurb)}</small></span>`).join('')}</div>`;
   if ($('sky-head').dataset.h !== head) { $('sky-head').dataset.h = head; $('sky-head').innerHTML = head; }
-  if (!sky.built) buildSky();
+  const list = back ? nightListHtml() : '', nl = $('night-list');
+  if (nl.dataset.h !== list) { nl.dataset.h = list; nl.innerHTML = list; }
+  if (!sky.built || sky.key !== skyKey()) buildSky();
   skyView();
   renderSkyState();
 }
@@ -1565,7 +1639,7 @@ function pierHtml() {
   return `<div class="card pier"><h3>Pier ${n} <small class="muted">whenever you like</small></h3>
     <p class="small">There is a dark pier across the bay, and Harlan knows who has the key. You start there with an empty machine and one rule that stays yours for good.</p>
     <div class="pier-rules">${left.length ? left.map((r) => `<button class="pier-rule" data-pier="${r.id}"><b>${r.name}</b><small>${r.desc}</small></button>`).join('') : '<button class="pier-rule" data-pier=""><b>Open the next pier</b><small>You have every rule already</small></button>'}</div>
-    <p class="small muted">Comes along: achievements and their bonuses, story, collection, looks, crowns and crown upgrades, saved decks. Starts over: everything else, the Bank Tree too.</p></div>`;
+    <p class="small muted">Comes along: achievements and their bonuses, story, collection, looks, crowns and crown upgrades, saved decks${state.night ? ', the back of the chart' : ''}. Starts over: everything else, the Bank Tree too.</p></div>`;
 }
 async function nextPier(id) {
   const r = PIER_RULES.find((x) => x.id === id), n = pierCount() + 2;
@@ -1578,6 +1652,20 @@ async function nextPier(id) {
   bigWin(`PIER ${n}`, r ? r.name : 'The lights come on', 0);
 }
 // The ending: buying the centre star
+function showLantern() {
+  const ov = document.createElement('div');
+  ov.className = 'won-screen lantern-screen';
+  let lights = '';
+  for (const n of NIGHT.nodes) if (n.b >= 0) lights += `<circle cx="${(50 + n.x / 13).toFixed(1)}%" cy="${(50 + n.y / 13).toFixed(1)}%" r="${n.last ? 3 : 1.8}" fill="${CONSTELLATIONS[n.b].color}" style="animation-delay:${(0.02 * NIGHT.nodes.indexOf(n)).toFixed(2)}s"/>`;
+  ov.innerHTML = `<svg class="won-stars" aria-hidden="true">${lights}</svg>` + ink(`<div class="won-inner"><div class="won-kicker">After hours</div><h1>EVERY LIGHT<br>IS ON</h1>
+    ${NIGHT_ENDING.map((t) => `<p>${esc(t)}</p>`).join('')}
+    <div class="won-stats"><div><b>${NIGHT.size}</b><small>lights</small></div><div><b>${pierCount() + 1}</b><small>pier${pierCount() ? 's' : ''}</small></div><div><b>${fmt(NIGHT_COUNTS.breaks())}</b><small>banks broken</small></div></div>
+    <p class="small">The lantern burns on oil now. Bank Notes will do.</p>
+    <button class="btn primary big" id="won-close">Stay a while</button></div>`);
+  document.body.appendChild(ov);
+  sfx('jackpot'); confetti(300); buzz(120);
+  ov.querySelector('#won-close').addEventListener('click', () => { ov.remove(); renderAll(); });
+}
 function showWon() {
   const ov = document.createElement('div');
   ov.className = 'won-screen';
@@ -1766,9 +1854,9 @@ function renderRewards() {
 let achCat = 'all';
 const bootAt = Date.now();
 function renderAchievements() {
-  const total = ACHIEVEMENTS.length, done = achCount();
+  const known = knownAch(), total = known.length, done = achCount();
   const nextMs = ACHIEVEMENTS.find((a) => a.cat === 'goal' && !state.ach[a.id]);
-  const cats = ACH_CATS.map((c) => {
+  const cats = ACH_CATS.filter((c) => !c.night || state.night).map((c) => {
     const list = ACHIEVEMENTS.filter((a) => a.cat === c.id);
     return { ...c, n: list.filter((a) => state.ach[a.id]).length, of: list.length };
   });
@@ -1777,7 +1865,7 @@ function renderAchievements() {
     ${achPerkLines().length ? `<p class="small ach-totals"><b>Your bonuses:</b> ${achPerkLines().map(esc).join(' · ')}</p>` : ''}
     <div class="progress"><i style="width:${(100 * done) / total}%"></i></div><p class="small muted">${done} of ${total} earned · ${rows} full row${rows === 1 ? '' : 's'}: income +${Math.round(rows * ACH_ROW.bonus * 100)}%${nextMs ? ` · next milestone: ${esc(nextMs.name)} at ${nextMs.goal}` : ''}</p></div></div>
     <div class="ach-cats"><button class="chip-btn ${achCat === 'all' ? 'on' : ''}" data-achcat="all">All ${done}/${total}</button>${cats.map((c) => `<button class="chip-btn ${achCat === c.id ? 'on' : ''}" data-achcat="${c.id}">${esc(c.name)} ${c.n}/${c.of}${c.id !== 'goal' && c.n >= ACH_ROW.size ? ` <b>+${Math.floor(c.n / ACH_ROW.size)}%</b>` : ''}</button>`).join('')}</div>`;
-  const shown = ACHIEVEMENTS.filter((a) => achCat === 'all' || a.cat === achCat)
+  const shown = known.filter((a) => achCat === 'all' || a.cat === achCat)
     .map((a, i) => ({ a, i, got: !!state.ach[a.id] }))
     .sort((x, y) => (y.got - x.got) || x.i - y.i);
   html += '<div class="ach-list">' + shown.map(({ a, got }) => {
@@ -2070,7 +2158,8 @@ function renderStats() {
     ]],
     ['Goals', [
       ['Challenges beaten', `${beaten} of ${CHALLENGES.length}`],
-      ['Achievements', `${achN} of ${typeof ACHIEVEMENTS !== 'undefined' ? ACHIEVEMENTS.length : 0}`],
+      ['Achievements', `${achN} of ${typeof ACHIEVEMENTS !== 'undefined' ? knownAch().length : 0}`],
+      ...(state.night ? [['Lights on the back of the chart', `${nightStars()} of ${NIGHT.size}`]] : []),
       ['Trophy tiers', `${trophyTotal()} of ${trophyMax()}`],
       ['Story chapters', `${(state.story || []).length} of ${STORY.length}`],
       ['Ad Boosts watched', n(f.boosts)],
@@ -2221,6 +2310,7 @@ function init() {
     tickHand(dt);
     trackChallenge();
     checkTrophies();
+    if (ticks % 4 === 0) { nightWatch = tab === 'bank' && isBack() && !document.hidden ? nightWatch + 1 : 0; if (nightWatch >= 300) state.feats.nightWatch = 1; }
     if (ticks % 4 === 2) { if (Date.now() - Math.max(lastInput, bootAt) > 600000) state.feats.idle = 1; checkAchievements(); }
     if (hasRung('autogild') && gildReady()) { gildAll(); }
     if (ticks % 4 === 1) autoTick();

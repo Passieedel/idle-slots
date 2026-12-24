@@ -14,7 +14,7 @@ const M = Object.create(Math); M.random = rnd;
 const store = {};
 const ctx = { console, Math: M, Date: VDate, JSON, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: () => {} }, scheduleSpin: () => {}, btoa: () => '', atob: () => '', encodeURIComponent, decodeURIComponent, unescape, escape };
 vm.createContext(ctx);
-const src = ['config', 'core', 'story'].concat(withAch ? ['achievements'] : []).map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')
+const src = ['config', 'nightchart', 'core', 'story'].concat(withAch ? ['achievements'] : []).map((f) => fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8')).join('\n')
   + '\n;this.__ = { get state() { return state; }, set state(v) { state = v; } };';
 vm.runInContext(src, ctx);
 const g = (code) => vm.runInContext(code, ctx);

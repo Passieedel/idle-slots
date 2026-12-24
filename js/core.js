@@ -45,7 +45,8 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100, smelt: false }, // settings of the helpers in AUTOS
-    notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, piers: [], pastStats: null, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
+    notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, piers: [], pastStats: null, night: null, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
+    // night: the back of the chart, once found (js/nightchart.js). Kept on every pier
     // piers: one { rule, at } per pier opened after a win; pastStats: the counters of the earlier piers
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
@@ -114,13 +115,14 @@ function lifetime(fn) {
   try { return fn(); } finally { state.stats = own; }
 }
 // What moves along to a new pier: achievements, story, collection, looks, crowns and what they bought, daily bonus, records, saved decks, helpers' settings
-const PIER_KEEP = ['ach', 'feats', 'story', 'coll', 'crowns', 'crownUps', 'skins', 'skin', 'symSets', 'symSet', 'saving', 'ads', 'adUses', 'daily', 'dailyCh', 'chDaily', 'chTimes', 'wagers', 'decks', 'auto', 'autoWheel', 'boostUntil', 'created'];
+const PIER_KEEP = ['ach', 'feats', 'story', 'coll', 'crowns', 'crownUps', 'skins', 'skin', 'symSets', 'symSet', 'saving', 'ads', 'adUses', 'daily', 'dailyCh', 'chDaily', 'night', 'chTimes', 'wagers', 'decks', 'auto', 'autoWheel', 'boostUntil', 'created'];
 function openPier(rule) {
   if (!state.won || (rule ? !pierRulesLeft().some((r) => r.id === rule) : pierRulesLeft().length)) return false;
   const old = state, s = newState();
   for (const k of PIER_KEEP) if (old[k] !== undefined) s[k] = old[k];
   s.piers = (old.piers || []).concat([{ rule: rule || null, at: Date.now() }]);
   s.pastStats = addStats(old.stats, old.pastStats);
+  s.notes = treeFx('pierNotes');
   s.deck = []; s.deckV = 2;
   s.tabsSeen = {};
   for (const id of ['machine', 'guide', 'settings', 'stats', 'story', 'achievements', 'collection', 'shop', 'rewards']) if (old.tabsSeen[id]) s.tabsSeen[id] = true;
@@ -346,6 +348,7 @@ const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * j
 function specUnlocked(sp) {
   const u = sp.unlock;
   if (u.ch) return !!state.challenges[u.ch];
+  if (u.night) return nightDone(u.night);
   if (u.daily) return dailyTotal() >= u.daily;
   if (u.trophy) return (state.trophies[u.trophy] || 0) >= u.tier;
   if (u.ach) return !!(state.ach && state.ach[u.ach]);
@@ -362,6 +365,7 @@ const chWins = () => Object.values(state.challenges || {}).filter((t) => t && t.
 function specUnlockText(sp) {
   const u = sp.unlock;
   if (u.ch) return `Play the challenge ${CHALLENGES.find((t) => t.id === u.ch).name} once`;
+  if (u.night) return u.night === 'lantern' ? 'Light the lantern on the back of the chart' : `Finish ${nightFound(u.night) ? CONSTELLATIONS.find((c) => c.id === u.night).name : 'a constellation you have not found yet'}`;
   if (u.daily) return `Collect ${fmt(u.daily)} daily bonuses (${fmt(dailyTotal())})`;
   if (u.ach) { const a = typeof ACHIEVEMENTS !== 'undefined' && ACHIEVEMENTS.find((x) => x.id === u.ach); return a ? (a.secret && !state.ach[a.id] ? 'Earn a secret achievement' : `Earn the achievement ${a.name}: ${a.desc}`) : 'Earn an achievement'; }
   if (u.weeks) return `Claim day 7 of the daily bonus streak${u.weeks > 1 ? ` ${u.weeks} times` : ''}`;
@@ -853,8 +857,9 @@ function gemMult(r, type) {
 }
 // Breaking the bank (4th reset)
 const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= BANK.open;
+const bankTabOpen = () => bankOpen() || !!state.night || (state.notes || 0) > 0; // the chart comes along to a new pier
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
-const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
+const bankNeed = () => Math.min(BANK.top, BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need'));
 const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (BANK.open smelts)
 const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') + (pierHas('bank') ? 2 : 0) : 0);
 const breakAdReady = () => canBreak() && (adUses().brk || 0) < CONFIG.breakAd.perDay;
@@ -865,28 +870,29 @@ function breakBank(viaAd = false) {
   state.notes += notes;
   state.stats.breaks = (state.stats.breaks || 0) + 1;
   state.smeltsAtBreak = state.stats.smelts;
-  const kept = foundryKeep(0);
+  const kept = foundryKeep(0), shopBefore = state.chipShop;
   state.chips = 0; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
+  if (treeFx('keepShop')) state.chipShop = shopBefore;
   if (!kept.frames) { state.framed = {}; state.frames = 0; }
   state.gold = treeFx('startGold');
   if (!treeFx('keepVault')) state.vault = {};
   if (!treeFx('keepStakes')) state.stakes = 0;
-  state.paths = []; state.gulls = 1; state.challenge = null;
+  state.paths = []; if (!treeFx('gullKeep')) state.gulls = 1; state.challenge = null;
   newRun();
   return { notes };
 }
 // The Bank Tree. Effects are summed once per change, not on every spin.
-const TREE_ADD = { luck: 1, notes: 1, startGold: 1, shards: 1, keepVault: 1, keepStakes: 1, won: 1 };
+const TREE_ADD = { luck: 1, notes: 1, startGold: 1, shards: 1, keepVault: 1, keepStakes: 1, won: 1, gullKeep: 1, runSpins: 1, family: 1, keepShop: 1, pierNotes: 1, lantern: 1 };
 let treeCache = null;
 function treeFx(k) {
-  if (!treeCache || treeCache.ref !== state.tree) {
+  const ns = state.night && state.night.stars, oil = (state.night && state.night.oil) || 0;
+  if (!treeCache || treeCache.ref !== state.tree || treeCache.ns !== ns || treeCache.oil !== oil) {
     const fx = {};
-    for (const id of Object.keys(state.tree || {})) {
-      const n = TREE.byId[id];
-      if (!n) continue;
-      for (const key of Object.keys(n.fx)) fx[key] = TREE_ADD[key] ? (fx[key] || 0) + n.fx[key] : (fx[key] || 1) * n.fx[key];
-    }
-    treeCache = { ref: state.tree, fx };
+    const addFx = (n) => { for (const key of Object.keys(n.fx)) fx[key] = TREE_ADD[key] ? (fx[key] || 0) + n.fx[key] : (fx[key] || 1) * n.fx[key]; };
+    for (const id of Object.keys(state.tree || {})) if (TREE.byId[id]) addFx(TREE.byId[id]);
+    for (const id of Object.keys(ns || {})) if (NIGHT.byId[id]) addFx(NIGHT.byId[id]); // both sides of the chart count together
+    if (oil) fx.income = (fx.income || 1) * Math.pow(NIGHT_OIL.income, oil);
+    treeCache = { ref: state.tree, ns, oil, fx };
   }
   const v = treeCache.fx[k];
   return v === undefined ? (TREE_ADD[k] ? 0 : 1) : v;
@@ -912,6 +918,68 @@ function buyNode(id) {
   if (n.kind === 'crown' && !state.won) { state.won = Date.now(); hook('won'); }
   return true;
 }
+// The back of the chart (js/nightchart.js): the secret layer after the win
+const NIGHT_COUNTS = {
+  pulls: () => state.feats.pulls || 0,
+  jackpots: () => lifetime(() => state.stats.jackpots || 0),
+  wheelSpins: () => lifetime(() => state.stats.wheelSpins || 0),
+  rounds: () => lifetime(() => state.stats.rounds || 0),
+  wagers: () => state.wagers.won || 0,
+  smelts: () => lifetime(() => state.stats.smelts || 0),
+  breaks: () => lifetime(() => state.stats.breaks || 0),
+};
+const nightSeen = () => everWon() && !state.night; // the star too many on the front of the chart
+// Turning the chart over: the riddles count from here
+function openNight() {
+  if (!nightSeen()) return false;
+  const base = {};
+  for (const k of Object.keys(NIGHT_COUNTS)) base[k] = NIGHT_COUNTS[k]();
+  state.night = { at: Date.now(), base, found: {}, stars: {}, lantern: 0, oil: 0 };
+  checkNight();
+  return true;
+}
+const nightFound = (id) => !!(state.night && state.night.found[id]);
+// How far a riddle is, from 0 to its goal. Piers count whenever they were opened.
+const nightCount = (C) => (C.count === 'piers' ? pierCount() : C.count === 'farBreaks' ? (pierCount() ? state.stats.breaks || 0 : 0) : C.count ? Math.max(0, NIGHT_COUNTS[C.count]() - (state.night.base[C.count] || 0)) : 0);
+function checkNight() {
+  if (!state.night) return [];
+  const got = CONSTELLATIONS.filter((C) => !state.night.found[C.id] && nightCount(C) >= C.goal);
+  for (const C of got) state.night.found[C.id] = Date.now();
+  if (got.length) hook('night', got);
+  return got;
+}
+const nightHas = (id) => !!(state.night && state.night.stars[id]);
+const nightStars = () => (state.night ? Object.keys(state.night.stars).filter((id) => id !== 'n-lantern' && NIGHT.byId[id]).length : 0);
+const nightStarsOf = (id) => NIGHT.nodes.filter((n) => n.b >= 0 && CONSTELLATIONS[n.b].id === id && nightHas(n.id)).length;
+// A finished constellation, or the lit lantern
+const nightDone = (id) => (id === 'lantern' ? nightHas('n-lantern') : nightHas(`n-${id}-10`));
+function nightOpen(id) {
+  const n = NIGHT.byId[id];
+  if (!n || !state.night || nightHas(id)) return false;
+  if (n.kind === 'crown') return nightStars() >= NIGHT.size;
+  const C = CONSTELLATIONS[n.b];
+  if (!nightFound(C.id)) return false;
+  return n.last ? nightStarsOf(C.id) >= 10 : !!n.root || n.links.some(nightHas);
+}
+function buyNight(id) {
+  const n = NIGHT.byId[id];
+  if (!nightOpen(id) || state.notes < n.cost) return false;
+  state.notes -= n.cost;
+  state.night.stars = Object.assign({}, state.night.stars);
+  state.night.stars[id] = 1;
+  if (n.kind === 'crown') { state.night.lantern = Date.now(); hook('lantern'); }
+  return true;
+}
+const oilCost = () => NIGHT_OIL.cost(state.night ? state.night.oil : 0);
+function buyOil() {
+  if (!nightDone('lantern') || state.notes < oilCost()) return false;
+  state.notes -= oilCost();
+  state.night.oil++;
+  return true;
+}
+const nightCards = () => NIGHT_CARDS.filter(specUnlocked).length;
+// Cards the player may know about: the secret ones stay out of lists and counts until the chart is turned
+const knownCards = () => SPECIALS.filter((sp) => !sp.night || state.night);
 // Foundry Paths
 const pathOpts = () => PATHS.reduce((a, t) => a.concat(t.opts), []);
 const pathOn = () => pathOpts().filter((o) => (state.paths || []).includes(o.id));
@@ -1085,7 +1153,7 @@ function resolveSpin(manual = false, k = 1) {
     const comboMult = def.mult > 1 && hasC('bare') ? def.mult * 1.5 : def.mult;
     const win = base * comboMult * gemMult(r, 'ruby') * gm * (r === 0 ? (hasC('bandit') ? 10 : 1) * (1 + achP('first')) : 1) * (manual && hasC('lever') ? 3 : 1)
       * (manual && inHand('grip') ? 6 : 1) * (inHand('solo') ? (r === 0 ? 5 : 0) : 1) * (inHand('plain') ? (combo.key === 'none' ? 4 : 0.75) : 1)
-      * (manual ? handFx().pull : 1) * (combo.key === 'none' ? handFx().plain : 1);
+      * (combo.key === 'jackpot' || combo.key === 'mega' ? treeFx('jack') : 1) * (manual ? handFx().pull * treeFx('pull') : 1) * (combo.key === 'none' ? handFx().plain : 1);
     total += win;
     if (def.mult >= CONFIG.combos.full.mult && inHand('houserule')) addMeterRaw(0.1 * cardNeed());
     let shards = 0;
@@ -1139,7 +1207,10 @@ function spinFeats(lines, total, scatters, manual) {
 }
 
 // All coin income goes through here, so a cash-out knows what the run earned
-function earn(v) { state.money += v; state.earned = (state.earned || 0) + v; state.stats.lifeEarned = (state.stats.lifeEarned || 0) + v; }
+// Amounts stop at COIN_TOP: past 1e308 a number turns into Infinity, which a save can't hold
+const COIN_TOP = 1e305;
+const addCoins = (a, v) => Math.min(COIN_TOP, (a || 0) + v);
+function earn(v) { state.money = addCoins(state.money, v); state.earned = addCoins(state.earned, v); state.stats.lifeEarned = addCoins(state.stats.lifeEarned, v); }
 function medianRoll() {
   const a = [...state.lastRolls].sort((x, y) => x - y);
   if (!a.length) return 0;
@@ -1282,7 +1353,7 @@ const wagerOpen = () => chUnlockValue('beaten') >= WAGER.beaten;
 const wagerRules = () => CHALLENGES.filter((t) => !t.hard && challengeUnlocked(t) && (t.id !== 'nogems' || state.sockets.some((x) => x)));
 function wagerPay(rules) {
   const ts = CHALLENGES.filter((t) => rules.includes(t.id));
-  return ts.length ? Math.round(ts.reduce((a, t) => a + WAGER.pay[t.level], 0) * WAGER.combo[ts.length - 1] * 100) / 100 : 0;
+  return ts.length ? Math.round(ts.reduce((a, t) => a + WAGER.pay[t.level], 0) * WAGER.combo[ts.length - 1] * treeFx('wager') * 100) / 100 : 0;
 }
 const wagerWon = () => state.challenge === 'wager' && chScore() >= WAGER.decks;
 const wagerMult = () => (wagerWon() ? 1 + wagerPay(state.wager.rules) : 1);
@@ -1378,7 +1449,7 @@ function smelt() {
   state.challenges = Object.fromEntries(Object.entries(state.challenges).filter(([, t]) => t.done).map(([id]) => [id, { best: 0, done: true }])); state.challenge = null;
   state.stats.smelts++;
   state.shards += treeFx('shards');
-  state.gulls = 1; state.paths = [];
+  if (!treeFx('gullKeep')) state.gulls = 1; state.paths = [];
   newRun();
   return { gold, gem: g };
 }
@@ -1463,7 +1534,7 @@ const wheelSecs = () => CONFIG.wheelEvery * Math.pow(0.9, lvl(state.chipShop, 't
 // Pascal, Dec 18: no cap on stored wheel spins, save them up as long as you like. They reset at every cash-out;
 // only the wheel upgrades carry over. The old tray upgrades now hand out spins at the start of each run.
 const addSpins = (n) => { state.wheelSpins += n; };
-const startSpins = () => CONFIG.wheelStartPer.token * lvl(state.tokenShop, 'tray') + CONFIG.wheelStartPer.crown * lvl(state.crownUps, 'tray');
+const startSpins = () => treeFx('runSpins') + CONFIG.wheelStartPer.token * lvl(state.tokenShop, 'tray') + CONFIG.wheelStartPer.crown * lvl(state.crownUps, 'tray');
 const wheelOpen = () => !inC('closed') && state.stats.cashouts >= GATES.wheelCashouts;
 function tickWheel(dt) {
   if (!wheelOpen() || inHand('spoke')) return;
@@ -1492,7 +1563,7 @@ function buildPocketMap() {
   }
   pocketMap = [null, ...list];
 }
-const wheelMult = () => (1 + achP('wheel')) * Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
+const wheelMult = () => treeFx('prize') * (1 + achP('wheel')) * Math.pow(2, lvl(state.vault, 'royal')) * (hasC('closed') ? 2 : 1) * (1 + traitSum('wheel')) * (1 + trophyBoost('wheel')) * (eventOn('weekend') ? 2 : 1);
 const prizeStrength = (id) => Math.pow(1.5, lvl(state.tokenShop, 'power_' + id)) * wheelMult();
 const turboMult = () => 2 + 0.5 * lvl(state.tokenShop, 'power_turbo');
 // Multi-spin (Pascal, Dec 18): each turn uses a share of your saved spins. Starts small, grows slowly, never reaches all of them.
@@ -1550,6 +1621,7 @@ function storyNext() {
 }
 function markStory(id) { state.story = state.story || []; if (!state.story.includes(id)) state.story.push(id); }
 function checkTrophies() {
+  checkNight();
   const st = state.stats;
   if (state.money > st.bestMoney) st.bestMoney = state.money;
   const L = totalLevels(); if (L > st.bestLevels) st.bestLevels = L;
@@ -1635,6 +1707,7 @@ function load(raw) {
     if (data.chV !== 2) { for (const t of CHALLENGES) if (s.challenges && s.challenges[t.id]) s.challenges[t.id].best = s.challenges[t.id].done ? t.goal : 0; s.chV = 2; }
     s.freeSpins = Math.min(CONFIG.freeSpinKeep, s.freeSpins || 0); // before 1.3.1 free spins could refill themselves forever
     if (!Array.isArray(s.piers)) s.piers = [];
+    if (s.night) s.night = Object.assign({ at: 0, base: {}, found: {}, stars: {}, lantern: 0, oil: 0 }, s.night);
     if (!Array.isArray(s.decks) || s.decks.length !== 3) s.decks = [null, null, null];
     if (s.challenge === 'wager' && !(s.wager && Array.isArray(s.wager.rules))) s.challenge = null;
     if (!Array.isArray(s.paths)) s.paths = [];
@@ -1673,7 +1746,7 @@ function offlinePay(secs, from) {
   // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
   const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - from) / 1000));
   const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
-  return { spins, boostSecs, earned: (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline')) * (pierHas('nights') ? 2 : 1) };
+  return { spins, boostSecs, earned: (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * treeFx('offline') * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline')) * (pierHas('nights') ? 2 : 1) };
 }
 // Lock up: what the machine will have earned when it stops, and when that is
 function lockUpPreview() {
@@ -1897,7 +1970,8 @@ function buySkin(id) {
 // ---------------------------------------------------------------------------
 const familyOf = (id) => FAMILIES.find((f) => f.cards.includes(id));
 const familyCount = (fam) => { const n = handCounts(); return fam.cards.reduce((a, id) => a + (n[id] ? 1 : 0), 0); };
-const familiesOn = () => FAMILIES.filter((f) => familyCount(f) >= FAMILY_NEED);
+const familyNeed = () => FAMILY_NEED - treeFx('family');
+const familiesOn = () => FAMILIES.filter((f) => familyCount(f) >= familyNeed());
 let fxMemo = { n: null, foils: -1, v: null };
 function handFx() {
   const n = handCounts(), foils = foilsInHand();
@@ -1916,7 +1990,7 @@ function handFx() {
 }
 function fxCardFactors() {
   const f = [];
-  for (const id in handCounts()) { const sp = specById(id); if (sp && sp.fx && sp.fx.income) f.push([sp.name, sp.fx.income]); }
+  for (const id in handCounts()) { const sp = specById(id); if (sp && sp.fx && sp.fx.income) f.push([sp.name, sp.fx.income]); if (sp && sp.fx && sp.fx.perStar) f.push([sp.name, 1 + sp.fx.perStar * nightStars()]); }
   for (const fam of familiesOn()) if (fam.fx.income) f.push([`${fam.name} family`, fam.fx.income]);
   const foils = foilsInHand();
   if (foils) f.push([`Foil cards (${foils})`, 1 + VARIANTS.foilIncome * foils]);

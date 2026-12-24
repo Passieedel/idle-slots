@@ -918,3 +918,24 @@ ul.plain { margin: 0 0 10px; padding-left: 18px; }
 .pier { margin-bottom: 14px; } .pier-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
 .pier-rule { min-height: 56px; padding: 8px 10px; text-align: left; background: var(--sheet); color: var(--ink); border: 2px solid var(--ink); border-radius: 0; box-shadow: 3px 3px 0 var(--shade); font: inherit; }
 .pier-rule b, .pier-rule small { display: block; } .pier-rule b { font-family: var(--type); } .pier-rule small { color: var(--muted); }
+
+/* After Hours: the back of the star chart (js/nightchart.js). The paper is the same blue-black, the ink is chalk */
+.sky.back { background: #0c0a14; }
+.sky.back .bgstars circle { fill: #f6d9a0; opacity: .12; }
+.sky.back .labels .cname { font-size: 26px; letter-spacing: .08em; opacity: .9; }
+.sky.back .links line.unseen { stroke: transparent; }
+.sky.back .node.unseen path { fill: #2a2734; stroke: #5b5568; stroke-width: 1; stroke-dasharray: 2 2; }
+.sky.back .node.crown.locked path { fill: #1a1520; stroke: #8b7a55; }
+.sky.back .node.crown.own path { fill: #ffe08a; stroke: #fff8e4; }
+.sky .node.extra path { fill: #fff8e4; stroke: none; animation: twinkle 2.4s ease-in-out infinite; }
+.sky.flip svg { animation: chartFlip .5s ease-out; }
+@keyframes chartFlip { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.sky-flip { position: absolute; top: 8px; left: 8px; min-height: 36px; padding: 6px 12px; font: 700 .8rem var(--type, monospace); color: #f6eedb; background: #11141d; border: 2px solid #f6eedb; border-radius: 0; cursor: pointer; }
+.night-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.night-row { padding: 10px 12px; background: var(--sheet); border: 2px solid var(--ink); border-left: 8px solid var(--c); }
+.night-row.unseen { border-style: dashed; border-left: 2px dashed var(--ink); background: transparent; }
+.night-row-h { display: flex; justify-content: space-between; gap: 10px; font-family: var(--type); }
+.night-row p { margin: 4px 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; }
+.lantern-screen .won-stars circle { animation: lightOn .8s ease-out both; }
+@keyframes lightOn { from { opacity: 0; } to { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .sky .node.extra path, .sky.flip svg, .lantern-screen .won-stars circle { animation: none; } }
