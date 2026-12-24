@@ -505,7 +505,7 @@ function updateUI() {
 
   // badges
   const turboLeft = Math.max(0, (state.turboUntil - Date.now()) / 1000);
-  const ch = state.challenge ? CHALLENGES.find((x) => x.id === state.challenge) : null;
+  const ch = challengeNow();
   const badges = [];
   for (const e of eventsOn()) badges.push(`<span class="badge event" title="${esc(e.desc)}">${e.icon} ${e.name}</span>`);
   if (turboLeft > 0) badges.push(`<span class="badge turbo">🔥 Turbo ×${turboMult().toFixed(1)} · ${fmtTime(turboLeft)}</span>`);
@@ -1016,13 +1016,14 @@ function handViewHtml() {
     <p class="muted">Round ${state.rounds + 1} · ${deckLeft().length} cards left in the deck${jinxLeft() ? ` (${jinxLeft()} jinx)` : ''}${state.rounds ? ` · round bonus ×${(1 + CONFIG.roundBonus * state.rounds).toFixed(2)}` : ''}</p></div>
     ${jinxInHand() ? `<button class="btn" id="burn" ${state.tokens < burnCost() ? 'disabled' : ''}>☠️ Burn a jinx card · ${fmt(burnCost())} tokens</button>` : ''}</div>`;
   html += '<div class="suits suits-row">' + SUITS.map((s, i) => `<div class="suit ${s.red ? 'red' : ''} st${i}"><div class="suit-icon">${s.icon}</div><div><b>${s.name} <span class="suit-val">${suitSum(i)}</span></b><div class="small muted">${s.desc}</div></div></div>`).join('') + '</div>';
+  html += '<div class="families">' + FAMILIES.map((f) => { const n = familyCount(f), on = n >= FAMILY_NEED; return `<div class="family fam-${f.id} ${on ? 'on' : ''}"><b>${f.name} ${Math.min(n, FAMILY_NEED)}/${FAMILY_NEED}</b><small>${f.desc}</small></div>`; }).join('') + '</div>';
   // casino cards first: they are the ones with their own effect
   const cards = state.hand.filter(isSpec).concat(state.hand.filter((c) => !isSpec(c)));
   html += `<h3>In your hand <small class="muted">${state.hand.length ? 'tap for details' : ''}</small></h3>
     <div class="hand">${deckPileHtml()}${cards.length ? cards.map((c) => cardHtml(c, 'sm clickable', `data-look="${c}"`)).join('') : '<p class="muted">No cards yet. Gild reels to fill the card meter; a full meter draws a card.</p>'}</div>`;
   html += `<details class="fold" id="hands-fold" ${handsOpen ? 'open' : ''}><summary>Poker hands and how cards work</summary>
     <div class="hands">${HANDS.slice().reverse().map((h) => `<div class="kv ${h.id === hand.id ? 'on' : ''}"><span>${h.name}</span><b>×${h.mult}</b></div>`).join('')}</div>
-    <p class="small muted">Gilding fills the card meter; a full meter draws a card. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p></details>`;
+    <p class="small muted">Gilding fills the card meter; a full meter draws a card. Three different casino cards of one family switch that family's bonus on. When the whole deck is drawn, the cards go back, their suit bonuses stack and income gets +25%. From round 3, jinx cards join the deck.${choiceCount() > 1 ? ` You pick from ${choiceCount()} cards.` : ''}</p></details>`;
   return html;
 }
 function wireHandView(p) {
@@ -1058,6 +1059,7 @@ function deckViewHtml() {
     <div class="deck-sum-t"><p>${extra ? `<b>${extra} above the minimum of ${min}.</b> Drawing a card costs ${fmt((Math.pow(1 + CONFIG.deckWeight, extra) - 1) * 100)}% more.` : `<b>Exactly the minimum.</b> Add a casino card to make room to take a number card out.`}</p>
     <p class="small ${planned ? 'accent' : 'muted'}">${planned ? 'Changed. The new deck starts with your next run.' : 'Changes start with your next run.'}</p></div>
     <div class="deck-sum-b"><button class="btn small" id="deck-trim" ${extra && numbersInDeck(nd) ? '' : 'disabled'}>Trim weak numbers</button><button class="btn small" id="plan-undo" ${planned ? '' : 'disabled'}>Undo changes</button></div></div>
+    <div class="deck-slots">${state.decks.map((s, i) => `<button class="slot ${s ? (slotInUse(i) ? 'on' : '') : 'empty'}" data-slot="${i}"><b>${s ? esc(s.name) : `Slot ${i + 1}`}</b><small>${s ? (slotInUse(i) ? 'in use' : `${52 - s.cut.length + s.deck.length} cards`) : 'save deck'}</small></button>`).join('')}</div>
     <div class="deck-lists" role="tablist">${lists.map(([id, label, k]) => `<button class="chip-btn ${id === deckList ? 'on' : ''}" role="tab" aria-selected="${id === deckList}" data-decklist="${id}">${label} <b>${k}</b></button>`).join('')}</div>`;
   if (deckList === 'num') {
     const cut = new Set(nd.cut);
@@ -1075,6 +1077,25 @@ function deckViewHtml() {
   const empty = deckList === 'in' ? 'No casino cards in your deck yet. Pick some under Add.' : owned.length ? 'Every casino card you have is in your deck.' : 'No casino cards yet. Cash out to unlock the first one.';
   return html + `<div class="deck-rows">${deckShown.map((id) => deckRowHtml(specById(id), nd)).join('') || `<p class="muted">${empty}</p>`}</div>`;
 }
+// One of the three saved decks: use it, or put the deck you see now in it
+async function deckSlot(i) {
+  const s = state.decks[i], used = slotInUse(i);
+  let store = false, name = s ? s.name : '';
+  const ok = await modal({ title: s ? esc(s.name) : `Save this deck in slot ${i + 1}`,
+    body: `${s && !used ? `<p>${52 - s.cut.length + s.deck.length} cards. It starts with your next run.</p>` : ''}<label class="set">Name <input type="text" id="slot-name" maxlength="14" value="${esc(name)}" placeholder="Deck ${i + 1}"></label>${s && !used ? '<button class="btn" id="slot-store">Save the current deck here instead</button>' : ''}`,
+    ok: s && !used ? 'Use this deck' : 'Save', cancel: 'Cancel',
+    onOpen: (m) => {
+      const inp = m.querySelector('#slot-name'), st = m.querySelector('#slot-store');
+      inp.addEventListener('input', () => { name = inp.value; });
+      if (st) st.addEventListener('click', () => { store = true; m.querySelector('[data-r="1"]').click(); });
+    } });
+  if (!ok) return;
+  if (s && !used && !store) {
+    s.name = name.trim().slice(0, 14) || s.name;
+    loadDeckSlot(i); deckShown = null; flash(`${s.name} starts with your next run`);
+  } else { saveDeckSlot(i, name); flash(`Saved as ${state.decks[i].name}`); }
+  sfx('buy'); save(); renderCards();
+}
 function deckRowHtml(sp, nd) {
   const open = specUnlocked(sp), n = copiesOf(sp.id, nd);
   const helps = sp.helps ? ` <span class="muted">Good for the challenge ${esc(CHALLENGES.find((t) => t.id === sp.helps).name)}.</span>` : '';
@@ -1082,7 +1103,7 @@ function deckRowHtml(sp, nd) {
   const act = !open ? '' : n ? `<div class="step"><button class="btn small" data-rem="${sp.id}" aria-label="One ${esc(sp.name)} less">−</button><b aria-label="${n} in deck">${n}</b><button class="btn small" data-add="${sp.id}" ${n >= copyCap() ? 'disabled' : ''} aria-label="One ${esc(sp.name)} more">+</button></div>`
     : `<div class="step"><button class="btn small step-add" data-add="${sp.id}" aria-label="Add ${esc(sp.name)}">Add</button></div>`;
   return `<div class="deck-row ${open ? '' : 'locked'}">${specCard(sp, `xs ${state.coll.foils[sp.id] ? 'foil' : ''}`)}
-    <div class="deck-row-t"><b>${esc(sp.name)}</b>${tags}<div class="small">${esc(sp.desc)}${helps}</div>${open ? '' : `<div class="small muted">🔒 ${specUnlockText(sp)}</div>`}</div>${act}</div>`;
+    <div class="deck-row-t"><b>${esc(sp.name)}</b>${tags} <small class="fam fam-${familyOf(sp.id).id}">${familyOf(sp.id).name}</small><div class="small">${esc(sp.desc)}${helps}</div>${open ? '' : `<div class="small muted">🔒 ${specUnlockText(sp)}</div>`}</div>${act}</div>`;
 }
 function wireDeckView(p) {
   const done = () => { sfx('buy'); save(); renderCards(); };
@@ -1098,6 +1119,7 @@ function wireDeckView(p) {
     if (nextDeck().cut.length < cuts) flash('A number card went back in to keep your deck at its minimum');
     done();
   }));
+  p.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => deckSlot(+b.dataset.slot)));
   $('deck-trim').addEventListener('click', () => { const n = trimDeck(); if (n) { flash(`${n} weakest number card${n > 1 ? 's' : ''} taken out`); done(); } else atMin(); });
   $('plan-undo').addEventListener('click', () => { if (dropPlan()) { deckShown = null; flash('Deck changes undone: your next run keeps this deck'); done(); } });
   if ($('cut-none')) $('cut-none').addEventListener('click', () => { if (uncutAll()) done(); });
@@ -1133,7 +1155,7 @@ function payoutHtml(f, L) {
     <div class="hero-side"><div class="big-num">${f > 0 ? '+' + fmt(f) : L < CONFIG.cashoutMinLevels ? fmt(CONFIG.cashoutMinLevels - L) : '0'}</div><div class="small muted">${f > 0 ? 'chips now' : L < CONFIG.cashoutMinLevels ? 'levels to go' : 'chips so far'}</div>
     <button id="cashout" class="btn primary big" ${f > 0 ? '' : 'disabled'}>Cash out</button>
     ${f > 0 && settings.adOffers !== false && cashAdReady() ? `<button class="btn ad-offer" id="cash-ad">📺 Ad: ${fmt(Math.floor(f * CONFIG.cashoutAd.mult))} chips</button><div class="small muted">${CONFIG.cashoutAd.perDay - (adUses().cash || 0)} of ${CONFIG.cashoutAd.perDay} left today</div>` : ''}
-    ${f > 0 && state.challenge ? `<div class="small muted">Ends the challenge ${esc((CHALLENGES.find((x) => x.id === state.challenge) || {}).name || '')}</div>` : ''}</div></div>`;
+    ${f > 0 && state.challenge ? `<div class="small muted">${state.challenge === 'wager' ? (wagerWon() ? `Wager won: +${Math.round(100 * wagerPay(state.wager.rules))}% chips included` : `Wager not won yet: ${fmtDecks(chScore())}/${WAGER.decks} decks`) : `Ends the challenge ${esc((challengeNow() || {}).name || '')}`}</div>` : ''}</div></div>`;
   if (state.stats.cashouts >= 5) html += autoHtml();
   return html;
 }
@@ -1244,6 +1266,36 @@ async function doCashout(viaAd) {
   save(); scheduleSpin(); renderAll();
 }
 
+// Harlan's Wager: tap one to three handicaps, see what they pay, take the bet
+let wagerPick = null;
+function wagerHtml() {
+  if (state.challenge === 'wager') {
+    const won = wagerWon();
+    return `<div class="callout wager"><b>Harlan's Wager${won ? ': won!' : ''}</b> · ${esc(challengeNow().rule)} · ${fmtDecks(chScore())}/${WAGER.decks} decks · ${won ? `cash out for +${Math.round(100 * wagerPay(state.wager.rules))}% chips` : `+${Math.round(100 * wagerPay(state.wager.rules))}% chips if you make it`} <button class="btn small" id="quit">${won ? 'Cash out' : 'Give up'}</button></div>`;
+  }
+  const open = wagerRules();
+  if (!wagerPick) wagerPick = state.wager ? state.wager.rules.slice() : [];
+  wagerPick = wagerPick.filter((id) => open.some((t) => t.id === id));
+  const pay = wagerPay(wagerPick);
+  return `<div class="card wager"><h3>Harlan's Wager ${state.wagers.won ? `<small class="muted">won ${state.wagers.won}× · best +${Math.round(100 * state.wagers.best)}%</small>` : ''}</h3>
+    <p class="small">"Pick your own trouble. Play ${WAGER.decks} decks like that and I pay extra on the cash-out." One to three handicaps.</p>
+    <div class="wager-rules">${open.map((t) => { const on = wagerPick.includes(t.id); return `<button class="wager-rule ${on ? 'on' : ''}" data-wager="${t.id}" aria-pressed="${on}" ${!on && wagerPick.length >= WAGER.max ? 'disabled' : ''}><span>${esc(t.rule)}</span><b>+${Math.round(100 * WAGER.pay[t.level])}%</b></button>`; }).join('')}</div>
+    <div class="wager-foot"><div><b class="wager-sum">+${Math.round(100 * pay)}% chips</b>${wagerPick.length > 1 ? `<div class="small muted">×${WAGER.combo[wagerPick.length - 1]} for ${wagerPick.length} at once</div>` : ''}</div><button class="btn primary" id="wager-go" ${wagerPick.length && !state.challenge ? '' : 'disabled'}>Take the bet</button></div></div>`;
+}
+function wireWager(p) {
+  p.querySelectorAll('[data-wager]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.wager;
+    wagerPick = wagerPick.includes(id) ? wagerPick.filter((x) => x !== id) : wagerPick.concat(id);
+    sfx('buy'); renderChallenges();
+  }));
+  if ($('wager-go')) $('wager-go').addEventListener('click', async () => {
+    const f = chipsOnCashout(), rules = wagerPick.slice();
+    if (!(await modal({ title: "Take Harlan's bet?", body: `<ul class="plain">${CHALLENGES.filter((t) => rules.includes(t.id)).map((t) => `<li>${esc(t.rule)}</li>`).join('')}</ul><p>Play ${WAGER.decks} decks for <b>+${Math.round(100 * wagerPay(rules))}% chips</b>. Your current run ends first${f > 0 ? ` and pays ${fmt(f)} chips` : ''}.</p>`, ok: 'Take the bet', cancel: 'Not yet' }))) return;
+    if (!startWager(rules)) return;
+    shown = []; machineKey = ''; save(); scheduleSpin(); switchTab('machine'); flash('The bet is on');
+  });
+}
+hooks.wagerWon = (pay) => { sfx('big'); toast(`Harlan's Wager won: this cash-out pays +${Math.round(100 * pay)}% chips`, '🏆'); };
 function renderChallenges() {
   let html = `<div class="hero-card slim"><div><h2>Challenges</h2><p>Play a run with a handicap. Your score is the number of decks you play through in that run, so every card in your deck counts. The harder the challenge, the more decks it asks. Hit the goal for a permanent reward.
     Every challenge also gives a chip bonus from your best score: ×${(1 + CH_BONUS.score).toFixed(2)} at the goal, up to ×${(1 + CH_BONUS.score * CH_BONUS.cap).toFixed(2)} at ${CH_BONUS.cap}× the goal.
@@ -1256,7 +1308,8 @@ function renderChallenges() {
       Each win adds +${CH_BONUS.daily.toFixed(2)} to this challenge's bonus for good (won ${(state.chDaily && state.chDaily[dc.t.id]) || 0}×).
       ${!dc.done && !state.challenge ? `<button class="btn small" data-start="${dc.t.id}">Play it</button>` : ''}</div>`;
   }
-  if (state.challenge) {
+  if (wagerOpen() || state.challenge === 'wager') html += wagerHtml();
+  if (state.challenge && state.challenge !== 'wager') {
     const t = CHALLENGES.find((x) => x.id === state.challenge), rec = state.challenges[t.id];
     html += `<div class="callout"><b>Playing: ${esc(t.name)}</b> · ${esc(t.rule)} · score ${fmtDecks(chScore())} · best ${fmtDecks(rec.best)} · goal ${t.goal} decks${rec.done ? ' ✓' : ''} <button class="btn small" id="quit">Stop challenge</button></div>`;
   }
@@ -1278,9 +1331,10 @@ function renderChallenges() {
       <div class="small muted">${locked.length > 1 ? `${locked.length - 1} more still hidden.` : 'The last one.'}</div></div>`;
   const p = $('panel-challenges');
   p.innerHTML = ink(html + '</div>');
+  wireWager(p);
   if ($('quit')) $('quit').addEventListener('click', async () => {
     const f = chipsOnCashout();
-    if (await modal({ title: 'Stop the challenge?', body: `<p>Your run ends${f > 0 ? ` and you cash out for ${fmt(f)} chips` : ' without chips'}. Your best score stays.</p>`, ok: 'Stop', cancel: 'Keep going' })) {
+    if (await modal({ title: state.challenge === 'wager' ? (wagerWon() ? 'Collect from Harlan?' : 'Give up the bet?') : 'Stop the challenge?', body: `<p>Your run ends${f > 0 ? ` and you cash out for ${fmt(f)} chips` : ' without chips'}.${state.challenge === 'wager' ? '' : ' Your best score stays.'}</p>`, ok: state.challenge === 'wager' && wagerWon() ? 'Cash out' : 'Stop', cancel: 'Keep going' })) {
       quitChallenge(); shown = []; machineKey = ''; save(); scheduleSpin(); renderAll();
     }
   });

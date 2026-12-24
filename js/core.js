@@ -40,6 +40,8 @@ function newState() {
     wheelSpins: 1, wheelTimer: 0, tokens: 0, tokenShop: {}, autoWheel: true,
     turboUntil: 0, boostUntil: 0, chipBonus: 0,
     challenge: null, challenges: {},
+    wager: null, wagers: { won: 0, best: 0 }, // Harlan's Wager: the last picked handicaps { rules, won }, and the record
+    decks: [null, null, null], // saved decks: { name, deck, cut }
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100, smelt: false }, // settings of the helpers in AUTOS
@@ -94,7 +96,7 @@ const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 
 const lvl = (shop, id) => (shop && shop[id]) || 0;
 // A hard challenge plays the rules of several challenges at once
 const CH_RULES = Object.fromEntries(CHALLENGES.filter((t) => t.rules).map((t) => [t.id, t.rules]));
-const inC = (id) => state.challenge === id || (!!state.challenge && !!CH_RULES[state.challenge] && CH_RULES[state.challenge].includes(id));
+const inC = (id) => state.challenge === id || (state.challenge === 'wager' && state.wager.rules.includes(id)) || (!!state.challenge && !!CH_RULES[state.challenge] && CH_RULES[state.challenge].includes(id));
 // Perks from hard challenges are kept forever, also through smelts
 // Achievement bonuses (js/achievements.js): additive per kind; 0 when that file isn't loaded
 const achP = (k) => (typeof achPerk === 'function' ? achPerk(k) : 0);
@@ -409,6 +411,22 @@ const sameList = (a, b) => a.length === b.length && a.slice().sort().join() === 
 function tidyPlan() { const p = state.plan; if (p && sameList(p.deck, state.deck) && sameList(p.cut, state.cut)) state.plan = null; }
 const planPending = () => { tidyPlan(); return !!state.plan; };
 function dropPlan() { const had = !!state.plan; state.plan = null; return had; }
+// Saved decks: three slots with a whole deck each. Loading one is a deck change like any other: it starts with the next run.
+function saveDeckSlot(i, name) {
+  const d = nextDeck();
+  state.decks[i] = { name: String(name || '').trim().slice(0, 14) || `Deck ${i + 1}`, deck: d.deck.slice(), cut: d.cut.slice() };
+}
+function loadDeckSlot(i) {
+  const s = state.decks[i];
+  if (!s) return false;
+  const p = editPlan();
+  p.deck = s.deck.filter((id) => { const sp = specById(id); return sp && specUnlocked(sp); });
+  p.cut = s.cut.slice();
+  syncDeck(); // copy cap and minimum may have changed since
+  tidyPlan();
+  return true;
+}
+const slotInUse = (i) => { const s = state.decks[i], d = nextDeck(); return !!s && sameList(s.deck, d.deck) && sameList(s.cut, d.cut); };
 // New run: the planned deck becomes the deck
 function applyPlan() {
   if (!state.plan) return false;
@@ -900,7 +918,7 @@ function chipsOnCashout() {
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
-    * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
+    * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * wagerMult() * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
     * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * treeFx('chips')
     * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1) * handFx().chips);
 }
@@ -1223,6 +1241,31 @@ function startChallenge(id) {
   newRun();
   return true;
 }
+// Harlan's Wager: state.challenge is 'wager' and state.wager.rules holds the picked handicaps
+const wagerOpen = () => chUnlockValue('beaten') >= WAGER.beaten;
+const wagerRules = () => CHALLENGES.filter((t) => !t.hard && challengeUnlocked(t) && (t.id !== 'nogems' || state.sockets.some((x) => x)));
+function wagerPay(rules) {
+  const ts = CHALLENGES.filter((t) => rules.includes(t.id));
+  return ts.length ? Math.round(ts.reduce((a, t) => a + WAGER.pay[t.level], 0) * WAGER.combo[ts.length - 1] * 100) / 100 : 0;
+}
+const wagerWon = () => state.challenge === 'wager' && chScore() >= WAGER.decks;
+const wagerMult = () => (wagerWon() ? 1 + wagerPay(state.wager.rules) : 1);
+function startWager(rules) {
+  const open = wagerRules().map((t) => t.id);
+  rules = open.filter((id) => rules.includes(id));
+  if (!wagerOpen() || state.challenge || !rules.length || rules.length > WAGER.max) return false;
+  collectChips();
+  state.challenge = 'wager';
+  state.wager = { rules, won: false };
+  newRun();
+  return true;
+}
+// What is being played: a challenge from the list, or the wager in the same shape
+function challengeNow() {
+  if (state.challenge !== 'wager') return CHALLENGES.find((t) => t.id === state.challenge) || null;
+  const ts = CHALLENGES.filter((t) => state.wager.rules.includes(t.id));
+  return { id: 'wager', name: "Harlan's Wager", rule: ts.map((t) => t.rule).join(' · '), goal: WAGER.decks };
+}
 function quitChallenge() {
   if (!state.challenge) return false;
   collectChips();
@@ -1238,6 +1281,15 @@ function chScore() {
 const fmtDecks = (v) => (Math.floor(v * 10) / 10).toFixed(Math.abs(v - Math.round(v)) < 1e-9 ? 0 : 1);
 function trackChallenge() {
   if (!state.challenge) return;
+  if (state.challenge === 'wager') {
+    if (!state.wager.won && wagerWon()) {
+      const pay = wagerPay(state.wager.rules);
+      state.wager.won = true;
+      state.wagers = { won: state.wagers.won + 1, best: Math.max(state.wagers.best, pay) };
+      hook('wagerWon', pay);
+    }
+    return;
+  }
   const t = CHALLENGES.find((x) => x.id === state.challenge);
   const rec = state.challenges[t.id];
   const score = chScore();
@@ -1545,6 +1597,8 @@ function load(raw) {
     // Challenges scored card draws before Dec 18; now decks. Beaten ones count as the goal, the rest start over.
     if (data.chV !== 2) { for (const t of CHALLENGES) if (s.challenges && s.challenges[t.id]) s.challenges[t.id].best = s.challenges[t.id].done ? t.goal : 0; s.chV = 2; }
     s.freeSpins = Math.min(CONFIG.freeSpinKeep, s.freeSpins || 0); // before 1.3.1 free spins could refill themselves forever
+    if (!Array.isArray(s.decks) || s.decks.length !== 3) s.decks = [null, null, null];
+    if (s.challenge === 'wager' && !(s.wager && Array.isArray(s.wager.rules))) s.challenge = null;
     if (!Array.isArray(s.paths)) s.paths = [];
     s.notes = s.notes || 0; s.stats.breaks = s.stats.breaks || 0;
     s.tree = s.tree && typeof s.tree === 'object' ? s.tree : {}; s.won = s.won || 0;
@@ -1803,6 +1857,9 @@ function buySkin(id) {
 // ---------------------------------------------------------------------------
 // Dec 18 casino cards: effects from data (fx while in hand, gain when drawn). Copies don't stack, like most cards.
 // ---------------------------------------------------------------------------
+const familyOf = (id) => FAMILIES.find((f) => f.cards.includes(id));
+const familyCount = (fam) => { const n = handCounts(); return fam.cards.reduce((a, id) => a + (n[id] ? 1 : 0), 0); };
+const familiesOn = () => FAMILIES.filter((f) => familyCount(f) >= FAMILY_NEED);
 let fxMemo = { n: null, foils: -1, v: null };
 function handFx() {
   const n = handCounts(), foils = foilsInHand();
@@ -1815,12 +1872,14 @@ function handFx() {
     if (f.luck) v.luck += f.luck;
     if (f.sym) for (const [x, m] of f.sym) v.sym[x] = (v.sym[x] || 1) * m;
   }
+  for (const fam of familiesOn()) { const f = fam.fx; if (f.chips) v.chips *= f.chips; if (f.meter) v.meter *= f.meter; if (f.luck) v.luck += f.luck; }
   fxMemo = { n, foils, v };
   return v;
 }
 function fxCardFactors() {
   const f = [];
   for (const id in handCounts()) { const sp = specById(id); if (sp && sp.fx && sp.fx.income) f.push([sp.name, sp.fx.income]); }
+  for (const fam of familiesOn()) if (fam.fx.income) f.push([`${fam.name} family`, fam.fx.income]);
   const foils = foilsInHand();
   if (foils) f.push([`Foil cards (${foils})`, 1 + VARIANTS.foilIncome * foils]);
   return f;
