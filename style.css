@@ -914,3 +914,7 @@ html[data-text="larger"] .cards-tabs .tag, html[data-text="largest"] .cards-tabs
 .fam { font-family: var(--type); font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
 #slot-name { min-height: 40px; flex: 1; min-width: 0; }
 ul.plain { margin: 0 0 10px; padding-left: 18px; }
+/* The next pier (after the win) */
+.pier { margin-bottom: 14px; } .pier-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.pier-rule { min-height: 56px; padding: 8px 10px; text-align: left; background: var(--sheet); color: var(--ink); border: 2px solid var(--ink); border-radius: 0; box-shadow: 3px 3px 0 var(--shade); font: inherit; }
+.pier-rule b, .pier-rule small { display: block; } .pier-rule b { font-family: var(--type); } .pier-rule small { color: var(--muted); }

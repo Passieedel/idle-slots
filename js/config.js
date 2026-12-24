@@ -339,6 +339,17 @@ const WAGER = {
   combo: [1, 1.15, 1.35], // on the sum, for 1, 2 or 3 handicaps
 };
 
+// After the win: a new pier. The machine and everything the resets touch start over, and one rule of the player's choice
+// stays forever, on every pier after it too. Each rule can be picked once.
+const PIER_RULES = [
+  { id: 'tide',    name: 'High Tide',      desc: 'All income ×10' },
+  { id: 'books',   name: 'Open Books',     desc: 'Chips from cash-outs ×3' },
+  { id: 'furnace', name: 'Warm Furnace',   desc: 'A smelt keeps your whole chip shop' },
+  { id: 'dealer',  name: 'Honest Dealer',  desc: 'Card meter ×2, and no jinx cards ever' },
+  { id: 'nights',  name: 'Long Nights',    desc: 'Offline hours ×2 and offline earnings ×2' },
+  { id: 'bank',    name: 'Friendly Clerk', desc: '+2 Bank Notes at every break' },
+];
+
 // Trophies: milestones in tiers; every tier gives a small permanent boost
 const TROPHY_BOOSTS = {
   income: (v) => `income +${Math.round(v * 100)}%`,
@@ -799,7 +810,7 @@ const CARD_BACKS = [
   { id: 'check',   name: 'Mustard Check',  how: 'Collect 10 different foil cards',      test: () => foilKinds() >= 10 },
   { id: 'smudge',  name: 'Black Smudge',   how: 'Burn 50 jinx cards',                   test: () => (state.stats.jinxBurned || 0) >= 50 },
   { id: 'leaf',    name: 'Gold Leaf',      how: 'Gild 1,000 reels',                     test: () => state.stats.gilds >= 1000 },
-  { id: 'wil',     name: 'Wil\'s Monogram', how: 'Finish the story',                     test: () => !!state.won },
+  { id: 'wil',     name: 'Wil\'s Monogram', how: 'Finish the story',                     test: () => everWon() },
   // Crown shop (Dec 18): bought with crowns under Shop > Cosmetics
   { id: 'stripe',  name: 'Candy Stripe',   cost: 1500 },
   { id: 'dots',    name: 'Mustard Dots',   cost: 1800 },
@@ -819,6 +830,6 @@ SKINS.push(
   { id: 'jinxed',  name: 'Jinxed',         cost: 0, earned: true, how: 'Burn 100 jinx cards',     c1: '#3a332b', c2: '#211c16', trim: '#7a4fa0', test: () => (state.stats.jinxBurned || 0) >= 100 },
   { id: 'hatter',  name: 'Paper Hat',      cost: 0, earned: true, how: '10 odd jobs (achievements)', c1: '#efe4cb', c2: '#cfc2a4', trim: '#c8402a', test: () => typeof ACHIEVEMENTS !== 'undefined' && ACHIEVEMENTS.filter((a) => a.cat === 'meme' && state.ach[a.id]).length >= 10 },
   { id: 'vaultgreen', name: 'Vault Green', cost: 0, earned: true, how: 'Break the bank',          c1: '#2e6b4f', c2: '#173628', trim: '#f0c419', test: () => (state.stats.breaks || 0) >= 1 },
-  { id: 'pierlights', name: 'Pier Lights', cost: 0, earned: true, how: 'Finish the story',        c1: '#1b3f5e', c2: '#10263a', trim: '#f0c419', test: () => !!state.won },
+  { id: 'pierlights', name: 'Pier Lights', cost: 0, earned: true, how: 'Finish the story',        c1: '#1b3f5e', c2: '#10263a', trim: '#f0c419', test: () => everWon() },
 );
 SKINS.find((k) => k.id === 'gull').how = 'Every achievement';

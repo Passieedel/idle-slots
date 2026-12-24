@@ -101,7 +101,7 @@ const STORY = [
     text: ['Dot spreads the chart on the change booth and holds it up to the window. "They aren\'t stars," she says. "Look. That\'s the pier. Every star is a bulb on the railings."',
       'Half the chart is lit now, in your own pencil. The pier outside is brighter than it has been in thirty years. Fishermen come in just to stand in the light.',
       '"She planned all of it," Teo says quietly. "Every light. She just ran out of time to switch them on."']},
-  { id: 'lights', title: 'Lights on the Pier', from: 'The last letter', when: () => !!state.won,
+  { id: 'lights', title: 'Lights on the Pier', from: 'The last letter', when: () => everWon(),
     text: ['The last star on the chart is the empty circle in the middle. When you fill it in, every bulb on the pier comes on at once, from the shore all the way to the red machine. Boats out at sea flash their lamps back.',
       'Teo has tears in his beard and pretends it is the wind. Ines brings a cake that is mostly brandy. Dot deals a hand for everyone, and for once nobody checks the cards. Taped under the very last reel, you find one more letter.',
       '"There you are. I knew you would hear her. I lit the first bulb on that pier when I was nine, and I always meant to light the rest. Thank you for finishing it. Keep the lights on, love. The Gull is yours now. Play on." — Wil'] }
@@ -146,7 +146,7 @@ const GAZETTE = [
   { t: 'Regulars petition for a stool with their name on it. Granted.', when: () => typeof dailyTotal === 'function' && dailyTotal() >= 30 },
   { t: 'Bank on the high street "temporarily closed". Teller seen weeping into a ledger.', when: () => (state.stats.breaks || 0) >= 1 },
   { t: 'Sky over the pier briefly darkened by gulls. Umbrella sales soar.', when: () => (state.gulls || 1) >= 1e6 },
-  { t: 'Pier lights switched on again. Ships confused but pleased.', when: () => !!state.won },
+  { t: 'Pier lights switched on again. Ships confused but pleased.', when: () => everWon() },
   { t: 'Arcade owner reads the Gazette instead of spinning. Gazette flattered.', when: () => (state.feats.gazette || 0) >= 1 },
   // Dec 18: more news
   { t: 'Seagull elected to the town council. Promises "more chips for everyone".' },
@@ -190,6 +190,8 @@ const GAZETTE = [
   { t: 'Bank manager seen buying chips at the end of the pier. Says he is "just curious".', when: () => (state.stats.breaks || 0) >= 2 },
   { t: 'Astronomers baffled: new stars appear over the pier every night.', when: () => Object.keys(state.tree || {}).length >= 20 },
   { t: 'Pier now visible from space, say astronauts who were not asked.', when: () => Object.keys(state.tree || {}).length >= 150 },
-  { t: 'The Lucky Gull: still open, still lucky. Nothing else to report.', when: () => !!state.won },
+  { t: 'The Lucky Gull: still open, still lucky. Nothing else to report.', when: () => everWon() },
+  { t: 'New arcade opens across the bay. Same machine noises, different gulls.', when: () => pierCount() >= 1 },
+  { t: 'Teo seen carrying one light bulb from pier to pier. "Tradition," he says.', when: () => pierCount() >= 1 },
 ];
 const gazetteLines = () => GAZETTE.filter((g) => !g.when || g.when());

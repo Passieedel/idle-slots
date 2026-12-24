@@ -45,7 +45,8 @@ function newState() {
     stats: { cashouts: 0, smelts: 0, jackpots: 0, spins: 0, wheelSpins: 0, freeRounds: 0, gilds: 0, bestMoney: 0, bestLevels: 0, bestGemTier: 0, bestChips: 0, draws: 0, rounds: 0, jinxBurned: 0, bestStreak: 0, bestRunMin: 0, bestReels: 0, stakes: 0, mastery: 0, breaks: 0 },
     trophies: {},
     auto: { burn: true, cash: 'off', min: 10, chips: 100, smelt: false }, // settings of the helpers in AUTOS
-    notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
+    notes: 0, tree: {}, smeltsAtBreak: 0, won: 0, piers: [], pastStats: null, // Bank Notes and the Bank Tree (from breaking the bank, kept forever); won = time the centre node was bought
+    // piers: one { rule, at } per pier opened after a win; pastStats: the counters of the earlier piers
     paths: [], // Foundry Paths picked since the last smelt (option ids)
     gulls: 1, roost: {}, // Gull Roost: the flock (reset by a smelt) and its upgrades (kept)
     chTimes: {}, // fastest minutes to each challenge goal (a record only)
@@ -94,6 +95,40 @@ const fmtMult = (v) => (v < 100 ? v.toFixed(2) : fmt(v));
 const pct = (v) => (v * 100 >= 10 ? Math.round(v * 100) : (v * 100).toFixed(1)) + '%';
 const fmtTime = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.ceil(s)}s`);
 const lvl = (shop, id) => (shop && shop[id]) || 0;
+// Piers (after the win)
+const pierCount = () => (state.piers || []).length;
+const pierHas = (id) => (state.piers || []).some((p) => p.rule === id);
+const everWon = () => !!state.won || pierCount() > 0;
+const pierRulesLeft = () => PIER_RULES.filter((r) => !pierHas(r.id));
+// Runs fn with the counters of all piers together: sums, except for the "best" ones
+const STAT_MAX = /^(best|stakes|mastery)/;
+function addStats(a, b) {
+  const out = Object.assign({}, a);
+  for (const k of Object.keys(b || {})) if (typeof b[k] === 'number') out[k] = STAT_MAX.test(k) ? Math.max(out[k] || 0, b[k]) : (out[k] || 0) + b[k];
+  return out;
+}
+function lifetime(fn) {
+  if (!state.pastStats) return fn();
+  const own = state.stats;
+  state.stats = addStats(own, state.pastStats);
+  try { return fn(); } finally { state.stats = own; }
+}
+// What moves along to a new pier: achievements, story, collection, looks, crowns and what they bought, daily bonus, records, saved decks, helpers' settings
+const PIER_KEEP = ['ach', 'feats', 'story', 'coll', 'crowns', 'crownUps', 'skins', 'skin', 'symSets', 'symSet', 'saving', 'ads', 'adUses', 'daily', 'dailyCh', 'chDaily', 'chTimes', 'wagers', 'decks', 'auto', 'autoWheel', 'boostUntil', 'created'];
+function openPier(rule) {
+  if (!state.won || (rule ? !pierRulesLeft().some((r) => r.id === rule) : pierRulesLeft().length)) return false;
+  const old = state, s = newState();
+  for (const k of PIER_KEEP) if (old[k] !== undefined) s[k] = old[k];
+  s.piers = (old.piers || []).concat([{ rule: rule || null, at: Date.now() }]);
+  s.pastStats = addStats(old.stats, old.pastStats);
+  s.deck = []; s.deckV = 2;
+  s.tabsSeen = {};
+  for (const id of ['machine', 'guide', 'settings', 'stats', 'story', 'achievements', 'collection', 'shop', 'rewards']) if (old.tabsSeen[id]) s.tabsSeen[id] = true;
+  state = s;
+  state.deckSeen = SPECIALS.filter(specUnlocked).map((sp) => sp.id);
+  buildPocketMap();
+  return true;
+}
 // A hard challenge plays the rules of several challenges at once
 const CH_RULES = Object.fromEntries(CHALLENGES.filter((t) => t.rules).map((t) => [t.id, t.rules]));
 const inC = (id) => state.challenge === id || (state.challenge === 'wager' && state.wager.rules.includes(id)) || (!!state.challenge && !!CH_RULES[state.challenge] && CH_RULES[state.challenge].includes(id));
@@ -306,8 +341,8 @@ const riskyInHand = () => SPECIALS.filter((sp) => sp.risky && inHand(sp.id)).len
 const cardNeed = (n = state.drawsRun) => CONFIG.cardNeed(n) * Math.pow(0.85, lvl(state.vault, 'dealer')) * deckWeight();
 // A deck above its minimum is heavier: every extra card makes a draw a little costlier (big decks are a choice, not free)
 const deckWeight = () => Math.pow(1 + CONFIG.deckWeight, Math.max(0, deckCount() - deckMin()));
-const jinxPerRound = () => Math.max(0, 2 - lvl(state.chipShop, 'charm') - (inDeck('ward') ? 1 : 0));
-const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound() + (inDeck('idol') ? 2 * state.rounds : 0)); // jinx ids stay below SPEC
+const jinxPerRound = () => (pierHas('dealer') ? 0 : 1) * Math.max(0, 2 - lvl(state.chipShop, 'charm') - (inDeck('ward') ? 1 : 0));
+const jinxInDeck = () => Math.min(SPEC - JINX, Math.max(0, state.rounds - 1) * jinxPerRound() + (inDeck('idol') && !pierHas('dealer') ? 2 * state.rounds : 0)); // jinx ids stay below SPEC
 function specUnlocked(sp) {
   const u = sp.unlock;
   if (u.ch) return !!state.challenges[u.ch];
@@ -714,6 +749,7 @@ function incomeFactors() {
     ['Turbo', Date.now() < state.turboUntil ? turboMult() : 1],
     ['Ad Boost', boostNow()],
     ['Lucky Charm', 1 + 0.1 * lvl(state.crownUps, 'charm')],
+    ['High Tide', pierHas('tide') ? 10 : 1],
     ['Challenge', inC('house') ? 0.01 : 1],
     ['Gem traits', 1 + traitSum('coin')],
     ['Trophies', 1 + trophyBoost('income')],
@@ -820,7 +856,7 @@ const bankOpen = () => (state.stats.breaks || 0) > 0 || state.stats.smelts >= BA
 // The line climbs ×BANK.growth with every break; the Gull's Luck branch pulls it back down a little
 const bankNeed = () => BANK.need * Math.pow(BANK.growth, state.stats.breaks || 0) * treeFx('need');
 const canBreak = () => bankOpen() && (state.earned || 0) >= bankNeed(); // only once the Bank is open (BANK.open smelts)
-const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') : 0);
+const notesFor = () => (canBreak() ? (BANK.base || 1) + Math.min(BANK.maxExtra || 99, Math.floor((Math.log10(state.earned) - Math.log10(bankNeed())) / BANK.digits)) + treeFx('notes') + (pierHas('bank') ? 2 : 0) : 0);
 const breakAdReady = () => canBreak() && (adUses().brk || 0) < CONFIG.breakAd.perDay;
 function breakBank(viaAd = false) {
   if (!canBreak()) return null;
@@ -907,7 +943,7 @@ function tickGulls(dt) {
 }
 const meterMult = () => (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.meter : 1) * (1 + achP('card')) * (1 + 0.05 * lvl(state.crownUps, 'sharp')) * pathFx('meter') * Math.pow(1.25, lvl(state.chipShop, 'shuffler')) * (1 + 0.03 * suitSum(3)) * (1 + traitSum('card')) * (1 + trophyBoost('card')) * (eventOn('card') ? 2 : 1) * (inHand('magnet') ? 1.5 : 1) * (inHand('compass') ? 1.5 : 1) * Math.pow(1.5, lvl(state.chipShop, 'hot'))
   * (inC('fog') ? 1 / 3 : 1) * (hasC('fog') ? 1.25 : 1) * (inC('rush') ? 0.25 : 1)
-  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter * treeFx('meter');
+  * (inHand('spoke') ? 1.75 : 1) * (inHand('comped') ? 3 : 1) * (inHand('lens') ? 2 : 1) * handFx().meter * treeFx('meter') * (pierHas('dealer') ? 2 : 1);
 
 const runMinutes = () => Math.max(0, (Date.now() - state.runStart) / 60000);
 function chipsOnCashout() {
@@ -918,7 +954,7 @@ function chipsOnCashout() {
     * (eventOn('weekend') ? 1.2 : 1) * (inHand('stack') ? 1.15 : 1)
     * Math.pow(STAKES.chips, state.stakes || 0) * (inHand('highroll') ? 1.3 : 1)
     * Math.pow(1.25, lvl(state.chipShop, 'cut')) * (inHand('ledger') ? 1.25 : 1) * (inHand('gauntlet') ? 1.4 : 1)
-    * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * wagerMult() * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
+    * (state.cashAd ? CONFIG.cashoutAd.mult : 1) * wagerMult() * (pierHas('books') ? 3 : 1) * (Date.now() < (state.boostUntil || 0) ? CONFIG.adBoost.chips : 1) * (inHand('punch') ? 1 + punchBonus() : 1) * (inHand('anniv') ? 1.5 : 1)
     * pathFx('chips') * pathFx('quick') * (1 + achP('chips')) * treeFx('chips')
     * (inHand('loan') ? 0.7 : 1) * (inHand('allin') ? 1.6 : 1) * (inHand('lean') && deckCount() <= deckMin() ? 1.4 : 1) * handFx().chips);
 }
@@ -1335,6 +1371,7 @@ function smelt() {
   state.gems.push(g);
   state.gold += gold;
   const kept = foundryKeep(state.chipsThisSmelt);
+  if (pierHas('furnace')) kept.shop = state.chipShop;
   state.chips = kept.chips; state.chipsThisSmelt = 0; state.chipShop = kept.shop; state.lastEarned = 0;
   if (!kept.frames) { state.framed = {}; state.frames = 0; }
   // Beaten challenges keep their reward forever; best scores (the chip bonus) start over
@@ -1597,6 +1634,7 @@ function load(raw) {
     // Challenges scored card draws before Dec 18; now decks. Beaten ones count as the goal, the rest start over.
     if (data.chV !== 2) { for (const t of CHALLENGES) if (s.challenges && s.challenges[t.id]) s.challenges[t.id].best = s.challenges[t.id].done ? t.goal : 0; s.chV = 2; }
     s.freeSpins = Math.min(CONFIG.freeSpinKeep, s.freeSpins || 0); // before 1.3.1 free spins could refill themselves forever
+    if (!Array.isArray(s.piers)) s.piers = [];
     if (!Array.isArray(s.decks) || s.decks.length !== 3) s.decks = [null, null, null];
     if (s.challenge === 'wager' && !(s.wager && Array.isArray(s.wager.rules))) s.challenge = null;
     if (!Array.isArray(s.paths)) s.paths = [];
@@ -1635,7 +1673,7 @@ function offlinePay(secs, from) {
   // The Ad Boost keeps running while away: the part of the offline time it covered pays its multiplier
   const boostSecs = Math.max(0, Math.min(secs, ((state.boostUntil || 0) - from) / 1000));
   const boosted = autoOn() ? Math.min(spins, Math.floor(boostSecs / (spinDelay() / 1000))) : 0;
-  return { spins, boostSecs, earned: (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline')) };
+  return { spins, boostSecs, earned: (spins + boosted * (CONFIG.adBoost.mult - 1)) * multiK() * medianRoll() * (1 + 0.2 * lvl(state.crownUps, 'mat') + achP('offline')) * (pierHas('nights') ? 2 : 1) };
 }
 // Lock up: what the machine will have earned when it stops, and when that is
 function lockUpPreview() {
@@ -1661,7 +1699,7 @@ function applyOffline() {
 // ---------------------------------------------------------------------------
 // Offline time
 // ---------------------------------------------------------------------------
-const offlineHours = () => CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night') + 3 * lvl(state.crownUps, 'night');
+const offlineHours = () => (CONFIG.offlineBaseHours + 2 * lvl(state.chipShop, 'night') + 3 * lvl(state.crownUps, 'night')) * (pierHas('nights') ? 2 : 1);
 
 // ---------------------------------------------------------------------------
 // Mechanic: buys the cheapest upgrade for you
