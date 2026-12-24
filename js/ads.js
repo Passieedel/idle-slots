@@ -1,6 +1,7 @@
 // Rewarded ads behind one small interface. The game only calls:
 //   Ads.init()            start consent + ad SDK (the app calls it on start; safe to call again)
-//   Ads.show()            play one rewarded ad, resolves 'rewarded' | 'cancelled' | 'unavailable'
+//   Ads.hint(place)       the player is near this ad moment: have its ad ready
+//   Ads.show(place)       play one rewarded ad, resolves 'rewarded' | 'cancelled' | 'unavailable'
 //   Ads.real              true in the Android app (AdMob), false in a browser (placeholder)
 //   Ads.privacyOptions    true when the player must be able to change their ad consent (EEA/UK)
 //   Ads.openPrivacyOptions()
@@ -16,6 +17,16 @@ const AD_SETUP = {
   rewarded: {
     android: 'ca-app-pub-3151782348693965/2197580934', // AdMob unit "Crowns reward"
   },
+  // One unit per ad moment, so AdMob shows which moment works. An empty one uses the unit above.
+  places: {
+    crowns: '',  // Shop: crowns
+    boost: '',   // Ad Boost
+    offline: '', // Welcome back: double it
+    cash: '',    // Cash-out: +50% chips
+    card: '',    // Card choice: extra draw
+    daily: '',   // Daily bonus: again
+    brk: '',     // Bank break: +1 note
+  },
   // Google's own demo units; they always serve test ads and are safe to tap
   testRewarded: {
     android: 'ca-app-pub-3940256099942544/5224354917',
@@ -26,14 +37,15 @@ const AD_SETUP = {
 const Ads = (() => {
   const real = typeof Native !== 'undefined' && Native.isApp;
   const AdMob = real ? Native.plugin('AdMob') : null;
-  const unitId = () => {
+  const unitId = (place) => {
     const p = 'android'; // Android only: there is no iOS build
-    const id = AD_SETUP.testMode ? AD_SETUP.testRewarded[p] : AD_SETUP.rewarded[p];
+    const id = AD_SETUP.testMode ? AD_SETUP.testRewarded[p] : AD_SETUP.places[place] || AD_SETUP.rewarded[p];
     return /X{6}/.test(id) ? AD_SETUP.testRewarded[p] : id; // never request a placeholder ID
   };
 
   let started = null, canRequest = false, privacyOptions = false;
-  let loaded = 0, loading = null, busy = false;
+  let loaded = 0, loadedId = '', loading = null, busy = false;
+  let next = 'boost'; // the ad moment the player is closest to
 
   async function consent() {
     let info = await AdMob.requestConsentInfo();
@@ -55,26 +67,35 @@ const Ads = (() => {
   }
 
   // A loaded rewarded ad is good for about an hour; reload after 50 minutes
-  const fresh = () => loaded && Date.now() - loaded < 50 * 60e3;
-  function preload() {
-    if (!real || !canRequest || fresh()) return Promise.resolve(fresh());
+  const fresh = (id = unitId(next)) => loaded && loadedId === id && Date.now() - loaded < 50 * 60e3;
+  function preload(id = unitId(next)) {
+    if (!real || !canRequest || fresh(id)) return Promise.resolve(fresh(id));
+    if (loading && loading.id !== id) return loading.then(() => preload(id)); // one at a time
     if (!loading) {
-      loading = AdMob.prepareRewardVideoAd({ adId: unitId(), isTesting: AD_SETUP.testMode })
-        .then(() => { loaded = Date.now(); return true; })
+      const run = AdMob.prepareRewardVideoAd({ adId: id, isTesting: AD_SETUP.testMode })
+        .then(() => { loaded = Date.now(); loadedId = id; return true; })
         .catch(() => { loaded = 0; return false; })
         .finally(() => { loading = null; });
+      run.id = id;
+      loading = run;
     }
     return loading;
   }
+  function hint(place) { next = place; if (started && !busy) preload(); }
   const timeout = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(false), ms))]);
 
-  async function show() {
+  async function show(place = 'crowns') {
     if (!real || busy) return 'unavailable';
     busy = true;
+    next = place;
     try {
       await init();
       if (!canRequest) return 'unavailable';
-      if (!fresh() && !(await timeout(preload(), AD_SETUP.loadTimeoutMs))) return 'unavailable';
+      const id = unitId(place), base = unitId('');
+      if (!fresh(id) && !(await timeout(preload(id), AD_SETUP.loadTimeoutMs))) {
+        // nothing in stock for this moment: the general unit may still have one
+        if (base === id || !(await timeout(preload(base), AD_SETUP.loadTimeoutMs))) return 'unavailable';
+      }
       loaded = 0;
       try {
         await AdMob.showRewardVideoAd();
@@ -98,7 +119,7 @@ const Ads = (() => {
   }
 
   return {
-    real, init, show, openPrivacyOptions,
+    real, init, hint, show, openPrivacyOptions,
     get busy() { return busy; },
     get privacyOptions() { return privacyOptions; },
   };

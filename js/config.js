@@ -120,8 +120,14 @@ const CONFIG = {
   cashoutAd: { mult: 1.5, perDay: 6 },
   // Card choice: an optional ad for one extra draw while a card offer is open
   cardAd: { perDay: 8 },
+  // Breaking the bank: an optional ad for one more Bank Note
+  breakAd: { notes: 1, perDay: 2 },
+  adThanks: 3, // crowns every ad pays on top of its own reward (the crown ads roll their own amount)
   // Public web address of privacy.html (the stores require one). Shown in Settings when set.
   privacyUrl: 'https://passieedel.github.io/idle-slots/privacy.html',
+  // Both stay hidden until they are filled in (Settings)
+  discordUrl: '',
+  testers: [], // names for the Founding Testers list, only of people who said yes
 };
 
 // When the tabs and systems open (Dec 18: one at a time over the first hours, not all in the first minutes).

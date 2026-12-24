@@ -895,3 +895,6 @@ html[data-text="larger"] .cards-tabs .tag, html[data-text="largest"] .cards-tabs
 /* Chip shop: levels per tap and Buy all */
 .chip-buy .modes { justify-self: start; } .chip-buy .mode { min-height: 40px; min-width: 44px; }
 .btn .lvl-k { display: block; font-size: .8rem; } .btn .lvl-k::after { content: none; }
+/* Looks you can't pay yet: tap to save for one (bar at the top of the Shop) */
+.want { opacity: .6; } .saving { margin-top: 10px; } .saving .kv { gap: 10px; }
+.modal-body .ad-offer { margin: 6px 0; }
