@@ -619,10 +619,12 @@ button.badge.ad-offer:active { transform: translate(1px, 1px) rotate(-1deg); }
 body[data-tab="machine"] .badges { position: static; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; height: 36px; padding-top: 6px; padding-bottom: 0; align-items: center; pointer-events: auto; scrollbar-width: none; }
 body[data-tab="machine"] .badges::-webkit-scrollbar { display: none; }
 body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
-/* The Pier Gazette keeps a fixed height (2 lines, 3 on phones), so a new headline never moves the machine */
-.gazette { height: calc(2.7em + 13px); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-@media (max-width: 480px) { .gazette { height: calc(4.05em + 13px); -webkit-line-clamp: 3; } }
-@media (min-width: 1100px) { .gazette { height: calc(1.35em + 13px); -webkit-line-clamp: 1; } }
+/* The Pier Gazette is one line of a fixed height, so a new headline or a message never moves the machine */
+.gazette { height: calc(1.35em + 13px); overflow: hidden; white-space: nowrap; }
+.gz-run { display: inline-block; white-space: nowrap; }
+.gazette .toast-ico svg { width: 1.3em; height: 1.3em; vertical-align: -.25em; }
+/* without motion a long line can't roll past, so it gets a second one (always, so the machine stays put) */
+.gazette.still { height: calc(2.7em + 13px); white-space: normal; } .gazette.still .gz-run { white-space: normal; }
 /* Phones: the gem socket moves from a cramped column beside the reels into the payline's footer, next to the win; the reels get the full width */
 @media (max-width: 640px) {
   .line { grid-template-columns: auto 1fr; grid-template-areas: "reels reels" "sock info"; row-gap: 6px; column-gap: 8px; }
@@ -772,7 +774,7 @@ body[data-tab="machine"] .badge { flex: none; white-space: nowrap; }
    =========================================================================== */
 html[data-theme="dark"] {
   --ink: #eadfc7; --paper: #1b1814; --paper2: #231f1a; --sheet: #2b2620; --sheet2: #342e26;
-  --muted: #b2a38a; --gold: #e8b84a; --mustard: #e0a412; --red: #e2654c; --green: #63b585; --blue: #67a9da; --pink: #e2654c;
+  --muted: #b2a38a; --gold: #e8b84a; --mustard: #e0a412; --red: #e87058; --green: #63b585; --blue: #67a9da; --pink: #e87058;
   --tint-gold: #3b3120; --tint-red: #3e2a22; --tint-green: #243429; --tint-blue: #22303a; --hover: #3a332b; --letter: #2e2923; --pip: #4a4237;
   --shade: #050403; --band: #0d0b09; --band-text: #eadfc7;
   color-scheme: dark; background: #1b1814;
@@ -940,3 +942,52 @@ ul.plain { margin: 0 0 10px; padding-left: 18px; }
 .lantern-screen .won-stars circle { animation: lightOn .8s ease-out both; }
 @keyframes lightOn { from { opacity: 0; } to { opacity: .8; } }
 @media (prefers-reduced-motion: reduce) { .sky .node.extra path, .sky.flip svg, .lantern-screen .won-stars circle { animation: none; } }
+
+/* Messages sit at the bottom, clear of the coins, and open what they are about */
+.toast { top: auto; bottom: 18px; pointer-events: none; }
+.toast.show { pointer-events: auto; }
+button.toast-line { width: 100%; min-height: 32px; align-items: center; border: 0; background: none; color: inherit; font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
+.flash { width: -webkit-max-content; width: max-content; }
+@media (max-width: 720px) {
+  .toast { top: auto; bottom: calc(80px + env(safe-area-inset-bottom)); left: 8px; right: 8px; width: auto; padding: 6px 12px; }
+  body.toasting .flash { bottom: calc(210px + env(safe-area-inset-bottom)); }
+}
+/* A card is waiting: the whole meter is the way to it. The tap area is larger than the bar */
+.meter.picking { overflow: visible; }
+.meter-pick { position: absolute; top: -2px; right: -2px; bottom: -2px; left: -2px; padding: 0; border: 2px solid var(--ink); border-radius: 0; background: var(--mustard); color: #211c16; font: 700 .85rem/1 var(--type); cursor: pointer; }
+.meter-pick::after { content: ''; position: absolute; top: -10px; right: 0; bottom: -12px; left: 0; }
+.cash-done { margin-top: 10px; padding-top: 8px; border-top: 2px dashed var(--ink); font-family: var(--type); }
+.link-btn.fold { margin: 8px 0 0; min-height: 36px; }
+.gem-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-top: 18px; } .gem-bar h3 { margin: 6px 0; }
+.gem-open { border: 2px solid var(--ink); background: var(--tint-gold); padding: 4px; }
+.gem-acts { padding: 8px 4px 0; } .gem-acts .row-btns { gap: 6px; margin: 6px 0; } .gem-acts .btn { min-height: 44px; } .gem-put { min-width: 44px; }
+.sky-legend { margin: 0 0 14px; }
+@media (min-width: 641px) { #panel-bank.active { display: flex; flex-direction: column; } #sky-head { order: -2; } #sky-legend { order: -1; } }
+/* Phones: more machine on the first screen */
+@media (max-width: 640px) {
+  .wd, .lvl-cap { display: none; }
+  .bank { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; height: 28px; white-space: nowrap; min-width: 0; } .bank .money-row { font-size: 1.35rem; }
+  .bank .rate-row { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: .78rem; }
+  .logo { width: 26px; height: 26px; font-size: 16px; }
+  body[data-tab="machine"] .badges { height: 30px; padding-top: 2px; }
+  body[data-tab="bank"] .badges:not(:empty) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } body[data-tab="bank"] .badge { flex: none; white-space: nowrap; }
+  .gazette { width: auto; width: calc(100% - 16px); margin: 3px 8px 0; padding: 2px 8px; height: calc(1.35em + 7px); } .gazette.still { height: calc(2.7em + 7px); }
+  main { padding-top: 10px; }
+  .reel { aspect-ratio: 1 / .85; }
+}
+/* Dark mode, checked for contrast: mustard, red and green surfaces carry dark ink, and the painted cabinet keeps light lettering */
+html[data-theme="dark"] .marquee-title, html[data-theme="dark"] .runlog tr.best td, html[data-theme="dark"] .rate.hot, html[data-theme="dark"] .path.on, html[data-theme="dark"] .tag.foil-tag,
+html[data-theme="dark"] .btn.primary, html[data-theme="dark"] #mech-btn.on, html[data-theme="dark"] #auto-btn.on, html[data-theme="dark"] .rung.done .rung-n, html[data-theme="dark"] .ach.got .ach-mark,
+html[data-theme="dark"] .tag.hard, html[data-theme="dark"] .lever-label, html[data-theme="dark"] .logo, html[data-theme="dark"] .lvl.gild { color: #17130e; }
+html[data-theme="dark"] .marquee-title { text-shadow: none; }
+html[data-theme="dark"] .mode.active { background: var(--mustard); color: #17130e; }
+html[data-theme="dark"] .line-combo { color: #f7efdc; }
+html[data-theme="dark"] .gem-top b { filter: brightness(1.7); }
+html[data-theme="dark"] .ach-reward, html[data-theme="dark"] .goal-label, html[data-theme="dark"] .gazette b { color: #f08a73; }
+.line-win { color: #f6c544; }
+.roost + .chip-buy { margin-top: 14px; }
+html[data-theme="dark"] .float-win b, html[data-theme="dark"] .bw-sub { color: #f7efdc; }
+/* Larger text on a phone: coins and income keep a line each */
+@media (max-width: 640px) {
+  html[data-text="larger"] .bank, html[data-text="largest"] .bank { display: block; height: auto; } html[data-text="large"] .bank { height: 31px; }
+}

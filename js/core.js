@@ -1270,6 +1270,32 @@ function buyMastery(i) {
   state.stats.mastery = masteryTotal();
   return true;
 }
+// Several ranks at once, like shopLot. Returns { k, cost } for the button.
+function masteryLot(i, mode) {
+  const l = masteryLvl(i), want = Math.min(MASTERY.max - l, mode === 'max' ? Infinity : mode);
+  let k = 0, cost = 0;
+  while (k < want) {
+    const c = MASTERY.cost(i, l + k);
+    if (mode === 'max' && k > 0 && cost + c > state.gold) break;
+    cost += c; k++;
+  }
+  return { k, cost };
+}
+function buyMasteryLot(i, mode) {
+  const lot = masteryLot(i, mode);
+  if (state.gold < lot.cost) return 0;
+  let n = 0;
+  while (n < lot.k && buyMastery(i)) n++;
+  return n;
+}
+function buyAllMastery() {
+  let n = 0;
+  for (; n < 5000; n++) {
+    const i = CONFIG.symbols.map((_, x) => x).filter((x) => masteryLvl(x) < MASTERY.max).sort((a, b) => masteryCost(a) - masteryCost(b))[0];
+    if (i === undefined || !buyMastery(i)) break;
+  }
+  return n;
+}
 function startingCards() {
   if (!hasC('sleeve') || inC('sleeve')) return [];
   const all = Array.from({ length: 52 }, (_, i) => i);
@@ -1524,6 +1550,55 @@ function unsocket(r) {
   state.gems.push(old);
   state.sockets[r] = null;
   return true;
+}
+// What the machine should earn per second with the gems as they are now. incomePerSec() looks back at real spins, so it can't compare gems.
+// Every line plays the same 500 dealt spins, which keeps two gems comparable; seen remembers a line per luck gem.
+const DEALT = (() => { let x = 11; return Array.from({ length: 500 * CONFIG.maxReels }, () => ((x = (x * 16807) % 2147483647) / 2147483647)); })();
+function expectedIncome(seen) {
+  let total = 0;
+  state.rows.forEach((row, r) => {
+    const g = activeGem(r), key = r + (g && g.type === 'sapphire' ? '|' + g.lvl : '');
+    if (seen[key] === undefined) {
+      const w = rowWeights(r), all = w.reduce((a, b) => a + b, 0), wild = wildChance(), scat = scatterChance();
+      let sum = 0;
+      for (let n = 0; n < 500; n++) {
+        const syms = row.reels.map((_, c) => { const d = DEALT[n * CONFIG.maxReels + c]; if (d < wild) return WILD; if (d < wild + scat) return SCATTER; let x = ((d - wild - scat) / (1 - wild - scat)) * all, i = 0; while (i < w.length - 1 && (x -= w[i]) >= 0) i++; return i; });
+        const combo = scoreRow(syms), fill = combo.as.slice(combo.as.length - combo.fill);
+        let fi = 0, base = 0;
+        syms.forEach((x, c) => { base += (x === SCATTER ? 0 : x === WILD ? symValue(fill[fi++] || 0) : symValue(x)) * reelPower(r, c); });
+        sum += base * CONFIG.combos[combo.key].mult;
+      }
+      seen[key] = (sum / 500) * (r === 0 && hasC('bandit') ? 10 : 1);
+    }
+    total += seen[key] * gemMult(r, 'ruby');
+  });
+  return (total * globalMult()) / spinDelay();
+}
+// Fill the open paylines with the gems that earn the most, one at a time. Returns how many sockets changed.
+function socketBest() {
+  const rows = state.rows.map((_, r) => r), before = rows.map((r) => state.sockets[r] || null);
+  let pool = state.gems.concat(before.filter(Boolean));
+  const lines = {};
+  for (const r of rows) state.sockets[r] = null;
+  const free = rows.slice();
+  while (free.length && pool.length) {
+    // Same type, tier and trait: only the best of those can win
+    const seen = {}, tries = pool.slice().sort((a, b) => b.tier - a.tier || traitValue(b) - traitValue(a) || a.id - b.id).filter((g) => { const k = g.type + g.tier + g.trait; return seen[k] ? false : (seen[k] = true); });
+    let top = null;
+    for (const r of free) {
+      for (const g of tries) {
+        state.sockets[r] = g;
+        const v = expectedIncome(lines);
+        if (!top || v > top.v) top = { r, g, v };
+      }
+      state.sockets[r] = null;
+    }
+    state.sockets[top.r] = top.g;
+    free.splice(free.indexOf(top.r), 1);
+    pool = pool.filter((g) => g !== top.g);
+  }
+  state.gems = pool;
+  return rows.filter((r) => (state.sockets[r] || null) !== before[r]).length;
 }
 function bestGemTier() {
   let t = 0;
