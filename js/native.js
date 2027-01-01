@@ -92,7 +92,7 @@ const Native = (() => {
     const Splash = plugin('SplashScreen');
     if (Splash) requestAnimationFrame(() => setTimeout(() => Splash.hide({ fadeOutDuration: 150 }).catch(() => {}), 30));
     const Bar = plugin('StatusBar');
-    // DARK = light text, for the ink-coloured top bar
+    // DARK = light icons. The bars are ink in every theme: the page draws them, or else windowBackground in styles.xml
     if (Bar) { Bar.setStyle({ style: 'DARK' }).catch(() => {}); }
   }
 
