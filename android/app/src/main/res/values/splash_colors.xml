@@ -2,4 +2,6 @@
 <resources>
     <!-- Boreas Lumen navy, from boreas-lumen.nl -->
     <color name="boreas_navy">#070B1A</color>
+    <!-- The ink of the game's top bar and tab bar (style.css) -->
+    <color name="ink">#211C16</color>
 </resources>

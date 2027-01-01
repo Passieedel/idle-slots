@@ -388,7 +388,7 @@ h2 { font-weight: 900; } h3 { font-weight: 900; text-transform: uppercase; lette
 .wpill { background: transparent; border: 1.5px solid #c9bb9c; color: var(--band-text); border-radius: 0; }
 .wpill.crowns { border-color: var(--mustard); color: var(--mustard); }
 .pill-bar { background: var(--mustard); }
-.tabs { background: var(--band); padding-bottom: 0; }
+.tabs { background: var(--band); padding-bottom: env(safe-area-inset-bottom); }
 .tab { color: #c9bb9c; border-radius: 0; font-family: var(--hand); }
 .tab .ti { width: 22px; height: 22px; }
 .tab:hover { background: #2f2820; color: var(--band-text); }

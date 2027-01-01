@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Shows behind the system bars on a WebView below 140; newer ones draw the page there. Ink in both cases, so light icons always fit -->
+        <item name="android:windowBackground">@color/ink</item>
     </style>
 
 

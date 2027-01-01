@@ -7,6 +7,9 @@
     "backgroundColor": "#070b1a"
   },
   "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    },
     "LocalNotifications": {
       "smallIcon": "ic_stat_seven",
       "iconColor": "#c8402a"
