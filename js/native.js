@@ -7,8 +7,13 @@ const Native = (() => {
   const isApp = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
   const platform = isApp ? cap.getPlatform() : 'web';
   const plugins = {};
-  // Native plugins are reached by name; no bundler needed
-  const plugin = (name) => (isApp && cap.registerPlugin ? (plugins[name] = plugins[name] || cap.registerPlugin(name)) : null);
+  // Native plugins are reached by name; no bundler needed. The bridge that Android injects puts each installed
+  // plugin on Capacitor.Plugins; registerPlugin exists only when @capacitor/core is bundled, which we don't do.
+  const plugin = (name) => {
+    if (!isApp) return null;
+    if (!plugins[name]) plugins[name] = (cap.Plugins && cap.Plugins[name]) || (cap.registerPlugin ? cap.registerPlugin(name) : null);
+    return plugins[name];
+  };
 
   // Save backup. An app's localStorage can be wiped by the OS when the phone is low on space,
   // so the app keeps a copy of the save in native storage (Preferences) and restores it on start.
