@@ -92,8 +92,8 @@ const Native = (() => {
     const Splash = plugin('SplashScreen');
     if (Splash) requestAnimationFrame(() => setTimeout(() => Splash.hide({ fadeOutDuration: 150 }).catch(() => {}), 30));
     const Bar = plugin('StatusBar');
-    // DARK = light text, for the ink-coloured top bar
-    if (Bar) { Bar.setStyle({ style: 'DARK' }).catch(() => {}); }
+    // DEFAULT follows the phone's light or dark mode, like the window behind the bar; DARK gave white icons on a white bar
+    if (Bar) { Bar.setStyle({ style: 'DEFAULT' }).catch(() => {}); }
   }
 
   // The startup screen (inline in index.html) shows how far loading is
