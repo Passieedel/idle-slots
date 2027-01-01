@@ -835,4 +835,13 @@ t('socket best: never earns less, loses no gem', () => {
   assert.equal(g('socketBest()'), 0, 'a second time changes nothing');
   g(`state = JSON.parse(${JSON.stringify(keep)})`);
 });
+t('native plugins: found on the bridge Android injects, which has no registerPlugin', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../js/native.js'), 'utf8').replace(/Native\.boot\(\);\s*$/, '');
+  const AdMob = {};
+  const load = (Capacitor) => new Function('window', src + '; return Native;')({ Capacitor });
+  const bridge = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: { AdMob } };
+  assert.equal(load(bridge).plugin('AdMob'), AdMob);
+  assert.equal(load(bridge).plugin('Missing'), null);
+  assert.equal(load(undefined).plugin('AdMob'), null, 'a browser has no plugins');
+});
 console.log(n, 'checks passed');
